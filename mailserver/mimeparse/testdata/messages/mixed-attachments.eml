@@ -1,0 +1,31 @@
+Date: Thu, 3 Dec 2026 09:00:00 +0000
+From: Billing <billing@example.org>
+To: Accounts <accounts@example.com>, archive@example.com
+Cc: "Office (copy)" <office@example.com>
+Subject: Invoice 2026-118
+Message-ID: <inv-2026-118@billing.example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+ boundary="----=_Part_118_2001.1764752400000"
+
+------=_Part_118_2001.1764752400000
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Please find the invoice attached.
+------=_Part_118_2001.1764752400000
+Content-Type: application/pdf; name="invoice-2026-118.pdf"
+Content-Disposition: attachment; filename="invoice-2026-118.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcfsj6IKNSAwIG9iago8PC9MZW5ndGggNiAwIFIvRmlsdGVyIC9GbGF0ZURlY29k
+ZT4+CnN0cmVhbQp4nCvkMlAwUDAz1DMyUUjO5SrkAgAgNgP3CmVuZHN0cmVhbQplbmRvYmoK
+------=_Part_118_2001.1764752400000
+Content-Type: text/csv; charset=utf-8
+Content-Disposition: attachment;
+ filename*0*=utf-8''%C3%BCbersicht;
+ filename*1=".csv"
+Content-Transfer-Encoding: base64
+
+YSxiLGMKMSwyLDMK
+------=_Part_118_2001.1764752400000--

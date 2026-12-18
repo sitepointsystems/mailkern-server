@@ -1,0 +1,397 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the Mail domains tab is open",
+      "ok": true,
+      "detail": {
+        "tab": "Mail domains"
+      }
+    },
+    {
+      "name": "desktop: the row shows inbound mail on and the records not checked yet",
+      "ok": true,
+      "detail": {
+        "rowText": " mailkern-proof-desktop.example On 0 Not checked yet 7 Dec 2026, 09:00 UTC ⋮ "
+      }
+    },
+    {
+      "name": "desktop: the row menu offers Check now, Turn inbound mail off and Rotate DKIM keys",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Check now",
+          "Turn inbound mail off",
+          "Rotate DKIM keys",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the page shows inbound on and the records not checked yet",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "unchecked",
+        "badge": "Not checked yet",
+        "text": "DNS records Not checked yet Publish the records below, then check. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "desktop: the page says Mailkern checks on its own",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "unchecked",
+        "badge": "Not checked yet",
+        "text": "DNS records Not checked yet Publish the records below, then check. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "desktop: the domain's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: after a check nothing published is \"Incomplete\", with when it was checked",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "incomplete",
+        "badge": "Incomplete",
+        "text": "DNS records Incomplete Some records below are missing or differ: publish them as shown, then check. Last checked 7 Dec 2026, 09:00 UTC. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "desktop: every record is missing",
+      "ok": true,
+      "detail": {
+        "missing": [
+          "missing",
+          "missing",
+          "missing",
+          "missing"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the Inbound mail card points to the switch in the page's menu",
+      "ok": true,
+      "detail": {
+        "hint": "To turn it off, use Turn inbound mail off in the ⋮ menu at the top."
+      }
+    },
+    {
+      "name": "desktop: the modal asks before turning inbound mail off and says what happens",
+      "ok": true,
+      "detail": {
+        "offText": " Turn inbound mail off for \"mailkern-proof-desktop.example\"? Within five minutes the mail server refuses new mail for the domain, and senders are told it cannot be delivered. Mail already delivered st"
+      }
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "desktop: inbound mail is off, and the toast says so",
+      "ok": true,
+      "detail": {
+        "s": {
+          "inbound": "off",
+          "dns": "incomplete",
+          "badge": "Incomplete",
+          "text": "DNS records Incomplete Some records below are missing or differ: publish them as shown, then check. Last checked 7 Dec 2026, 09:00 UTC. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+        },
+        "ok": [
+          "Inbound mail is off: within five minutes the mail server refuses mail for mailkern-proof-desktop.example. Its mailboxes still log in."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the row shows inbound mail off and the records incomplete",
+      "ok": true,
+      "detail": {
+        "offRow": " mailkern-proof-desktop.example Off 0 Incomplete 7 Dec 2026, 09:00 UTC ⋮ "
+      }
+    },
+    {
+      "name": "desktop: the row menu now offers Turn inbound mail on",
+      "ok": true,
+      "detail": {
+        "offItems": [
+          "Edit",
+          "Check now",
+          "Turn inbound mail on",
+          "Rotate DKIM keys",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the modal asks before turning inbound mail on",
+      "ok": true,
+      "detail": {
+        "onText": " Turn inbound mail on for \"mailkern-proof-desktop.example\"? Within five minutes the mail server takes mail for the domain's mailboxes again. Mail that senders gave up on while it was off does not come"
+      }
+    },
+    {
+      "name": "desktop: inbound mail is on again",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Inbound mail is on: the mail server takes mail for mailkern-proof-desktop.example again within five minutes."
+        ]
+      }
+    },
+    {
+      "name": "desktop: a published domain's records are \"All found\"",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "complete",
+        "badge": "All found",
+        "text": "DNS records All found Every record below was found. Last checked 7 Dec 2026, 09:00 UTC. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "desktop: the toast says every record is in place",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Checked. 2 of 2 DKIM records found. SPF found, DMARC found. Every record is in place."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the complete page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: its row shows \"All found\"",
+      "ok": true,
+      "detail": {
+        "doneRow": " mailkern-proof-desktop-published.example On 0 All found 7 Dec 2026, 09:00 UTC ⋮ "
+      }
+    },
+    {
+      "name": "desktop: the list with both fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the Mail domains tab is open",
+      "ok": true,
+      "detail": {
+        "tab": "Mail domains"
+      }
+    },
+    {
+      "name": "phone: the row shows inbound mail on and the records not checked yet",
+      "ok": true,
+      "detail": {
+        "rowText": " mailkern-proof-phone.example On 0 Not checked yet 7 Dec 2026, 09:01 UTC ⋮ "
+      }
+    },
+    {
+      "name": "phone: the row menu offers Check now, Turn inbound mail off and Rotate DKIM keys",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Check now",
+          "Turn inbound mail off",
+          "Rotate DKIM keys",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the page shows inbound on and the records not checked yet",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "unchecked",
+        "badge": "Not checked yet",
+        "text": "DNS records Not checked yet Publish the records below, then check. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "phone: the page says Mailkern checks on its own",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "unchecked",
+        "badge": "Not checked yet",
+        "text": "DNS records Not checked yet Publish the records below, then check. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "phone: the domain's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: after a check nothing published is \"Incomplete\", with when it was checked",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "incomplete",
+        "badge": "Incomplete",
+        "text": "DNS records Incomplete Some records below are missing or differ: publish them as shown, then check. Last checked 7 Dec 2026, 09:01 UTC. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "phone: every record is missing",
+      "ok": true,
+      "detail": {
+        "missing": [
+          "missing",
+          "missing",
+          "missing",
+          "missing"
+        ]
+      }
+    },
+    {
+      "name": "phone: the Inbound mail card points to the switch in the page's menu",
+      "ok": true,
+      "detail": {
+        "hint": "To turn it off, use Turn inbound mail off in the ⋮ menu at the top."
+      }
+    },
+    {
+      "name": "phone: the modal asks before turning inbound mail off and says what happens",
+      "ok": true,
+      "detail": {
+        "offText": " Turn inbound mail off for \"mailkern-proof-phone.example\"? Within five minutes the mail server refuses new mail for the domain, and senders are told it cannot be delivered. Mail already delivered stay"
+      }
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "vw": 390
+      }
+    },
+    {
+      "name": "phone: inbound mail is off, and the toast says so",
+      "ok": true,
+      "detail": {
+        "s": {
+          "inbound": "off",
+          "dns": "incomplete",
+          "badge": "Incomplete",
+          "text": "DNS records Incomplete Some records below are missing or differ: publish them as shown, then check. Last checked 7 Dec 2026, 09:01 UTC. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+        },
+        "ok": [
+          "Inbound mail is off: within five minutes the mail server refuses mail for mailkern-proof-phone.example. Its mailboxes still log in."
+        ]
+      }
+    },
+    {
+      "name": "phone: the row shows inbound mail off and the records incomplete",
+      "ok": true,
+      "detail": {
+        "offRow": " mailkern-proof-phone.example Off 0 Incomplete 7 Dec 2026, 09:01 UTC ⋮ "
+      }
+    },
+    {
+      "name": "phone: the row menu now offers Turn inbound mail on",
+      "ok": true,
+      "detail": {
+        "offItems": [
+          "Edit",
+          "Check now",
+          "Turn inbound mail on",
+          "Rotate DKIM keys",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the modal asks before turning inbound mail on",
+      "ok": true,
+      "detail": {
+        "onText": " Turn inbound mail on for \"mailkern-proof-phone.example\"? Within five minutes the mail server takes mail for the domain's mailboxes again. Mail that senders gave up on while it was off does not come b"
+      }
+    },
+    {
+      "name": "phone: inbound mail is on again",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Inbound mail is on: the mail server takes mail for mailkern-proof-phone.example again within five minutes."
+        ]
+      }
+    },
+    {
+      "name": "phone: a published domain's records are \"All found\"",
+      "ok": true,
+      "detail": {
+        "inbound": "on",
+        "dns": "complete",
+        "badge": "All found",
+        "text": "DNS records All found Every record below was found. Last checked 7 Dec 2026, 09:01 UTC. Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found."
+      }
+    },
+    {
+      "name": "phone: the toast says every record is in place",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Checked. 2 of 2 DKIM records found. SPF found, DMARC found. Every record is in place."
+        ]
+      }
+    },
+    {
+      "name": "phone: the complete page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: its row shows \"All found\"",
+      "ok": true,
+      "detail": {
+        "doneRow": " mailkern-proof-phone-published.example On 0 All found 7 Dec 2026, 09:01 UTC ⋮ "
+      }
+    },
+    {
+      "name": "phone: the list with both fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

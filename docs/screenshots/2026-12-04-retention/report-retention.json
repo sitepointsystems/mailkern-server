@@ -1,0 +1,226 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the Tenants list has a \"Kept\" column",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: Acme is kept for the defaults",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 3 d · ledger 30 d"
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the form has both retention fields, empty",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: they are number fields",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the fields are labelled",
+      "ok": true,
+      "detail": {
+        "labels": [
+          "Name",
+          "Status",
+          "Daily message limit",
+          "Keep message bodies (days)",
+          "Keep the ledger (days)"
+        ]
+      }
+    },
+    {
+      "name": "desktop: bodies longer than the ledger are refused",
+      "ok": true,
+      "detail": {
+        "error": "Message bodies cannot be kept longer than the ledger they belong to."
+      }
+    },
+    {
+      "name": "desktop: what was typed stays",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the refused form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: saved, back on the list",
+      "ok": true,
+      "detail": {
+        "path": "/tenants"
+      }
+    },
+    {
+      "name": "desktop: the list shows the new setting",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 7 d · ledger 90 d"
+      }
+    },
+    {
+      "name": "desktop: the form shows it again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the child's form says an empty field keeps the parent's setting",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a new child keeps its parent's setting",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 7 d · ledger 90 d"
+      }
+    },
+    {
+      "name": "desktop: a child's own ledger, its parent's bodies",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 7 d · ledger 14 d"
+      }
+    },
+    {
+      "name": "desktop: the children list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: emptied fields bring back the defaults",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 3 d · ledger 30 d"
+      }
+    },
+    {
+      "name": "phone: the Tenants list has a \"Kept\" column",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: Acme is kept for the defaults",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 3 d · ledger 30 d"
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the form has both retention fields, empty",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: they are number fields",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the fields are labelled",
+      "ok": true,
+      "detail": {
+        "labels": [
+          "Name",
+          "Status",
+          "Daily message limit",
+          "Keep message bodies (days)",
+          "Keep the ledger (days)"
+        ]
+      }
+    },
+    {
+      "name": "phone: bodies longer than the ledger are refused",
+      "ok": true,
+      "detail": {
+        "error": "Message bodies cannot be kept longer than the ledger they belong to."
+      }
+    },
+    {
+      "name": "phone: what was typed stays",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the refused form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: saved, back on the list",
+      "ok": true,
+      "detail": {
+        "path": "/tenants"
+      }
+    },
+    {
+      "name": "phone: the list shows the new setting",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 5 d · ledger 60 d"
+      }
+    },
+    {
+      "name": "phone: the form shows it again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the child's form says an empty field keeps the parent's setting",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a new child keeps its parent's setting",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 5 d · ledger 60 d"
+      }
+    },
+    {
+      "name": "phone: a child's own ledger, its parent's bodies",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 5 d · ledger 14 d"
+      }
+    },
+    {
+      "name": "phone: the children list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: emptied fields bring back the defaults",
+      "ok": true,
+      "detail": {
+        "kept": "Bodies 3 d · ledger 30 d"
+      }
+    },
+    {
+      "name": "no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

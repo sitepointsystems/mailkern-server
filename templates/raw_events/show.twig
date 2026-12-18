@@ -1,0 +1,52 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One feedback event: what it is, what applying it did, and the body exactly as Amazon SNS sent it. #}
+{% block content %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Feedback events</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="break-words">{{ event.event_type ?? event.sns_type }}</h1>
+      <p class="muted mt-1"><code class="text-xs">{{ event.id }}</code></p>
+    </div>
+    {% if menu.actions %}{{ ui.kebab_button('raw-event', event.id) }}{% endif %}
+  </div>
+
+  <div class="card mb-4" data-state="{{ event.state }}"><div class="card-body">
+    <div class="flex flex-wrap items-center gap-3">{{ ui.badge(event.state, state_label) }}</div>
+    {% if event.note %}<p class="mt-3 {{ event.state == 'failed' ? 'alert-error' : '' }}" data-note>{{ event.note }}</p>{% endif %}
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Event</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-facts>
+      <div><dt class="muted">Received</dt><dd>{{ event.received_at|when }}</dd></div>
+      <div><dt class="muted">Applied</dt><dd>{{ event.processed_at ? event.processed_at|when : 'Not yet' }}</dd></div>
+      <div><dt class="muted">SNS message type</dt><dd>{{ event.sns_type }}</dd></div>
+      <div><dt class="muted">SNS MessageId</dt><dd><code class="text-xs break-all">{{ event.sns_message_id }}</code></dd></div>
+      <div><dt class="muted">Topic</dt><dd><code class="text-xs break-all">{{ event.topic_arn }}</code></dd></div>
+      <div><dt class="muted">SES message id</dt><dd>{% if event.provider_message_id %}<code class="text-xs break-all">{{ event.provider_message_id }}</code>{% else %}None{% endif %}</dd></div>
+      <div><dt class="muted">Tenant</dt><dd><a class="underline" href="/tenants/{{ event.tenant_id|url_encode }}"><code class="text-xs">{{ event.tenant_id }}</code></a></dd></div>
+      <div><dt class="muted">SES connection</dt><dd>{% if event.ses_connection_id %}<a class="underline" href="/tenants/{{ event.tenant_id|url_encode }}/ses-connections/{{ event.ses_connection_id|url_encode }}"><code class="text-xs">{{ event.ses_connection_id }}</code></a>{% else %}<span class="muted">Erased</span>{% endif %}</dd></div>
+      <div><dt class="muted">Size</dt><dd>{{ event.size_bytes }} bytes</dd></div>
+      <div><dt class="muted">Replays</dt><dd data-replays>{{ event.replays }}{% if event.last_replayed_at %}, last {{ event.last_replayed_at|when }}{% endif %}</dd></div>
+    </dl>
+  </div></div>
+
+  {% if sns_message %}
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">SES record</h2>
+    <p class="muted mb-3 text-sm">The SNS message's Message field, decoded for reading.</p>
+    <pre class="code overflow-x-auto whitespace-pre text-xs" data-ses-record>{{ sns_message }}</pre>
+  </div></div>
+  {% endif %}
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">As received</h2>
+    <p class="muted mb-3 text-sm">The request body exactly as Amazon SNS sent it, indented. It holds recipient addresses and is stored encrypted.</p>
+    <pre class="code overflow-x-auto whitespace-pre text-xs" data-payload>{{ payload }}</pre>
+  </div></div>
+{% endblock %}
+
+{% block menus %}
+  {% if menu.actions %}{{ ui.kebab_menu('raw-event', event.id, menu.links, menu.actions) }}{% endif %}
+{% endblock %}

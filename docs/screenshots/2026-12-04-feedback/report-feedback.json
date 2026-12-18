@@ -1,0 +1,501 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the connection's page opens after creating it",
+      "ok": true,
+      "detail": {
+        "connectionUrl": "http://mailkern-proof-6a716657-web:8000/tenants/tnt_01M902NS6VAV6QFY8RYGJEA1Q5/ses-connections/conn_01M902P0EFZ6W5VBFTCZJ74SYR"
+      }
+    },
+    {
+      "name": "desktop: the check asked SNS to subscribe Mailkern",
+      "ok": true,
+      "detail": {
+        "state": "pending_confirmation",
+        "text": "Feedback subscription Asked 4 Dec 2026, 08:28 UTC, waiting for Amazon SNS to confirm · Feedback events"
+      }
+    },
+    {
+      "name": "desktop: the signed subscription confirmation is accepted",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "subscription_confirmed"
+        }
+      }
+    },
+    {
+      "name": "desktop: the connection shows the subscription confirmed",
+      "ok": true,
+      "detail": {
+        "state": "confirmed",
+        "text": "Feedback subscription Confirmed 4 Dec 2026, 08:28 UTC: bounces and complaints arrive · Feedback events",
+        "link": "/raw-events?ses_connection_id=conn_01M902P0EFZ6W5VBFTCZJ74SYR"
+      }
+    },
+    {
+      "name": "desktop: operators get a link to the connection's feedback events",
+      "ok": true,
+      "detail": {
+        "state": "confirmed",
+        "text": "Feedback subscription Confirmed 4 Dec 2026, 08:28 UTC: bounces and complaints arrive · Feedback events",
+        "link": "/raw-events?ses_connection_id=conn_01M902P0EFZ6W5VBFTCZJ74SYR"
+      }
+    },
+    {
+      "name": "desktop: the connection page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the sending domain is verified",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: SES accepted both messages",
+      "ok": true,
+      "detail": {
+        "sent": [
+          {
+            "id": "msg_01M902P7D2013WSCVC9XNR36TH",
+            "text": "mailkern-proof-desktop-complaint@example.com Mailkern proof: feedback news@mailkern-proof-desktop-feedback-published.example Accepted 4 Dec 2026, 08:28 UTC ⋮"
+          },
+          {
+            "id": "msg_01M902P7CVCKQAV7ZHDSPMV6F8",
+            "text": "mailkern-proof-desktop-bounce@example.com Mailkern proof: feedback news@mailkern-proof-desktop-feedback-published.example Accepted 4 Dec 2026, 08:28 UTC ⋮"
+          }
+        ]
+      }
+    },
+    {
+      "name": "desktop: the hard bounce is processed",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "processed"
+        }
+      }
+    },
+    {
+      "name": "desktop: the complaint is processed",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "processed"
+        }
+      }
+    },
+    {
+      "name": "desktop: an unsigned message to an unknown token gets the neutral refusal",
+      "ok": true,
+      "detail": {
+        "status": 403,
+        "body": {
+          "type": "https://mailkern.com/problems/not_accepted",
+          "title": "Not accepted",
+          "status": 403,
+          "code": "not_accepted",
+          "detail": "This endpoint accepts signed Amazon SNS messages for the topic it belongs to."
+        }
+      }
+    },
+    {
+      "name": "desktop: the message shows the hard bounce",
+      "ok": true,
+      "detail": {
+        "badge": "Hard bounce"
+      }
+    },
+    {
+      "name": "desktop: the timeline shows the bounce with SES's diagnostic",
+      "ok": true,
+      "detail": {
+        "bounceItem": "Hard bounce: the address is suppressed · 3 Dec 2026, 12:00 UTC Bounce type: Permanent Bounce subtype: General Recipients: status 5.1.1, action failed, diagnostic smtp; 550 5.1.1 user unknown"
+      }
+    },
+    {
+      "name": "desktop: the message page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the bounced address is suppressed as a hard bounce",
+      "ok": true,
+      "detail": {
+        "line": "mailkern-proof-desktop-bounce@example.com Hard bounce SES feedback SES reported a permanent bounce (General) for msg_01M902P7CVCKQAV7ZHDSPMV6F8. 4 Dec 2026, 08:28 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the complaining address is suppressed as a complaint",
+      "ok": true,
+      "detail": {
+        "line": "mailkern-proof-desktop-complaint@example.com Complained SES feedback The recipient marked a message as spam for msg_01M902P7D2013WSCVC9XNR36TH. 4 Dec 2026, 08:28 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: an event for an unknown message is kept as unmatched",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "unmatched"
+        }
+      }
+    },
+    {
+      "name": "desktop: operators have \"Feedback events\" in the navigation",
+      "ok": true,
+      "detail": {
+        "navHref": "/raw-events"
+      }
+    },
+    {
+      "name": "desktop: the connection's four feedback events are listed, newest first",
+      "ok": true,
+      "detail": {
+        "rows": [
+          "4 Dec 2026, 08:28 UTC Delivery Unmatched mailkern-proof-not-recorded-0ad6e49a tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮",
+          "4 Dec 2026, 08:28 UTC Complaint Processed 0102019a00000002-fake-ses-000002-000000 tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮",
+          "4 Dec 2026, 08:28 UTC Bounce Processed 0102019a00000001-fake-ses-000001-000000 tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮",
+          "4 Dec 2026, 08:28 UTC SubscriptionConfirmation Processed None tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the state filter lists the unmatched event only",
+      "ok": true,
+      "detail": {
+        "unmatchedIds": [
+          "raw_01M902PBPSSK5Q9M406HK8GKDH"
+        ]
+      }
+    },
+    {
+      "name": "desktop: an unmatched event offers Open and Replay, nothing to edit or delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Open",
+          "Replay"
+        ]
+      }
+    },
+    {
+      "name": "desktop: Replay opens the in-app modal that says what happens",
+      "ok": true,
+      "detail": {
+        "replayText": " Replay this Delivery event? The stored body of raw_01M902PBPSSK5Q9M406HK8GKDH is applied again exactly as it was verified when it arrived. Anything it already changed stays as it is and is not counte"
+      }
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the replay says what the event is now",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Replayed. The event is now: unmatched."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the event counts the replay",
+      "ok": true,
+      "detail": {
+        "replays": "1, last 4 Dec 2026, 08:28 UTC"
+      }
+    },
+    {
+      "name": "desktop: the event's page shows the SES record",
+      "ok": true,
+      "detail": {
+        "record": "{\n    \"eventType\": \"Bounce\",\n    \"mail\": {\n        \"timestamp\": \"2026-12-03T12:00:00.000Z\",\n        \"source\": \"news@news-published.example\",\n        \"messageId\": \"0102019a00000001-fake-ses-000001-0000"
+      }
+    },
+    {
+      "name": "desktop: and the body as SNS sent it, signature included",
+      "ok": true,
+      "detail": {
+        "payload": "{\n    \"Type\": \"Notification\",\n    \"MessageId\": \"mailkern-test-00000001-0000-4000-8000-440204217819\",\n    \"TopicArn\": \"arn:aws:sns:eu-west-1:444455556666:mailkern-feedback-vbftczj74syr\",\n    \"Message\":"
+      }
+    },
+    {
+      "name": "desktop: a processed event offers no action",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the event page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the connection's page opens after creating it",
+      "ok": true,
+      "detail": {
+        "connectionUrl": "http://mailkern-proof-6a716657-web:8000/tenants/tnt_01M902NS6VAV6QFY8RYGJEA1Q5/ses-connections/conn_01M902PMYGGQVGHMHS1ZF1V3JC"
+      }
+    },
+    {
+      "name": "phone: the check asked SNS to subscribe Mailkern",
+      "ok": true,
+      "detail": {
+        "state": "pending_confirmation",
+        "text": "Feedback subscription Asked 4 Dec 2026, 08:28 UTC, waiting for Amazon SNS to confirm · Feedback events"
+      }
+    },
+    {
+      "name": "phone: the signed subscription confirmation is accepted",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "subscription_confirmed"
+        }
+      }
+    },
+    {
+      "name": "phone: the connection shows the subscription confirmed",
+      "ok": true,
+      "detail": {
+        "state": "confirmed",
+        "text": "Feedback subscription Confirmed 4 Dec 2026, 08:28 UTC: bounces and complaints arrive · Feedback events",
+        "link": "/raw-events?ses_connection_id=conn_01M902PMYGGQVGHMHS1ZF1V3JC"
+      }
+    },
+    {
+      "name": "phone: operators get a link to the connection's feedback events",
+      "ok": true,
+      "detail": {
+        "state": "confirmed",
+        "text": "Feedback subscription Confirmed 4 Dec 2026, 08:28 UTC: bounces and complaints arrive · Feedback events",
+        "link": "/raw-events?ses_connection_id=conn_01M902PMYGGQVGHMHS1ZF1V3JC"
+      }
+    },
+    {
+      "name": "phone: the connection page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the sending domain is verified",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: SES accepted both messages",
+      "ok": true,
+      "detail": {
+        "sent": [
+          {
+            "id": "msg_01M902PSVWN1JBACJ1XK2M2TJD",
+            "text": "mailkern-proof-phone-complaint@example.com Mailkern proof: feedback news@mailkern-proof-phone-feedback-published.example Accepted 4 Dec 2026, 08:28 UTC ⋮"
+          },
+          {
+            "id": "msg_01M902PSVRQDTFDRJJ0FW7BZY1",
+            "text": "mailkern-proof-phone-bounce@example.com Mailkern proof: feedback news@mailkern-proof-phone-feedback-published.example Accepted 4 Dec 2026, 08:28 UTC ⋮"
+          }
+        ]
+      }
+    },
+    {
+      "name": "phone: the hard bounce is processed",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "processed"
+        }
+      }
+    },
+    {
+      "name": "phone: the complaint is processed",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "processed"
+        }
+      }
+    },
+    {
+      "name": "phone: an unsigned message to an unknown token gets the neutral refusal",
+      "ok": true,
+      "detail": {
+        "status": 403,
+        "body": {
+          "type": "https://mailkern.com/problems/not_accepted",
+          "title": "Not accepted",
+          "status": 403,
+          "code": "not_accepted",
+          "detail": "This endpoint accepts signed Amazon SNS messages for the topic it belongs to."
+        }
+      }
+    },
+    {
+      "name": "phone: the message shows the hard bounce",
+      "ok": true,
+      "detail": {
+        "badge": "Hard bounce"
+      }
+    },
+    {
+      "name": "phone: the timeline shows the bounce with SES's diagnostic",
+      "ok": true,
+      "detail": {
+        "bounceItem": "Hard bounce: the address is suppressed · 3 Dec 2026, 12:00 UTC Bounce type: Permanent Bounce subtype: General Recipients: status 5.1.1, action failed, diagnostic smtp; 550 5.1.1 user unknown"
+      }
+    },
+    {
+      "name": "phone: the message page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the bounced address is suppressed as a hard bounce",
+      "ok": true,
+      "detail": {
+        "line": "mailkern-proof-phone-bounce@example.com Hard bounce SES feedback SES reported a permanent bounce (General) for msg_01M902PSVRQDTFDRJJ0FW7BZY1. 4 Dec 2026, 08:28 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the complaining address is suppressed as a complaint",
+      "ok": true,
+      "detail": {
+        "line": "mailkern-proof-phone-complaint@example.com Complained SES feedback The recipient marked a message as spam for msg_01M902PSVWN1JBACJ1XK2M2TJD. 4 Dec 2026, 08:28 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: an event for an unknown message is kept as unmatched",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "outcome": "unmatched"
+        }
+      }
+    },
+    {
+      "name": "phone: operators have \"Feedback events\" in the navigation",
+      "ok": true,
+      "detail": {
+        "navHref": "/raw-events"
+      }
+    },
+    {
+      "name": "phone: the connection's four feedback events are listed, newest first",
+      "ok": true,
+      "detail": {
+        "rows": [
+          "4 Dec 2026, 08:28 UTC Delivery Unmatched mailkern-proof-not-recorded-b5803729 tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮",
+          "4 Dec 2026, 08:28 UTC Complaint Processed 0102019a00000002-fake-ses-000002-000000 tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮",
+          "4 Dec 2026, 08:28 UTC Bounce Processed 0102019a00000001-fake-ses-000001-000000 tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮",
+          "4 Dec 2026, 08:28 UTC SubscriptionConfirmation Processed None tnt_01M902NS6VAV6QFY8RYGJEA1Q5 ⋮"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the state filter lists the unmatched event only",
+      "ok": true,
+      "detail": {
+        "unmatchedIds": [
+          "raw_01M902PWXS974FQW9QY79R8EGA"
+        ]
+      }
+    },
+    {
+      "name": "phone: an unmatched event offers Open and Replay, nothing to edit or delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Open",
+          "Replay"
+        ]
+      }
+    },
+    {
+      "name": "phone: Replay opens the in-app modal that says what happens",
+      "ok": true,
+      "detail": {
+        "replayText": " Replay this Delivery event? The stored body of raw_01M902PWXS974FQW9QY79R8EGA is applied again exactly as it was verified when it arrived. Anything it already changed stays as it is and is not counte"
+      }
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the replay says what the event is now",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Replayed. The event is now: unmatched."
+        ]
+      }
+    },
+    {
+      "name": "phone: the event counts the replay",
+      "ok": true,
+      "detail": {
+        "replays": "1, last 4 Dec 2026, 08:28 UTC"
+      }
+    },
+    {
+      "name": "phone: the event's page shows the SES record",
+      "ok": true,
+      "detail": {
+        "record": "{\n    \"eventType\": \"Bounce\",\n    \"mail\": {\n        \"timestamp\": \"2026-12-03T12:00:00.000Z\",\n        \"source\": \"news@news-published.example\",\n        \"messageId\": \"0102019a00000001-fake-ses-000001-0000"
+      }
+    },
+    {
+      "name": "phone: and the body as SNS sent it, signature included",
+      "ok": true,
+      "detail": {
+        "payload": "{\n    \"Type\": \"Notification\",\n    \"MessageId\": \"mailkern-test-00000001-0000-4000-8000-947071241715\",\n    \"TopicArn\": \"arn:aws:sns:eu-west-1:444455556666:mailkern-feedback-hmhs1zf1v3jc\",\n    \"Message\":"
+      }
+    },
+    {
+      "name": "phone: a processed event offers no action",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the event page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

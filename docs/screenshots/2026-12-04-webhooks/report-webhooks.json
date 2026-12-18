@@ -1,0 +1,628 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the tenant has a \"Webhooks\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Webhooks"
+      }
+    },
+    {
+      "name": "desktop: the header offers Add endpoint",
+      "ok": true,
+      "detail": {
+        "create": [
+          "Add endpoint"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a private address is refused under the URL field",
+      "ok": true,
+      "detail": {
+        "urlError": "The host resolves to a private or reserved address (10.0.0.5), which webhooks cannot reach."
+      }
+    },
+    {
+      "name": "desktop: the form keeps the description",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the form keeps the ticked events",
+      "ok": true,
+      "detail": {
+        "ticked": [
+          "*"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the signing secret is shown once, in a modal",
+      "ok": true,
+      "detail": {
+        "heading": "Copy the signing secret"
+      }
+    },
+    {
+      "name": "desktop: the secret modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the list opened again does not show the secret",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: one endpoint was created",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-desktop orders"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the row shows the URL, the events and the state",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-desktop orders https://hooks.mailkern-proof.example/desktop/orders/ok message.deliveredmessage.hard_bounced Active — ⋮"
+      }
+    },
+    {
+      "name": "desktop: the row menu offers Edit, Send test event, Rotate secret, Pause and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Send test event",
+          "Rotate secret",
+          "Pause",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the endpoint's page names it and says no deliveries yet",
+      "ok": true,
+      "detail": {
+        "h1": "mailkern-proof-desktop orders"
+      }
+    },
+    {
+      "name": "desktop: Send test event says what it does",
+      "ok": true,
+      "detail": {
+        "testText": "Send a test event to \"mailkern-proof-desktop orders\"? Mailkern posts a signed webhook.test event to the endpoint now, whatever its state, and shows what it answered. A failure counts towards the failu"
+      }
+    },
+    {
+      "name": "desktop: the test modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the test event was delivered",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Test event delivered: the endpoint answered 200."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the delivery succeeded on its first attempt",
+      "ok": true,
+      "detail": {
+        "attempt": "Attempt 1 · 4 Dec 2026, 09:44 UTC Answered 200 in 42 ms"
+      }
+    },
+    {
+      "name": "desktop: the body sent is shown",
+      "ok": true,
+      "detail": {
+        "body": "{ \"id\": \"evt_01M9072FA0629HKRBFJK51MAV5\", \"type\": \"webhook.test\", \"version\": \"2026-12-04\", \"created_at\": \"2026-12-04T09:44:52+00:00\", \"tenant_id\": \"tnt_01M90720FYWNYX8KNWTCB7CJ49\", \"data\": { \"object\":"
+      }
+    },
+    {
+      "name": "desktop: the delivery's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a finished delivery offers Redeliver",
+      "ok": true,
+      "detail": {
+        "items2": [
+          "Redeliver"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the redelivery is queued and shown",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Queued again as a new delivery. It is sent in a moment."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the redelivery succeeded",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the endpoint's page lists both deliveries, the redelivery first",
+      "ok": true,
+      "detail": {
+        "deliveries": [
+          "webhook.test Redeliverywhd_01M9072GFMVPMXRRKQH9JM093C Succeeded 1 200 4 Dec 2026, 09:44 UTC",
+          "webhook.testwhd_01M9072FA1BNKGPX6J5XJ71ZRY Succeeded 1 200 4 Dec 2026, 09:44 UTC"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the endpoint's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: Rotate secret says the old one signs for 24 hours",
+      "ok": true,
+      "detail": {
+        "rotateText": "Rotate the secret of \"mailkern-proof-desktop orders\"? Mailkern makes a new signing secret and shows it once. For 24 hours deliveries are signed with both the new and the old secret, so the endpoint ca"
+      }
+    },
+    {
+      "name": "desktop: the new secret is shown once and differs",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a failing endpoint's test says it was not delivered",
+      "ok": true,
+      "detail": {
+        "error": [
+          "The test event was not delivered: The endpoint answered 500.. It will be tried again."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the failed delivery is pending with the 500 answer",
+      "ok": true,
+      "detail": {
+        "attempt": "Attempt 1 · 4 Dec 2026, 09:45 UTC Answered 500 in 87 ms: The endpoint answered 500."
+      }
+    },
+    {
+      "name": "desktop: the endpoint's answer is shown",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the endpoint's page shows the failure streak",
+      "ok": true,
+      "detail": {
+        "streak": "1 failed attempt in a row, failing since 4 Dec 2026, 09:45 UTC. 50 in a row or three days of failing disable the endpoint."
+      }
+    },
+    {
+      "name": "desktop: the endpoint is paused",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a paused endpoint offers Resume",
+      "ok": true,
+      "detail": {
+        "pausedItems": [
+          "Edit",
+          "Send test event",
+          "Rotate secret",
+          "Resume",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list shows it paused",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-desktop flaky https://hooks.mailkern-proof.example/desktop/flaky/fail * Paused — ⋮"
+      }
+    },
+    {
+      "name": "desktop: the endpoint is resumed",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: Delete says pending deliveries wait",
+      "ok": true,
+      "detail": {
+        "deleteText": "Delete webhook endpoint \"mailkern-proof-desktop flaky\"? Nothing is sent to it any more: its pending deliveries wait, and events that happen meanwhile are not delivered to it. You can restore it from t"
+      }
+    },
+    {
+      "name": "desktop: the deleted endpoint left the Active tab",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-desktop orders"
+        ]
+      }
+    },
+    {
+      "name": "desktop: a deleted endpoint offers Restore and Delete permanently",
+      "ok": true,
+      "detail": {
+        "deletedItems": [
+          "Restore",
+          "Delete permanently"
+        ]
+      }
+    },
+    {
+      "name": "desktop: restore brings it back",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-desktop flaky",
+          "mailkern-proof-desktop orders"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the permanent delete counts the deliveries that go with it",
+      "ok": true,
+      "detail": {
+        "preview": "Delete webhook endpoint \"mailkern-proof-desktop flaky\" permanently? This cannot be undone. Will be deleted with it 1 · Every delivery to this endpoint with the body sent (1 still pending, which are then never sent)1 · The signing secret: a receiver still holding it verifies nothing Mailkern sends an"
+      }
+    },
+    {
+      "name": "desktop: the permanent delete modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the endpoint is erased",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the tenant has a \"Webhooks\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Webhooks"
+      }
+    },
+    {
+      "name": "phone: the header offers Add endpoint",
+      "ok": true,
+      "detail": {
+        "create": [
+          "Add endpoint"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a private address is refused under the URL field",
+      "ok": true,
+      "detail": {
+        "urlError": "The host resolves to a private or reserved address (10.0.0.5), which webhooks cannot reach."
+      }
+    },
+    {
+      "name": "phone: the form keeps the description",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the form keeps the ticked events",
+      "ok": true,
+      "detail": {
+        "ticked": [
+          "*"
+        ]
+      }
+    },
+    {
+      "name": "phone: the form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the signing secret is shown once, in a modal",
+      "ok": true,
+      "detail": {
+        "heading": "Copy the signing secret"
+      }
+    },
+    {
+      "name": "phone: the secret modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the list opened again does not show the secret",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: one endpoint was created",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-phone orders",
+          "mailkern-proof-desktop orders"
+        ]
+      }
+    },
+    {
+      "name": "phone: the row shows the URL, the events and the state",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-phone orders https://hooks.mailkern-proof.example/phone/orders/ok message.deliveredmessage.hard_bounced Active — ⋮"
+      }
+    },
+    {
+      "name": "phone: the row menu offers Edit, Send test event, Rotate secret, Pause and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Send test event",
+          "Rotate secret",
+          "Pause",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the endpoint's page names it and says no deliveries yet",
+      "ok": true,
+      "detail": {
+        "h1": "mailkern-proof-phone orders"
+      }
+    },
+    {
+      "name": "phone: Send test event says what it does",
+      "ok": true,
+      "detail": {
+        "testText": "Send a test event to \"mailkern-proof-phone orders\"? Mailkern posts a signed webhook.test event to the endpoint now, whatever its state, and shows what it answered. A failure counts towards the failure"
+      }
+    },
+    {
+      "name": "phone: the test modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the test event was delivered",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Test event delivered: the endpoint answered 200."
+        ]
+      }
+    },
+    {
+      "name": "phone: the delivery succeeded on its first attempt",
+      "ok": true,
+      "detail": {
+        "attempt": "Attempt 1 · 4 Dec 2026, 09:45 UTC Answered 200 in 42 ms"
+      }
+    },
+    {
+      "name": "phone: the body sent is shown",
+      "ok": true,
+      "detail": {
+        "body": "{ \"id\": \"evt_01M9073DWX2XVQHTWGFEYW4RQ1\", \"type\": \"webhook.test\", \"version\": \"2026-12-04\", \"created_at\": \"2026-12-04T09:45:24+00:00\", \"tenant_id\": \"tnt_01M90720FYWNYX8KNWTCB7CJ49\", \"data\": { \"object\":"
+      }
+    },
+    {
+      "name": "phone: the delivery's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a finished delivery offers Redeliver",
+      "ok": true,
+      "detail": {
+        "items2": [
+          "Redeliver"
+        ]
+      }
+    },
+    {
+      "name": "phone: the redelivery is queued and shown",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Queued again as a new delivery. It is sent in a moment."
+        ]
+      }
+    },
+    {
+      "name": "phone: the redelivery succeeded",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the endpoint's page lists both deliveries, the redelivery first",
+      "ok": true,
+      "detail": {
+        "deliveries": [
+          "webhook.test Redeliverywhd_01M9073F2TY6TEJKSYHCXKEZ0N Succeeded 1 200 4 Dec 2026, 09:45 UTC",
+          "webhook.testwhd_01M9073DWXDE86YKT3AMHMEF1Q Succeeded 1 200 4 Dec 2026, 09:45 UTC"
+        ]
+      }
+    },
+    {
+      "name": "phone: the endpoint's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: Rotate secret says the old one signs for 24 hours",
+      "ok": true,
+      "detail": {
+        "rotateText": "Rotate the secret of \"mailkern-proof-phone orders\"? Mailkern makes a new signing secret and shows it once. For 24 hours deliveries are signed with both the new and the old secret, so the endpoint can "
+      }
+    },
+    {
+      "name": "phone: the new secret is shown once and differs",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a failing endpoint's test says it was not delivered",
+      "ok": true,
+      "detail": {
+        "error": [
+          "The test event was not delivered: The endpoint answered 500.. It will be tried again."
+        ]
+      }
+    },
+    {
+      "name": "phone: the failed delivery is pending with the 500 answer",
+      "ok": true,
+      "detail": {
+        "attempt": "Attempt 1 · 4 Dec 2026, 09:45 UTC Answered 500 in 87 ms: The endpoint answered 500."
+      }
+    },
+    {
+      "name": "phone: the endpoint's answer is shown",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the endpoint's page shows the failure streak",
+      "ok": true,
+      "detail": {
+        "streak": "1 failed attempt in a row, failing since 4 Dec 2026, 09:45 UTC. 50 in a row or three days of failing disable the endpoint."
+      }
+    },
+    {
+      "name": "phone: the endpoint is paused",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a paused endpoint offers Resume",
+      "ok": true,
+      "detail": {
+        "pausedItems": [
+          "Edit",
+          "Send test event",
+          "Rotate secret",
+          "Resume",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list shows it paused",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-phone flaky https://hooks.mailkern-proof.example/phone/flaky/fail * Paused — ⋮"
+      }
+    },
+    {
+      "name": "phone: the endpoint is resumed",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: Delete says pending deliveries wait",
+      "ok": true,
+      "detail": {
+        "deleteText": "Delete webhook endpoint \"mailkern-proof-phone flaky\"? Nothing is sent to it any more: its pending deliveries wait, and events that happen meanwhile are not delivered to it. You can restore it from the"
+      }
+    },
+    {
+      "name": "phone: the deleted endpoint left the Active tab",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-phone orders",
+          "mailkern-proof-desktop orders"
+        ]
+      }
+    },
+    {
+      "name": "phone: a deleted endpoint offers Restore and Delete permanently",
+      "ok": true,
+      "detail": {
+        "deletedItems": [
+          "Restore",
+          "Delete permanently"
+        ]
+      }
+    },
+    {
+      "name": "phone: restore brings it back",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-phone flaky",
+          "mailkern-proof-phone orders",
+          "mailkern-proof-desktop orders"
+        ]
+      }
+    },
+    {
+      "name": "phone: the permanent delete counts the deliveries that go with it",
+      "ok": true,
+      "detail": {
+        "preview": "Delete webhook endpoint \"mailkern-proof-phone flaky\" permanently? This cannot be undone. Will be deleted with it 1 · Every delivery to this endpoint with the body sent (1 still pending, which are then never sent)1 · The signing secret: a receiver still holding it verifies nothing Mailkern sends any "
+      }
+    },
+    {
+      "name": "phone: the permanent delete modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the endpoint is erased",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

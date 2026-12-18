@@ -1,0 +1,438 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the tenant has a \"Suppressions\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Suppressions"
+      }
+    },
+    {
+      "name": "desktop: the header offers Import CSV, Export CSV and Create suppression",
+      "ok": true,
+      "detail": {
+        "actions": [
+          "Import CSV",
+          "Export CSV",
+          "Create suppression"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: an address that is not one is refused under the field",
+      "ok": true,
+      "detail": {
+        "fieldError": "E-mail address must be a valid address like name@example.com."
+      }
+    },
+    {
+      "name": "desktop: the form keeps what was typed",
+      "ok": true,
+      "detail": {
+        "keptNote": "Asked by phone"
+      }
+    },
+    {
+      "name": "desktop: the form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: creating says so",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Suppression created."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the row shows the address in lower case, the reason and the source",
+      "ok": true,
+      "detail": {
+        "created": "mailkern-proof-desktop@example.com Unsubscribed Added by hand Asked by phone 4 Dec 2026, 04:18 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the row menu offers Edit and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the edit form keeps the address out of reach",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the edit is saved",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-desktop@example.com Complained Added by hand Complained after the newsletter 4 Dec 2026, 04:18 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: Delete opens the in-app modal that says the address is released",
+      "ok": true,
+      "detail": {
+        "releaseText": " Delete suppression \"mailkern-proof-desktop@example.com\"? The address is released: Mailkern stops holding back mail to it. The record stays on the Deleted tab, where you can restore it to suppress the"
+      }
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the released address left the Active tab",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "desktop: a released row offers Restore and Delete permanently",
+      "ok": true,
+      "detail": {
+        "deletedItems": [
+          "Restore",
+          "Delete permanently"
+        ]
+      }
+    },
+    {
+      "name": "desktop: restore suppresses the address again, with its reason",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-desktop@example.com Complained Added by hand Complained after the newsletter 4 Dec 2026, 04:18 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the chosen file's text is in the box",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the import page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the report counts rows, added, already suppressed and skipped",
+      "ok": true,
+      "detail": {
+        "report": {
+          "rows": "4",
+          "added": "2",
+          "already_suppressed": "1",
+          "skipped": "1"
+        }
+      }
+    },
+    {
+      "name": "desktop: the skipped row is listed with its line and why",
+      "ok": true,
+      "detail": {
+        "skipped": [
+          "Line 3 not-an-address Not a valid e-mail address."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the report page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the imported addresses are listed with source and reason",
+      "ok": true,
+      "detail": {
+        "one": "mailkern-proof-desktop-import-1@example.com Hard bounce Imported Old provider 4 Dec 2026, 04:18 UTC ⋮",
+        "two": "mailkern-proof-desktop-import-2@example.com Unsubscribed Imported 4 Dec 2026, 04:18 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the list with the imports fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: Export CSV downloads a CSV file",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "type": "text/csv; charset=utf-8",
+        "disposition": "attachment; filename=\"suppressions-tnt_01M8ZMD09HQ98F09FMT7A9V732-active-20261204.csv\""
+      }
+    },
+    {
+      "name": "desktop: the file has the header and every active address",
+      "ok": true,
+      "detail": {
+        "head": "email,reason,source,note,created_at,deleted_at\nmailkern-proof-desktop@example.com,complained,manual,\"Complained after the newsletter\",2026-12-04T04:18:43.982Z,\nmailkern-proof-desktop-import-1@example.com,hard_bounced,import,\"Old provider\",2026-12-04T04:18:55.325Z,\nmailkern-proof-desktop-import-2@exa"
+      }
+    },
+    {
+      "name": "desktop: the permanent delete says the address itself goes",
+      "ok": true,
+      "detail": {
+        "preview": " Delete suppression \"mailkern-proof-desktop-import-2@example.com\" permanently? This cannot be undone. Will be deleted with it 1 · The address itself, its lookup hash and this record, for good. Audit events keep only the suppression id and reason. Type mailkern-proof-desktop-import-2@example.com to c"
+      }
+    },
+    {
+      "name": "desktop: the button works only once the address is typed",
+      "ok": true,
+      "detail": {
+        "disabledBefore": true,
+        "disabledAfter": false
+      }
+    },
+    {
+      "name": "desktop: the permanent delete modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the address is erased",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the tenant has a \"Suppressions\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Suppressions"
+      }
+    },
+    {
+      "name": "phone: the header offers Import CSV, Export CSV and Create suppression",
+      "ok": true,
+      "detail": {
+        "actions": [
+          "Import CSV",
+          "Export CSV",
+          "Create suppression"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: an address that is not one is refused under the field",
+      "ok": true,
+      "detail": {
+        "fieldError": "E-mail address must be a valid address like name@example.com."
+      }
+    },
+    {
+      "name": "phone: the form keeps what was typed",
+      "ok": true,
+      "detail": {
+        "keptNote": "Asked by phone"
+      }
+    },
+    {
+      "name": "phone: the form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: creating says so",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Suppression created."
+        ]
+      }
+    },
+    {
+      "name": "phone: the row shows the address in lower case, the reason and the source",
+      "ok": true,
+      "detail": {
+        "created": "mailkern-proof-phone@example.com Unsubscribed Added by hand Asked by phone 4 Dec 2026, 04:19 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the row menu offers Edit and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the edit form keeps the address out of reach",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the edit is saved",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-phone@example.com Complained Added by hand Complained after the newsletter 4 Dec 2026, 04:19 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: Delete opens the in-app modal that says the address is released",
+      "ok": true,
+      "detail": {
+        "releaseText": " Delete suppression \"mailkern-proof-phone@example.com\"? The address is released: Mailkern stops holding back mail to it. The record stays on the Deleted tab, where you can restore it to suppress the a"
+      }
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the released address left the Active tab",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-desktop-import-1@example.com",
+          "mailkern-proof-desktop@example.com"
+        ]
+      }
+    },
+    {
+      "name": "phone: a released row offers Restore and Delete permanently",
+      "ok": true,
+      "detail": {
+        "deletedItems": [
+          "Restore",
+          "Delete permanently"
+        ]
+      }
+    },
+    {
+      "name": "phone: restore suppresses the address again, with its reason",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-phone@example.com Complained Added by hand Complained after the newsletter 4 Dec 2026, 04:19 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the chosen file's text is in the box",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the import page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the report counts rows, added, already suppressed and skipped",
+      "ok": true,
+      "detail": {
+        "report": {
+          "rows": "4",
+          "added": "2",
+          "already_suppressed": "1",
+          "skipped": "1"
+        }
+      }
+    },
+    {
+      "name": "phone: the skipped row is listed with its line and why",
+      "ok": true,
+      "detail": {
+        "skipped": [
+          "Line 3 not-an-address Not a valid e-mail address."
+        ]
+      }
+    },
+    {
+      "name": "phone: the report page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the imported addresses are listed with source and reason",
+      "ok": true,
+      "detail": {
+        "one": "mailkern-proof-phone-import-1@example.com Hard bounce Imported Old provider 4 Dec 2026, 04:19 UTC ⋮",
+        "two": "mailkern-proof-phone-import-2@example.com Unsubscribed Imported 4 Dec 2026, 04:19 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the list with the imports fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: Export CSV downloads a CSV file",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "type": "text/csv; charset=utf-8",
+        "disposition": "attachment; filename=\"suppressions-tnt_01M8ZMD09HQ98F09FMT7A9V732-active-20261204.csv\""
+      }
+    },
+    {
+      "name": "phone: the file has the header and every active address",
+      "ok": true,
+      "detail": {
+        "head": "email,reason,source,note,created_at,deleted_at\nmailkern-proof-desktop@example.com,complained,manual,\"Complained after the newsletter\",2026-12-04T04:18:43.982Z,\nmailkern-proof-desktop-import-1@example.com,hard_bounced,import,\"Old provider\",2026-12-04T04:18:55.325Z,\nmailkern-proof-phone@example.com,co"
+      }
+    },
+    {
+      "name": "phone: the permanent delete says the address itself goes",
+      "ok": true,
+      "detail": {
+        "preview": " Delete suppression \"mailkern-proof-phone-import-2@example.com\" permanently? This cannot be undone. Will be deleted with it 1 · The address itself, its lookup hash and this record, for good. Audit events keep only the suppression id and reason. Type mailkern-proof-phone-import-2@example.com to confi"
+      }
+    },
+    {
+      "name": "phone: the button works only once the address is typed",
+      "ok": true,
+      "detail": {
+        "disabledBefore": true,
+        "disabledAfter": false
+      }
+    },
+    {
+      "name": "phone: the permanent delete modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the address is erased",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

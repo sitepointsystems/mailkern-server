@@ -1,0 +1,16 @@
+{# Soft delete and restore: both can be undone, so the modal says what happens and that. #}
+<div class="card-body" data-confirm="{{ kind }}">
+  {% if error %}
+    <h2>{{ kind == 'delete' ? 'Delete' : 'Restore' }} {{ def.singular }}</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>{{ kind == 'delete' ? 'Delete' : 'Restore' }} {{ def.singular }} "{{ name }}"?</h2>
+    <p class="muted mt-2">{{ kind == 'delete' ? def.deleteEffect : def.restoreEffect }}</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="{{ kind == 'delete' ? 'btn-danger' : 'btn-primary' }}">{{ kind == 'delete' ? 'Delete ' ~ def.singular : 'Restore ' ~ def.singular }}</button>
+    </form>
+  {% endif %}
+</div>

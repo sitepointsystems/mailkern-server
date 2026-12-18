@@ -1,0 +1,84 @@
+#!/usr/bin/env php
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+/*
+ * Checks how the web client is served (work item #688, docs/OPERATIONS.md "Serve the web client"): its security
+ * headers and cache rules, its own routes, and that JMAP and the browser sign-in answer on the same origin.
+ * Nothing is signed in and no password is sent.
+ *
+ *   php bin/webmail-check https://mail.example.com                the mail host, through the proxy
+ *   php bin/webmail-check http://127.0.0.1:18080 --direct         the webmail container itself (WEBMAIL_PUBLISH)
+ *   php bin/webmail-check https://localhost:8443 --insecure       a local proxy with a self-signed certificate
+ *   --json                                                         a machine-readable report
+ *
+ * Exit code: 0 every check passed; 1 a check failed; 2 a wrong argument.
+ */
+
+use Mailkern\MailServer\Webmail\WebmailCheck;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$usage = "Usage: php bin/webmail-check BASE_URL [--direct] [--insecure] [--json]\n";
+$base = null;
+$options = ['direct' => false, 'insecure' => false, 'json' => false];
+foreach (array_slice($argv, 1) as $arg) {
+    if (in_array($arg, ['--direct', '--insecure', '--json'], true)) {
+        $options[substr($arg, 2)] = true;
+    } elseif ($base === null && preg_match('#^https?://[^/\s]+/?$#', $arg) === 1) {
+        $base = $arg;
+    } else {
+        fwrite(STDERR, "webmail-check: unknown argument $arg\n$usage");
+        exit(2);
+    }
+}
+if ($base === null) {
+    fwrite(STDERR, $usage);
+    exit(2);
+}
+
+$http = static function (string $method, string $url) use ($options): ?array {
+    $handle = curl_init($url);
+    $headers = [];
+    curl_setopt_array($handle, [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_SSL_VERIFYPEER => !$options['insecure'],
+        CURLOPT_SSL_VERIFYHOST => $options['insecure'] ? 0 : 2,
+        CURLOPT_HTTPHEADER => ['Accept: text/html,application/json;q=0.9,*/*;q=0.8'],
+        CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers): int {
+            if (str_starts_with($line, 'HTTP/')) {
+                $headers = [];
+            } elseif (str_contains($line, ':')) {
+                [$name, $value] = explode(':', $line, 2);
+                $headers[strtolower(trim($name))] = trim($value);
+            }
+            return strlen($line);
+        },
+    ]);
+    $body = curl_exec($handle);
+    if ($body === false) {
+        return null;
+    }
+    return ['status' => (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE), 'headers' => $headers, 'body' => (string) $body];
+};
+
+$results = (new WebmailCheck(\Closure::fromCallable($http)))->run($base, $options['direct']);
+$failed = count(array_filter($results, static fn (array $r): bool => $r['status'] === WebmailCheck::FAIL));
+if ($options['json']) {
+    echo json_encode(['base' => $base, 'direct' => $options['direct'], 'failed' => $failed, 'checks' => $results], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+} else {
+    foreach ($results as $r) {
+        printf("%-4s %s: %s\n", $r['status'], $r['check'], $r['detail']);
+    }
+    echo $failed === 0 ? "webmail-check: every check passed\n" : "webmail-check: $failed check(s) failed\n";
+}
+exit($failed === 0 ? 0 : 1);

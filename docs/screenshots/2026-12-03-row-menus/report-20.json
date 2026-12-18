@@ -1,0 +1,1136 @@
+{
+  "rows": 20,
+  "failed": 0,
+  "results": [
+    {
+      "name": "tenants 20 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "tenants 20 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 602,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "tenants 20 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 602,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "tenants 20 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "tenants 20 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1092,
+        "client": 1092
+      }
+    },
+    {
+      "name": "tenants 20 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "tenants 20 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "users 20 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "users 20 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 666,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "users 20 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 666,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "users 20 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "users 20 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1092,
+        "client": 1092
+      }
+    },
+    {
+      "name": "users 20 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "users 20 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "api-keys 20 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "api-keys 20 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 698,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "api-keys 20 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 698,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "api-keys 20 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "api-keys 20 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1092,
+        "client": 1092
+      }
+    },
+    {
+      "name": "api-keys 20 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "api-keys 20 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "members 20 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "members 20 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 698,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "members 20 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 698,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 781,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "members 20 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "members 20 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1092,
+        "client": 1092
+      }
+    },
+    {
+      "name": "members 20 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "members 20 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "sessions 20 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "sessions 20 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 821,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 863,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "sessions 20 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 821,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 863,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "sessions 20 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "sessions 20 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1092,
+        "client": 1092
+      }
+    },
+    {
+      "name": "sessions 20 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "sessions 20 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "user-sessions 20 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "user-sessions 20 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 821,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 863,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "user-sessions 20 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 821,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 863,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1092,
+        "cardClient": 1092,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "user-sessions 20 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "user-sessions 20 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1092,
+        "client": 1092
+      }
+    },
+    {
+      "name": "user-sessions 20 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "user-sessions 20 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "audit-log 20 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "audit-log 20 rows desktop: read-only list has no row menu",
+      "ok": true,
+      "detail": {
+        "rows": 50
+      }
+    },
+    {
+      "name": "audit-log 20 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 2082,
+        "client": 2082
+      }
+    },
+    {
+      "name": "behaviour desktop: click opens one menu, aria-expanded set",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: ArrowDown moves to the second item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "API keys",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: End moves to the last item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "Delete",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: ArrowDown wraps to the first item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: Escape closes and gives the focus back to the button",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: a click outside closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Tenant 19                              \n                                        \n                tnt_01M8Y5RP24417XXXXSWYZQ65MK\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 18                              \n                                        \n                tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 17                              \n                                        \n                tnt_01M8Y5RNFSX19M02TDWT89GV6K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 16                              \n                                        \n                tnt_01M8Y5RN71SA66CXJYH5J3SCEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 15                              \n                                        \n                tnt_01M8Y5RMYYXX0PGPDGA7R21J55\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 14                              \n                                        \n                tnt_01M8Y5RMPKGYVCP766DWHKS49P\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 13                              \n                                        \n                tnt_01M8Y5RMD4WRQCK2RHJJH8JRQ3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 12                              \n                                        \n                tnt_01M8Y5RM3364HWCPCZWD6XTPCP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 11                              \n                                        \n                tnt_01M8Y5RKSPG1JSANFBJEA3ZPG6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 10                              \n                                        \n                tnt_01M8Y5RKGZ595S5MMMF2K59QDC\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 09                              \n                                        \n                tnt_01M8Y5RK7YNCS3QDK2742AAV4X\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 08                              \n                                        \n                tnt_01M8Y5RJZHPK3S21DHEQ0BTJ7K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 07                              \n                                        \n                tnt_01M8Y5RJQKGPQSGZFWZH5TVJEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 06                              \n                                        \n                tnt_01M8Y5RJE173KXTR874BD01ACR\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 05                              \n                                        \n                tnt_01M8Y5RJ5T8KAZSDV4BA4WT8B6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 04                              \n                                        \n                tnt_01M8Y5RHXX0DDD3PFRSZGDKVE3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 03                              \n                                        \n                tnt_01M8Y5RHNXFG01DRA123YTA1VD\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 02                              \n                                        \n                tnt_01M8Y5RHE2ZF3K572GWRSAD008\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 01                              \n                                        \n                tnt_01M8Y5RH5FF899EYR3CR2W9YCH\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5RH553AMVZ0FJ73BGAY81\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 449ca26d35f31c97\n  \n\n    \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: opening another closes the first (one at a time)",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: scrolling the page closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Tenant 19                              \n                                        \n                tnt_01M8Y5RP24417XXXXSWYZQ65MK\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 18                              \n                                        \n                tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 17                              \n                                        \n                tnt_01M8Y5RNFSX19M02TDWT89GV6K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 16                              \n                                        \n                tnt_01M8Y5RN71SA66CXJYH5J3SCEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 15                              \n                                        \n                tnt_01M8Y5RMYYXX0PGPDGA7R21J55\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 14                              \n                                        \n                tnt_01M8Y5RMPKGYVCP766DWHKS49P\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 13                              \n                                        \n                tnt_01M8Y5RMD4WRQCK2RHJJH8JRQ3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 12                              \n                                        \n                tnt_01M8Y5RM3364HWCPCZWD6XTPCP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 11                              \n                                        \n                tnt_01M8Y5RKSPG1JSANFBJEA3ZPG6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 10                              \n                                        \n                tnt_01M8Y5RKGZ595S5MMMF2K59QDC\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 09                              \n                                        \n                tnt_01M8Y5RK7YNCS3QDK2742AAV4X\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 08                              \n                                        \n                tnt_01M8Y5RJZHPK3S21DHEQ0BTJ7K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 07                              \n                                        \n                tnt_01M8Y5RJQKGPQSGZFWZH5TVJEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 06                              \n                                        \n                tnt_01M8Y5RJE173KXTR874BD01ACR\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 05                              \n                                        \n                tnt_01M8Y5RJ5T8KAZSDV4BA4WT8B6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 04                              \n                                        \n                tnt_01M8Y5RHXX0DDD3PFRSZGDKVE3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 03                              \n                                        \n                tnt_01M8Y5RHNXFG01DRA123YTA1VD\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 02                              \n                                        \n                tnt_01M8Y5RHE2ZF3K572GWRSAD008\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 01                              \n                                        \n                tnt_01M8Y5RH5FF899EYR3CR2W9YCH\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5RH553AMVZ0FJ73BGAY81\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 449ca26d35f31c97\n  \n\n    \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: resizing closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Tenant 19                              \n                                        \n                tnt_01M8Y5RP24417XXXXSWYZQ65MK\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 18                              \n                                        \n                tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 17                              \n                                        \n                tnt_01M8Y5RNFSX19M02TDWT89GV6K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 16                              \n                                        \n                tnt_01M8Y5RN71SA66CXJYH5J3SCEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 15                              \n                                        \n                tnt_01M8Y5RMYYXX0PGPDGA7R21J55\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 14                              \n                                        \n                tnt_01M8Y5RMPKGYVCP766DWHKS49P\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 13                              \n                                        \n                tnt_01M8Y5RMD4WRQCK2RHJJH8JRQ3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 12                              \n                                        \n                tnt_01M8Y5RM3364HWCPCZWD6XTPCP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 11                              \n                                        \n                tnt_01M8Y5RKSPG1JSANFBJEA3ZPG6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 10                              \n                                        \n                tnt_01M8Y5RKGZ595S5MMMF2K59QDC\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 09                              \n                                        \n                tnt_01M8Y5RK7YNCS3QDK2742AAV4X\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 08                              \n                                        \n                tnt_01M8Y5RJZHPK3S21DHEQ0BTJ7K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 07                              \n                                        \n                tnt_01M8Y5RJQKGPQSGZFWZH5TVJEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 06                              \n                                        \n                tnt_01M8Y5RJE173KXTR874BD01ACR\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 05                              \n                                        \n                tnt_01M8Y5RJ5T8KAZSDV4BA4WT8B6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 04                              \n                                        \n                tnt_01M8Y5RHXX0DDD3PFRSZGDKVE3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 03                              \n                                        \n                tnt_01M8Y5RHNXFG01DRA123YTA1VD\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 02                              \n                                        \n                tnt_01M8Y5RHE2ZF3K572GWRSAD008\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 01                              \n                                        \n                tnt_01M8Y5RH5FF899EYR3CR2W9YCH\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5RH553AMVZ0FJ73BGAY81\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 449ca26d35f31c97\n  \n\n    \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: Tab closes it and gives the focus back",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: Delete opens the in-app modal, no browser dialog",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "tenants 20 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "tenants 20 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 554,
+        "left": 165,
+        "right": 373,
+        "bottom": 733,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1244,
+        "cardClient": 1244,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "tenants 20 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 554,
+        "left": 165,
+        "right": 373,
+        "bottom": 733,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1244,
+        "cardClient": 1244,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "tenants 20 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "tenants 20 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1244,
+        "client": 1244
+      }
+    },
+    {
+      "name": "tenants 20 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "tenants 20 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "users 20 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "users 20 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 610,
+        "left": 165,
+        "right": 373,
+        "bottom": 725,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1252,
+        "cardClient": 1252,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "users 20 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 610,
+        "left": 165,
+        "right": 373,
+        "bottom": 725,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1252,
+        "cardClient": 1252,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "users 20 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "users 20 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1252,
+        "client": 1252
+      }
+    },
+    {
+      "name": "users 20 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "users 20 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "api-keys 20 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "api-keys 20 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 640,
+        "left": 165,
+        "right": 373,
+        "bottom": 723,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1308,
+        "cardClient": 1308,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "api-keys 20 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 640,
+        "left": 165,
+        "right": 373,
+        "bottom": 723,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1308,
+        "cardClient": 1308,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "api-keys 20 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "api-keys 20 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1308,
+        "client": 1308
+      }
+    },
+    {
+      "name": "api-keys 20 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "api-keys 20 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "members 20 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "members 20 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 642,
+        "left": 165,
+        "right": 373,
+        "bottom": 725,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1252,
+        "cardClient": 1252,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "members 20 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 642,
+        "left": 165,
+        "right": 373,
+        "bottom": 725,
+        "vw": 390,
+        "vh": 844,
+        "placement": "above",
+        "hitInside": true,
+        "cardScroll": 1252,
+        "cardClient": 1252,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "members 20 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "members 20 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1252,
+        "client": 1252
+      }
+    },
+    {
+      "name": "members 20 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "members 20 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "sessions 20 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "sessions 20 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 728,
+        "left": 165,
+        "right": 373,
+        "bottom": 770,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1525,
+        "cardClient": 1525,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "sessions 20 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 728,
+        "left": 165,
+        "right": 373,
+        "bottom": 770,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1525,
+        "cardClient": 1525,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "sessions 20 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "sessions 20 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1525,
+        "client": 1525
+      }
+    },
+    {
+      "name": "sessions 20 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "sessions 20 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "user-sessions 20 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "user-sessions 20 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 728,
+        "left": 165,
+        "right": 373,
+        "bottom": 770,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1525,
+        "cardClient": 1525,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "user-sessions 20 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 728,
+        "left": 165,
+        "right": 373,
+        "bottom": 770,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 1525,
+        "cardClient": 1525,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "user-sessions 20 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "user-sessions 20 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 1525,
+        "client": 1525
+      }
+    },
+    {
+      "name": "user-sessions 20 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "user-sessions 20 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "audit-log 20 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "audit-log 20 rows phone: read-only list has no row menu",
+      "ok": true,
+      "detail": {
+        "rows": 50
+      }
+    },
+    {
+      "name": "audit-log 20 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 2082,
+        "client": 2082
+      }
+    },
+    {
+      "name": "behaviour phone: click opens one menu, aria-expanded set",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: ArrowDown moves to the second item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "API keys",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: End moves to the last item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "Delete",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: ArrowDown wraps to the first item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: Escape closes and gives the focus back to the button",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: a click outside closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Tenant 19                              \n                                        \n                tnt_01M8Y5RP24417XXXXSWYZQ65MK\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 18                              \n                                        \n                tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 17                              \n                                        \n                tnt_01M8Y5RNFSX19M02TDWT89GV6K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 16                              \n                                        \n                tnt_01M8Y5RN71SA66CXJYH5J3SCEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 15                              \n                                        \n                tnt_01M8Y5RMYYXX0PGPDGA7R21J55\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 14                              \n                                        \n                tnt_01M8Y5RMPKGYVCP766DWHKS49P\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 13                              \n                                        \n                tnt_01M8Y5RMD4WRQCK2RHJJH8JRQ3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 12                              \n                                        \n                tnt_01M8Y5RM3364HWCPCZWD6XTPCP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 11                              \n                                        \n                tnt_01M8Y5RKSPG1JSANFBJEA3ZPG6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 10                              \n                                        \n                tnt_01M8Y5RKGZ595S5MMMF2K59QDC\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 09                              \n                                        \n                tnt_01M8Y5RK7YNCS3QDK2742AAV4X\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 08                              \n                                        \n                tnt_01M8Y5RJZHPK3S21DHEQ0BTJ7K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 07                              \n                                        \n                tnt_01M8Y5RJQKGPQSGZFWZH5TVJEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 06                              \n                                        \n                tnt_01M8Y5RJE173KXTR874BD01ACR\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 05                              \n                                        \n                tnt_01M8Y5RJ5T8KAZSDV4BA4WT8B6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 04                              \n                                        \n                tnt_01M8Y5RHXX0DDD3PFRSZGDKVE3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 03                              \n                                        \n                tnt_01M8Y5RHNXFG01DRA123YTA1VD\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 02                              \n                                        \n                tnt_01M8Y5RHE2ZF3K572GWRSAD008\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 01                              \n                                        \n                tnt_01M8Y5RH5FF899EYR3CR2W9YCH\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5RH553AMVZ0FJ73BGAY81\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 201a3dfa7da41d1c\n  \n\n    \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: opening another closes the first (one at a time)",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: scrolling the page closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Tenant 19                              \n                                        \n                tnt_01M8Y5RP24417XXXXSWYZQ65MK\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 18                              \n                                        \n                tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 17                              \n                                        \n                tnt_01M8Y5RNFSX19M02TDWT89GV6K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 16                              \n                                        \n                tnt_01M8Y5RN71SA66CXJYH5J3SCEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 15                              \n                                        \n                tnt_01M8Y5RMYYXX0PGPDGA7R21J55\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 14                              \n                                        \n                tnt_01M8Y5RMPKGYVCP766DWHKS49P\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 13                              \n                                        \n                tnt_01M8Y5RMD4WRQCK2RHJJH8JRQ3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 12                              \n                                        \n                tnt_01M8Y5RM3364HWCPCZWD6XTPCP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 11                              \n                                        \n                tnt_01M8Y5RKSPG1JSANFBJEA3ZPG6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 10                              \n                                        \n                tnt_01M8Y5RKGZ595S5MMMF2K59QDC\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 09                              \n                                        \n                tnt_01M8Y5RK7YNCS3QDK2742AAV4X\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 08                              \n                                        \n                tnt_01M8Y5RJZHPK3S21DHEQ0BTJ7K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 07                              \n                                        \n                tnt_01M8Y5RJQKGPQSGZFWZH5TVJEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 06                              \n                                        \n                tnt_01M8Y5RJE173KXTR874BD01ACR\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 05                              \n                                        \n                tnt_01M8Y5RJ5T8KAZSDV4BA4WT8B6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 04                              \n                                        \n                tnt_01M8Y5RHXX0DDD3PFRSZGDKVE3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 03                              \n                                        \n                tnt_01M8Y5RHNXFG01DRA123YTA1VD\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 02                              \n                                        \n                tnt_01M8Y5RHE2ZF3K572GWRSAD008\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 01                              \n                                        \n                tnt_01M8Y5RH5FF899EYR3CR2W9YCH\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5RH553AMVZ0FJ73BGAY81\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 201a3dfa7da41d1c\n  \n\n    \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: resizing closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Tenant 19                              \n                                        \n                tnt_01M8Y5RP24417XXXXSWYZQ65MK\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 18                              \n                                        \n                tnt_01M8Y5RNSPGV2H9EDD1YW97YSZ\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 17                              \n                                        \n                tnt_01M8Y5RNFSX19M02TDWT89GV6K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 16                              \n                                        \n                tnt_01M8Y5RN71SA66CXJYH5J3SCEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 15                              \n                                        \n                tnt_01M8Y5RMYYXX0PGPDGA7R21J55\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 14                              \n                                        \n                tnt_01M8Y5RMPKGYVCP766DWHKS49P\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 13                              \n                                        \n                tnt_01M8Y5RMD4WRQCK2RHJJH8JRQ3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 12                              \n                                        \n                tnt_01M8Y5RM3364HWCPCZWD6XTPCP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 11                              \n                                        \n                tnt_01M8Y5RKSPG1JSANFBJEA3ZPG6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 10                              \n                                        \n                tnt_01M8Y5RKGZ595S5MMMF2K59QDC\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 09                              \n                                        \n                tnt_01M8Y5RK7YNCS3QDK2742AAV4X\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 08                              \n                                        \n                tnt_01M8Y5RJZHPK3S21DHEQ0BTJ7K\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 07                              \n                                        \n                tnt_01M8Y5RJQKGPQSGZFWZH5TVJEY\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 06                              \n                                        \n                tnt_01M8Y5RJE173KXTR874BD01ACR\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 05                              \n                                        \n                tnt_01M8Y5RJ5T8KAZSDV4BA4WT8B6\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 04                              \n                                        \n                tnt_01M8Y5RHXX0DDD3PFRSZGDKVE3\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 03                              \n                                        \n                tnt_01M8Y5RHNXFG01DRA123YTA1VD\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 02                              \n                                        \n                tnt_01M8Y5RHE2ZF3K572GWRSAD008\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Tenant 01                              \n                                        \n                tnt_01M8Y5RH5FF899EYR3CR2W9YCH\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5RH553AMVZ0FJ73BGAY81\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:43 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 201a3dfa7da41d1c\n  \n\n    \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete  \n  \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: Tab closes it and gives the focus back",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5RP24417XXXXSWYZQ65MK",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: Delete opens the in-app modal, no browser dialog",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

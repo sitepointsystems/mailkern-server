@@ -1,0 +1,140 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One mailbox (M5.3): its logins and settings, its sending against its limits, and the switches in its ⋮ menu. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Mailboxes</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="break-all">{{ mailbox.address }}</h1>
+      <p class="muted mt-1"><code class="text-xs">{{ mailbox.id }}</code>{% if mailbox.deleted_at %} · deleted {{ mailbox.deleted_at|when }}{% endif %}</p>
+    </div>
+    {% if can_write %}
+      <div class="flex items-center gap-2">
+        <a class="btn-secondary" href="{{ at }}/edit">Edit</a>
+        {{ ui.kebab_button(mailbox.id, mailbox.address) }}
+      </div>
+    {% endif %}
+  </div>
+
+  {% if mailbox.state == 'paused' or mailbox.sending_paused %}
+    <div class="alert-error mb-4" data-paused-banner>
+      {% if mailbox.state == 'paused' %}<p>This mailbox is paused: it cannot log in. Mail for it still arrives.</p>{% endif %}
+      {% if mailbox.sending_paused %}<p>Paused for sending since {{ mailbox.sending_paused_at|when }}{% if mailbox.sending_paused_reason %}: {{ mailbox.sending_paused_reason }}{% endif %}.</p>{% endif %}
+      {% if can_write %}<p class="mt-1 text-xs">To resume it, use the ⋮ menu at the top.</p>{% endif %}
+    </div>
+  {% endif %}
+
+  <div class="card mb-4"><div class="card-body grid gap-4 sm:grid-cols-2">
+    <div data-logins="{{ mailbox.state }}">
+      <h2 class="mb-1">Logins</h2>
+      <p>{{ ui.badge(mailbox.state, state_labels[mailbox.state] ?? mailbox.state) }}
+        {% if mailbox.protocols is empty %}It may not log in with any protocol.{% else %}With {{ mailbox.protocols|map(p => p|protocol)|join(', ') }}.{% endif %}</p>
+      <p class="muted mt-1 text-xs">Password changed {{ mailbox.password_changed_at|when }}.</p>
+      <p class="mt-2" data-app-password-count><a class="underline" href="{{ at }}/app-passwords">{{ app_password_count == 0 ? 'No app passwords' : (app_password_count == 1 ? '1 app password' : app_password_count ~ ' app passwords') }}</a></p>
+      <p class="mt-1" data-setup-link><a class="underline" href="{{ at }}/setup">Set up on a phone or computer</a></p>
+      {% if import_href %}<p class="mt-1" data-import-link><a class="underline" href="{{ import_href }}">Import mail</a></p>{% endif %}
+      {% if calendar_href or contacts_href or notes_href %}<p class="mt-1" data-pim-links>{% if calendar_href %}<a class="underline" href="{{ calendar_href }}" data-calendar-link>Calendar</a>{% endif %}{% if calendar_href and (contacts_href or notes_href) %} · {% endif %}{% if contacts_href %}<a class="underline" href="{{ contacts_href }}" data-contacts-link>Contacts</a>{% endif %}{% if contacts_href and notes_href %} · {% endif %}{% if notes_href %}<a class="underline" href="{{ notes_href }}" data-notes-link>Notes</a>{% endif %}</p>{% endif %}
+    </div>
+    <div data-receives>
+      <h2 class="mb-1">Receives</h2>
+      <p class="break-all">{{ mailbox.address }}</p>
+      {% for a in mailbox.aliases %}<p class="break-all" data-alias>{{ a }} <span class="muted text-xs">alias</span></p>{% endfor %}
+      <p class="muted mt-1 text-xs" data-quota>Quota: {% if mailbox.quota.bytes is null and mailbox.quota.messages is null %}no limit{% else %}{% if mailbox.quota.bytes is not null %}{{ mailbox.quota.bytes|bytes }}{% endif %}{% if mailbox.quota.bytes is not null and mailbox.quota.messages is not null %}, {% endif %}{% if mailbox.quota.messages is not null %}{{ mailbox.quota.messages|number_format }} messages{% endif %}{% endif %}.</p>
+      {% if spam_href %}<p class="mt-2" data-spam-rules><a class="underline" href="{{ spam_href }}">Allow and block rules</a></p>{% endif %}
+    </div>
+  </div></div>
+
+  {% for list in device_lists ?? [] %}
+    {# #782, #1491: the devices of one of the mail server's extensions, while a protocol of it is on for the mailbox, in the extension's words #}
+    <div class="card mb-4" data-extension-devices="{{ list.extension }}"><div class="card-body">
+      <h2 class="mb-1">{{ list.title }}</h2>
+      {% if list.help %}<p class="muted mb-2 text-sm">{{ list.help }} A device's login keeps working: to keep it out, revoke its app password too.</p>{% endif %}
+      {% if list.statement %}<p class="alert-warn mb-3 text-xs" data-extension-notice>{{ list.statement }}</p>{% endif %}
+      {% if list.error %}
+        <p class="alert-error text-sm" data-devices-error>{{ list.error }}</p>
+      {% elseif list.devices is empty %}
+        <p class="muted text-sm" data-no-devices>No device has set it up yet.</p>
+      {% endif %}
+    </div>
+    {% if list.devices is not empty %}
+      <div class="sm:overflow-x-auto">
+        <table class="table max-sm:block" data-resource="extension_devices">
+          <thead class="max-sm:hidden"><tr><th scope="col">Device</th>{% for f in list.time_fields %}<th scope="col">{{ f.label }}</th>{% endfor %}<th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody class="max-sm:block">
+          {% for d in list.devices %}
+            <tr class="max-sm:block max-sm:border-b" data-row="{{ d.id }}">
+              <td class="max-sm:block"><span class="font-medium">{{ d.name }}</span>{% for f in list.text_fields %}{% set v = d.fields[f.key] ?? null %}{% if v and v != d.name %}<br><span class="muted text-xs" data-device-field="{{ f.key }}">{{ f.label }}: {{ v }}</span>{% endif %}{% endfor %}{% for f in list.flag_fields %}{% if not (d.fields[f.key] ?? false) %}<br><span class="badge-amber" data-device-flag="{{ f.key }}">{{ f.label }}: no</span>{% endif %}{% endfor %}</td>
+              {% for f in list.time_fields %}<td class="whitespace-nowrap max-sm:block" data-device-field="{{ f.key }}"><span class="sm:hidden muted">{{ f.label }} </span>{% if d.fields[f.key] ?? null %}{{ d.fields[f.key]|when }}{% else %}<span class="muted">Never</span>{% endif %}</td>{% endfor %}
+              <td class="w-12 text-right max-sm:block">{% if can_write %}{{ ui.kebab_button('dev-' ~ list.extension ~ '-' ~ d.id, d.name) }}{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    </div>
+  {% endfor %}
+
+  <div class="card mb-4" data-sending="{{ usage.sending_paused ? 'paused' : 'on' }}"><div class="card-body">
+    <h2 class="mb-1">Sending to other domains</h2>
+    <p class="muted mb-3 text-sm">Recipients on other domains, counted per UTC clock hour. Above its limits a message is refused for now; the mailbox is paused for sending when its hourly limit refuses it three hours running, or when it writes to more than {{ usage.this_hour.new_recipients_limit }} new recipients in one hour.</p>
+    <div class="grid gap-4 sm:grid-cols-3">
+      {% set rows = [
+        {key: 'hour', label: 'This hour', used: usage.this_hour.recipients, max: usage.send_limits.per_hour},
+        {key: 'day', label: 'Today', used: usage.today.recipients, max: usage.send_limits.per_day},
+        {key: 'new', label: 'New recipients this hour', used: usage.this_hour.new_recipients, max: usage.this_hour.new_recipients_limit},
+      ] %}
+      {% for m in rows %}
+        {# A native meter: no inline style, which the page's CSP refuses; the browser colours it past low and high. #}
+        <div data-meter="{{ m.key }}">
+          <p class="text-sm font-medium">{{ m.label }}</p>
+          <p><span class="text-lg font-semibold">{{ m.used|number_format }}</span> <span class="muted">of {{ m.max|number_format }}</span></p>
+          <meter class="mt-1 block w-full" min="0" max="{{ m.max }}" low="{{ (m.max * 0.7)|round }}" high="{{ (m.max * 0.9)|round }}" optimum="0" value="{{ min(m.used, m.max) }}" aria-label="{{ m.label }}: {{ m.used }} of {{ m.max }}">{{ m.used }} of {{ m.max }}</meter>
+        </div>
+      {% endfor %}
+    </div>
+    {# Sent messages refused for a virus (docs/VIRUS-SCANNING.md 2.2, slice V5): a sign of a compromised mailbox or computer. Nothing pauses the mailbox for it (D19). #}
+    {% set vo = usage.virus_outbound ?? null %}
+    {% if vo %}
+      <div class="mt-4 text-sm" data-virus-outbound="{{ vo.count }}">
+        {% if vo.count == 0 %}
+          <p class="muted">No message it sent was refused for a virus in the last {{ vo.days }} days.</p>
+        {% else %}
+          <p class="alert-warn" role="status"><strong>{{ vo.count|number_format }} {{ vo.count == 1 ? 'message' : 'messages' }}</strong> it sent {{ vo.count == 1 ? 'was' : 'were' }} refused for a virus in the last {{ vo.days }} days. That usually means the mailbox's password or the computer that sends from it is compromised: check the computer, and change the password and app passwords. Nothing was sent.</p>
+          <ul class="mt-2 space-y-1" data-virus-outbound-list>
+            {% for m in vo.messages %}
+              <li data-virus-outbound-message="{{ m.trace_id }}"><span class="whitespace-nowrap">{{ m.at|date('j M Y, H:i', 'UTC') }} UTC</span>: <span class="break-all">{{ m.names is empty ? 'a virus' : m.names|join(', ') }}</span>{% if traces_href %} · <a class="underline" href="{{ traces_href }}/{{ m.trace_id|url_encode }}">trace</a>{% endif %}</li>
+            {% endfor %}
+          </ul>
+          {% if vo.count > vo.messages|length %}<p class="muted mt-1 text-xs">The newest {{ vo.messages|length }} are listed.</p>{% endif %}
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+    {% if usage.hours is empty %}
+      <div class="card-body pt-0"><p class="muted text-sm" data-no-hours>It sent nothing to other domains in the last 24 hours.</p></div>
+    {% else %}
+      <div class="sm:overflow-x-auto">
+        <table class="table max-sm:block" data-send-hours>
+          <thead class="max-sm:hidden"><tr><th scope="col">Hour (UTC)</th><th scope="col">Recipients</th><th scope="col">New recipients</th><th scope="col">Hourly limit</th></tr></thead>
+          <tbody class="max-sm:block">
+          {% for h in usage.hours %}
+            <tr class="max-sm:block max-sm:border-b" data-hour="{{ h.start }}">
+              <td class="whitespace-nowrap max-sm:block">{{ h.start|date('j M, H:00', 'UTC') }}</td>
+              <td class="max-sm:block"><span class="sm:hidden muted">Recipients </span>{{ h.recipients|number_format }}</td>
+              <td class="max-sm:block"><span class="sm:hidden muted">New </span>{{ h.new_recipients|number_format }}</td>
+              <td class="max-sm:block">{% if h.limit_reached %}<span class="badge-amber">Reached</span>{% else %}<span class="muted">Not reached</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}
+
+{% block menus %}
+  {% if can_write %}{{ ui.kebab_menu(mailbox.id, mailbox.address, [{href: at ~ '/edit', label: 'Edit'}, {href: at ~ '/app-passwords', label: 'App passwords'}], actions) }}{% endif %}
+  {% if can_write %}{% for list in device_lists ?? [] %}{% for d in list.devices %}{{ ui.kebab_menu('dev-' ~ list.extension ~ '-' ~ d.id, d.name, [], [{key: 'remove-device', label: 'Remove device', modal: at ~ '/extensions/' ~ list.extension ~ '/devices/' ~ d.id ~ '/remove', danger: true}]) }}{% endfor %}{% endfor %}{% endif %}
+{% endblock %}

@@ -1,0 +1,362 @@
+/* Started from HeySender (resources/css/app.css at commit 8e7b90f): the same brand ramp, components and dark
+   theme. Mailkern adds the kebab menu, the shell, and (work item #740) a calmer look: a type scale, card pages
+   with one spacing rhythm, a refreshed ink palette, tables that breathe, status dots, empty states and a quiet
+   motion that "reduce motion" switches off. tests/Architecture/ThemeTest.php checks the contrast of every text
+   colour on every surface in both themes, and that the two dark blocks agree. */
+@import "tailwindcss";
+
+@source "../../templates/**/*.twig";
+@source "../js/**/*.js";
+@source "../../src/Ui/**/*.php";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-brand-50: #eef6ff;
+  --color-brand-100: #d9eaff;
+  --color-brand-200: #bcdbff;
+  --color-brand-300: #8ec4ff;
+  --color-brand-400: #59a3ff;
+  --color-brand-500: #327dff;
+  --color-brand-600: #1c5cf5;
+  --color-brand-700: #1547e1;
+  --color-brand-800: #183bb6;
+  --color-brand-900: #1a368f;
+  /* The ramp is the brand and does not move; its two ends do, because they are used as
+     foreground and as pale tints, and both invert their meaning on a dark surface:
+     50 and 100 are only ever backgrounds, 700 and 800 only ever text. Verified, not assumed. */
+  --color-brand-hover: #1547e1;
+  /* The ink scale (#740): a touch cooler and calmer than Tailwind's slate, with the muted text (500) darker so it
+     stays above 4.5:1 on every surface it sits on, page, card and hover alike. */
+  --color-ink-900: #0f172a;
+  --color-ink-700: #334155;
+  --color-ink-500: #576579;
+  --color-ink-300: #d3dae5;
+  --color-ink-100: #eef2f7;
+  --color-ink-50: #f6f8fb;
+  /* Semantic, so dark mode can flip them: a raised surface, the code block, and the modal veil.
+     bg-white cannot be used for surfaces, because text-white on a brand button must stay white. */
+  --color-surface: #ffffff;
+  --color-code-bg: #0f172a;
+  --color-code-fg: #f1f5f9;
+  --color-overlay: rgb(15 23 42 / 40%);
+  /* Status tints. Tailwind's own emerald-100 and friends are pale chips drawn for a white page; on a
+     dark surface they glare. Naming them here lets the hue keep its meaning while the weight flips. */
+  --color-ok-bg: #d1fae5;
+  --color-ok-fg: #065f46;
+  --color-ok-border: #a7f3d0;
+  --color-warn-bg: #fef3c7;
+  --color-warn-fg: #92400e;
+  --color-warn-border: #fde68a;
+  --color-bad-bg: #fee2e2;
+  --color-bad-fg: #991b1b;
+  --color-bad-border: #fecaca;
+  --color-info-bg: #d9eaff;
+  --color-info-fg: #183bb6;
+  --color-info-border: #bcdbff;
+}
+
+/* The dark palette, written once. The ink scale is the whole design, so inverting it here turns every
+   text-ink-700, bg-ink-100 and border-ink-300 in the app without touching a single template.
+   The greys are neutral (#1490): equal red, green and blue, so the dark theme is black, not navy. Only the
+   status and brand tints below keep a hue, because their hue is their meaning. */
+:root {
+  --dark-ink-900: #ededed;
+  --dark-ink-700: #c8c8c8;
+  --dark-ink-500: #969696;
+  --dark-ink-300: #303030;
+  --dark-ink-100: #212121;
+  --dark-ink-50: #0b0b0b;
+  --dark-surface: #161616;
+  --dark-code-bg: #050505;
+  --dark-code-fg: #c8c8c8;
+  --dark-overlay: rgb(0 0 0 / 65%);
+  --dark-ok-bg: #08301f;
+  --dark-ok-fg: #6ee7b7;
+  --dark-ok-border: #14532d;
+  --dark-warn-bg: #3a2a08;
+  --dark-warn-fg: #fcd34d;
+  --dark-warn-border: #613c0c;
+  --dark-bad-bg: #3d1417;
+  --dark-bad-fg: #fca5a5;
+  --dark-bad-border: #6b1d21;
+  --dark-info-bg: #13244d;
+  --dark-info-fg: #9ec5ff;
+  --dark-info-border: #1e3a7a;
+  --dark-brand-50: #13244d;
+  --dark-brand-100: #1a2e5e;
+  --dark-brand-700: #9ec5ff;
+  --dark-brand-800: #bcd9ff;
+  --dark-brand-hover: #327dff;
+}
+
+/* Which wordmark shows. The dark file is hidden by default so the light one is what a browser paints
+   before any theme is known, and the swap rides on the same two selectors as the palette below. */
+.logo-dark { display: none; }
+:root[data-theme="dark"] .logo-light { display: none; }
+:root[data-theme="dark"] .logo-dark { display: inline-block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-light { display: none; }
+  :root:not([data-theme="light"]) .logo-dark { display: inline-block; }
+}
+/* Applied twice: once for an explicit choice, once for the system default.
+   DarkThemeTest asserts the two blocks declare exactly the same properties. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink-900: var(--dark-ink-900);
+  --color-ink-700: var(--dark-ink-700);
+  --color-ink-500: var(--dark-ink-500);
+  --color-ink-300: var(--dark-ink-300);
+  --color-ink-100: var(--dark-ink-100);
+  --color-ink-50: var(--dark-ink-50);
+  --color-surface: var(--dark-surface);
+  --color-code-bg: var(--dark-code-bg);
+  --color-code-fg: var(--dark-code-fg);
+  --color-overlay: var(--dark-overlay);
+  --color-ok-bg: var(--dark-ok-bg);
+  --color-ok-fg: var(--dark-ok-fg);
+  --color-ok-border: var(--dark-ok-border);
+  --color-warn-bg: var(--dark-warn-bg);
+  --color-warn-fg: var(--dark-warn-fg);
+  --color-warn-border: var(--dark-warn-border);
+  --color-bad-bg: var(--dark-bad-bg);
+  --color-bad-fg: var(--dark-bad-fg);
+  --color-bad-border: var(--dark-bad-border);
+  --color-info-bg: var(--dark-info-bg);
+  --color-info-fg: var(--dark-info-fg);
+  --color-info-border: var(--dark-info-border);
+  --color-brand-50: var(--dark-brand-50);
+  --color-brand-100: var(--dark-brand-100);
+  --color-brand-700: var(--dark-brand-700);
+  --color-brand-800: var(--dark-brand-800);
+  --color-brand-hover: var(--dark-brand-hover);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-ink-900: var(--dark-ink-900);
+    --color-ink-700: var(--dark-ink-700);
+    --color-ink-500: var(--dark-ink-500);
+    --color-ink-300: var(--dark-ink-300);
+    --color-ink-100: var(--dark-ink-100);
+    --color-ink-50: var(--dark-ink-50);
+    --color-surface: var(--dark-surface);
+    --color-code-bg: var(--dark-code-bg);
+    --color-code-fg: var(--dark-code-fg);
+    --color-overlay: var(--dark-overlay);
+    --color-ok-bg: var(--dark-ok-bg);
+    --color-ok-fg: var(--dark-ok-fg);
+    --color-ok-border: var(--dark-ok-border);
+    --color-warn-bg: var(--dark-warn-bg);
+    --color-warn-fg: var(--dark-warn-fg);
+    --color-warn-border: var(--dark-warn-border);
+    --color-bad-bg: var(--dark-bad-bg);
+    --color-bad-fg: var(--dark-bad-fg);
+    --color-bad-border: var(--dark-bad-border);
+    --color-info-bg: var(--dark-info-bg);
+    --color-info-fg: var(--dark-info-fg);
+    --color-info-border: var(--dark-info-border);
+    --color-brand-50: var(--dark-brand-50);
+    --color-brand-100: var(--dark-brand-100);
+    --color-brand-700: var(--dark-brand-700);
+    --color-brand-800: var(--dark-brand-800);
+    --color-brand-hover: var(--dark-brand-hover);
+  }
+}
+
+@layer base {
+  html { font-family: var(--font-sans); color: var(--color-ink-900); background: var(--color-ink-50); }
+  body { margin: 0; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: inherit; }
+  /* The type scale (#740): page title, section title, sub-section; body text is 14 px (text-sm) throughout. */
+  h1 { font-size: 1.625rem; line-height: 2rem; font-weight: 650; letter-spacing: -0.02em; color: var(--color-ink-900); }
+  h2 { font-size: 1.0625rem; line-height: 1.5rem; font-weight: 600; letter-spacing: -0.01em; }
+  h3 { font-size: 0.9375rem; line-height: 1.375rem; font-weight: 600; }
+  @media (max-width: 47.99rem) { h1 { font-size: 1.375rem; line-height: 1.75rem; } }
+  input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="url"], input[type="search"], input[type="date"], input[type="datetime-local"], select, textarea {
+    @apply w-full rounded-lg border border-ink-300 bg-surface px-3 py-2 text-sm text-ink-900 shadow-xs transition-colors placeholder:text-ink-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200;
+  }
+  label { @apply block text-sm font-medium text-ink-700 mb-1; }
+}
+
+@utility btn { @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed; }
+@utility badge { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium; }
+@utility alert { @apply rounded-lg border px-4 py-3 text-sm; }
+/* relative: a card is the containing block of what is absolutely positioned inside it (the screen-reader
+   labels in a table head). Without it, those escape a card with overflow-x-auto and make the whole page
+   wider than a phone, which then shows every page zoomed out. */
+@utility card { @apply relative rounded-xl border border-ink-300/70 bg-surface; box-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 1px 3px rgb(15 23 42 / 4%); }
+@utility card-body { @apply p-5 md:p-6; }
+
+@layer components {
+  .btn-primary { @apply btn bg-brand-600 text-white shadow-xs; }
+  /* Its own variable, because brand-700 doubles as link text and has to invert for dark. */
+  .btn-primary:hover { background: var(--color-brand-hover); }
+  .btn-secondary { @apply btn border border-ink-300 bg-surface text-ink-900 shadow-xs hover:bg-ink-100; }
+  .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+  .btn-ghost { @apply btn text-ink-700 hover:bg-ink-100; }
+  .btn-sm { @apply rounded-md px-2.5 py-1.5 text-xs; }
+  .card-title { @apply text-base font-semibold tracking-tight text-ink-900; }
+  .muted { @apply text-sm text-ink-500; }
+  /* The page's title block (#740): one rhythm on every page, the subtitle kept to a readable measure. */
+  .page-header { @apply mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 md:mb-8; }
+  .page-subtitle { @apply mt-1.5 max-w-3xl text-sm leading-relaxed text-ink-500; }
+  [data-breadcrumb] a, .breadcrumb a { @apply underline-offset-2 hover:text-ink-900; }
+  /* A badge from the badge macro carries its state as a small dot in its own colour, beside the word. */
+  .badge-dot::before { content: ""; @apply inline-block h-1.5 w-1.5 shrink-0 rounded-full; background: currentColor; }
+  /* An empty list (#740): what will show here, and the next action. */
+  .empty-state { @apply flex flex-col items-center gap-3 px-6 py-10 text-center md:py-12; }
+  .empty-state-icon { @apply h-11 w-11 rounded-full bg-ink-100 p-2.5 text-ink-500; }
+  .empty-state-text { @apply max-w-md text-sm leading-relaxed text-ink-500; }
+  /* A list's toolbar: the Active, Deleted and All choice as one segmented control, and the search with its
+     button on one line (filters wrap above it on a phone). */
+  .segmented { @apply inline-flex gap-1 rounded-lg bg-ink-100 p-1; }
+  .segmented .btn-ghost { @apply hover:bg-surface; }
+  .segmented .btn-secondary { @apply border-transparent; }
+  .search-bar { @apply flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap; }
+  .search-bar select { @apply w-auto; }
+  .search-bar input[type="search"] { @apply min-w-0 flex-1 sm:w-64 sm:flex-none; }
+  .search-bar button { @apply shrink-0; }
+  .badge-gray { @apply badge bg-ink-100 text-ink-700; }
+  .badge-green { @apply badge; background: var(--color-ok-bg); color: var(--color-ok-fg); }
+  .badge-amber { @apply badge; background: var(--color-warn-bg); color: var(--color-warn-fg); }
+  .badge-red { @apply badge; background: var(--color-bad-bg); color: var(--color-bad-fg); }
+  .badge-blue { @apply badge; background: var(--color-info-bg); color: var(--color-info-fg); }
+  /* Rows that breathe (#740): more air, the outer cells in line with a card's padding, a hover that follows. */
+  .table { @apply w-full text-sm; }
+  .table th { @apply whitespace-nowrap border-b border-ink-300/70 px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-500; }
+  .table td { @apply border-b border-ink-100 px-3 py-3.5 align-top leading-relaxed; }
+  .table th:first-child, .table td:first-child { @apply pl-4 md:pl-6; }
+  .table th:last-child, .table td:last-child { @apply pr-4 md:pr-6; }
+  .table tbody tr { @apply transition-colors; }
+  .table tbody tr:hover { background: color-mix(in srgb, var(--color-ink-100) 55%, transparent); }
+  .table tr:last-child td { @apply border-b-0; }
+  /* The row menu's button is taller than a line of text: it borrows from the cell's padding to sit on the first line. */
+  .table .kebab { @apply -my-1; }
+  .field { @apply mb-4; }
+  .field-error { @apply mt-1 text-xs text-red-700; }
+  .alert { @apply rounded-md border px-4 py-3 text-sm; }
+  .alert-ok { @apply alert; background: var(--color-ok-bg); color: var(--color-ok-fg); border-color: var(--color-ok-border); }
+  .alert-error { @apply alert; background: var(--color-bad-bg); color: var(--color-bad-fg); border-color: var(--color-bad-border); }
+  .alert-warn { @apply alert; background: var(--color-warn-bg); color: var(--color-warn-fg); border-color: var(--color-warn-border); }
+  .alert-info { @apply alert; background: var(--color-info-bg); color: var(--color-info-fg); border-color: var(--color-info-border); }
+  .nav-link { @apply flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-700 transition-colors hover:bg-ink-100 hover:text-ink-900; }
+  /* The open page: tinted, with a bar on its edge so it does not rely on the colour alone. */
+  .nav-link-active { @apply font-medium; background: var(--color-info-bg); color: var(--color-info-fg); box-shadow: inset 3px 0 0 var(--color-brand-600); }
+  .kbd { @apply rounded border border-ink-300 bg-ink-100 px-1.5 py-0.5 text-[11px] font-mono text-ink-700; }
+  .stat { @apply card card-body; }
+  .stat-label { @apply text-xs uppercase tracking-wide text-ink-500; }
+  .stat-value { @apply mt-1 text-2xl font-semibold tracking-tight tabular-nums; }
+  .code { @apply rounded-md p-3 text-xs font-mono overflow-x-auto; background: var(--color-code-bg); color: var(--color-code-fg); }
+  .meter { @apply h-2 w-full overflow-hidden rounded-full bg-ink-100; }
+  .meter > span { @apply block h-full rounded-full bg-brand-500; }
+  .modal-backdrop { @apply fixed inset-0 z-40; background: var(--color-overlay); }
+  .modal { @apply fixed inset-0 z-50 flex items-center justify-center p-4; }
+  /* A dialog never grows past the window (work item #707, QA report 2): taller content scrolls inside the panel,
+     so the title, the fields and the buttons stay reachable by mouse and keyboard while the page behind is locked. */
+  .modal-panel { @apply card w-full max-w-lg shadow-xl; max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
+  /* A form on its way to the server (app.js): its buttons are disabled and the one pressed says so. */
+  form[data-busy] button { @apply cursor-wait opacity-60; }
+  .checklist-step { @apply flex items-start gap-3 rounded-md px-3 py-2.5 hover:bg-ink-50; }
+  /* Toasts sit in the corner over the page, so a message never moves what is under it. */
+  .toast { @apply fixed right-4 top-4 z-[60] flex w-[min(24rem,calc(100vw-2rem))] items-start justify-between gap-3 shadow-lg; }
+  .toast + .toast { @apply top-20; }
+  .toast-close { @apply -mr-1 -mt-0.5 rounded px-1.5 text-lg leading-none opacity-60 hover:opacity-100; }
+  .toast[data-leaving] { @apply opacity-0 transition-opacity duration-300; }
+  /* Below md the sidebar is a sheet the Menu button opens; above it, the sticky column it always was. */
+  .nav-backdrop { @apply fixed inset-0 z-40; background: var(--color-overlay); }
+  body.nav-open, body.modal-open { @apply overflow-hidden; }
+  nav[aria-label="Main"] { scrollbar-width: thin; }
+  .file-input { @apply w-full text-sm text-ink-700 file:mr-3 file:rounded-md file:border file:border-ink-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-ink-900 hover:file:bg-ink-100; }
+  /* Mailkern: the row menu that holds every destructive action. */
+  .kebab { @apply relative inline-block text-left; }
+  .kebab-button { @apply inline-flex h-8 w-8 items-center justify-center rounded-md text-lg leading-none text-ink-500 hover:bg-ink-100 hover:text-ink-900 focus:outline-none focus:ring-2 focus:ring-brand-200; }
+  /* The menu lives in #kebab-layer at the end of <body>, never inside a card or table (an overflow box would
+     clip it); app.js sets top and left from the button. Fixed, so the page around it never grows. */
+  .kebab-menu { @apply fixed z-40 w-52 rounded-lg border border-ink-300/70 bg-surface p-1 shadow-lg; top: 0; left: 0; max-height: calc(100vh - 16px); overflow-y: auto; }
+  .kebab-item { @apply block w-full rounded-md px-2.5 py-1.5 text-left text-sm text-ink-700 hover:bg-ink-100 focus:bg-ink-100 focus:outline-none; }
+  .kebab-item-danger { @apply text-red-700; }
+  .kebab-divider { @apply my-1 border-t border-ink-100; }
+
+  /* The shell (work item #719): sidebar, header, account menu and the dashboards' tiles. */
+  .sidebar { @apply w-64 shrink-0 border-r border-ink-300/60 bg-surface; }
+  .nav-heading { @apply px-2.5 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-ink-500; }
+  .nav-heading:first-child { @apply pt-1; }
+  .nav-link { @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400; }
+  .nav-link-sub { @apply py-1.5; }
+  .tenant-dot { @apply inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[10px] font-semibold; background: var(--color-info-bg); color: var(--color-info-fg); }
+  /* The initial comes from an attribute, so the link's text is the tenant's name alone. */
+  .tenant-dot::before { content: attr(data-initial); }
+  .input-sm { @apply py-1.5 text-sm; }
+  .nav-collapse { @apply hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-500 transition-colors hover:bg-ink-100 hover:text-ink-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 md:inline-flex; }
+  .app-header { @apply sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-ink-300/60 bg-surface/90 px-4 py-2.5 backdrop-blur md:px-6; }
+  .header-tenant { @apply inline-flex min-w-0 max-w-[22rem] items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-ink-900 hover:bg-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400; }
+  .header-tenant[aria-expanded="true"] { @apply bg-ink-100; }
+  /* The tenant switcher's panel (#742): a kebab menu with a search on top; the full width of a phone. */
+  .tenant-panel { @apply w-80 max-sm:w-[calc(100vw-16px)]; }
+  .tenant-item { @apply flex items-center gap-2; }
+  .tenant-item[aria-current="true"] { @apply font-medium text-ink-900; }
+  .tenant-item[aria-current="true"]::after { content: "✓"; margin-left: auto; color: var(--color-brand-600); }
+  .account-button { @apply inline-flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 text-sm font-medium text-ink-900 hover:bg-ink-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400; }
+  .account-button[aria-expanded="true"] { @apply bg-ink-100; }
+  /* Initials on a disc of the person's own tone; every tone keeps white text above 4.5:1 in both themes. */
+  .avatar { @apply inline-flex h-8 w-8 shrink-0 select-none items-center justify-center overflow-hidden rounded-full text-xs font-semibold text-white; }
+  .avatar-lg { @apply h-10 w-10 text-sm; }
+  .avatar-xl { @apply h-24 w-24 text-2xl; }
+  /* An uploaded picture (#737) fills the disc; the tone stays behind it while it loads. */
+  .avatar-img { @apply h-full w-full object-cover; }
+  .avatar-blue { background: #2563eb; }
+  .avatar-teal { background: #0f766e; }
+  .avatar-green { background: #15803d; }
+  .avatar-amber { background: #b45309; }
+  .avatar-orange { background: #c2410c; }
+  .avatar-rose { background: #e11d48; }
+  .avatar-violet { background: #7c3aed; }
+  .avatar-slate { background: #475569; }
+  .account-menu { @apply w-72; }
+  .kebab-item-radio { @apply flex items-center justify-between; }
+  .kebab-item-radio[aria-checked="true"] { @apply font-medium text-ink-900; }
+  .kebab-item-radio[aria-checked="true"]::after { content: "✓"; color: var(--color-brand-600); }
+  .tile { @apply card card-body block transition hover:border-brand-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400; }
+  .status-dot { @apply inline-block h-2 w-2 rounded-full align-middle; }
+  .status-dot-ok { background: var(--color-ok-fg); }
+  .status-dot-warn { background: var(--color-warn-fg); }
+  .status-dot-bad { background: var(--color-bad-fg); }
+  .status-dot-off { background: var(--color-ink-300); }
+  /* The dashboard's 14-day bars (#738): inline SVG, no chart library; the brand in both themes, today darker. */
+  .spark-bar { fill: var(--color-brand-400); }
+  .spark-today { fill: var(--color-brand-600); }
+  .spark-base { stroke: var(--color-ink-300); stroke-width: 0.5; }
+}
+
+/* A quiet motion as a menu, a dialog or a toast appears (#740); none for people who asked their system for less. */
+@media (prefers-reduced-motion: no-preference) {
+  .kebab-menu:not([hidden]) { animation: menu-in 120ms ease-out; }
+  body.nav-open [data-nav] { animation: sheet-in 160ms ease-out; }
+  .modal .modal-backdrop { animation: fade-in 140ms ease-out; }
+  .modal .modal-panel { animation: dialog-in 160ms ease-out; }
+  .toast:not([data-leaving]) { animation: toast-in 180ms ease-out; }
+  .tile:hover { transform: translateY(-1px); }
+}
+/* And for them, nothing moves at all: not the toasts' fade, not a colour change, not a smooth scroll. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes sheet-in { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* The sidebar folded away on a wide screen (#740): the header's button hides it and a cookie (mk_nav) remembers
+   it, read by the server so the page is drawn folded from its first paint. Outside the layers so it wins over
+   the md:flex utility; on a phone the sidebar is the sheet and this does not apply. */
+@media (min-width: 48rem) {
+  :root[data-nav-collapsed] #main-nav { display: none; }
+}
+
+/* The open phone menu, outside the layers: inside @layer components the `hidden` utility on the sidebar and
+   the backdrop won (utilities come after components whatever the selector), so the Menu button opened nothing.
+   Found by the usage proof (slice 10). */
+body.nav-open [data-nav] { @apply fixed inset-y-0 left-0 z-50 flex h-screen flex-col shadow-xl; }
+body.nav-open .nav-backdrop { display: block; }

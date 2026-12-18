@@ -1,0 +1,530 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the sending domain is verified",
+      "ok": true,
+      "detail": {
+        "domainState": "verified"
+      }
+    },
+    {
+      "name": "desktop: the tenant has a \"Messages\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Messages"
+      }
+    },
+    {
+      "name": "desktop: the header offers Send message",
+      "ok": true,
+      "detail": {
+        "actions": [
+          "Send message"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list has a state filter",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a from address on no sending domain is refused under the field",
+      "ok": true,
+      "detail": {
+        "fromError": "mailkern-proof-desktop-unknown.example is not one of this tenant's sending domains. Add it under Domains first."
+      }
+    },
+    {
+      "name": "desktop: the form keeps what was typed",
+      "ok": true,
+      "detail": {
+        "keptTo": "mailkern-proof-desktop-reader@example.com\nmailkern-proof-desktop-rejected@example.com"
+      }
+    },
+    {
+      "name": "desktop: the form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: sending says one message per recipient",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "2 messages queued, one per recipient."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list shows the submission only",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: SES accepted one recipient",
+      "ok": true,
+      "detail": {
+        "accepted": "mailkern-proof-desktop-reader@example.com Mailkern proof: winter news news@mailkern-proof-desktop-published.example Accepted 4 Dec 2026, 05:46 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: SES refused the other",
+      "ok": true,
+      "detail": {
+        "rejected": "mailkern-proof-desktop-rejected@example.com Mailkern proof: winter news news@mailkern-proof-desktop-published.example Rejected 4 Dec 2026, 05:46 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the submission's list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the timeline shows queued, the SES call and the outcome",
+      "ok": true,
+      "detail": {
+        "timeline": [
+          "queued",
+          "attempt_rejected",
+          "rejected"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the reason is shown",
+      "ok": true,
+      "detail": {
+        "reason": "invalid_recipient"
+      }
+    },
+    {
+      "name": "desktop: a refused message offers its submission and Delete",
+      "ok": true,
+      "detail": {
+        "pageMenu": [
+          "All recipients of this submission",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the message page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: filtering by Accepted lists only accepted messages",
+      "ok": true,
+      "detail": {
+        "acceptedOnly": [
+          "mailkern-proof-desktop-reader@example.com"
+        ]
+      }
+    },
+    {
+      "name": "desktop: one recipient goes to the message's page, queued",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a queued message offers Edit and Cancel sending",
+      "ok": true,
+      "detail": {
+        "queuedMenu": [
+          "Edit",
+          "All recipients of this submission",
+          "Cancel sending"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the edit is saved",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Changes saved."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the queued row offers Edit and Cancel sending, not Delete",
+      "ok": true,
+      "detail": {
+        "laterItems": [
+          "Edit",
+          "Cancel sending"
+        ]
+      }
+    },
+    {
+      "name": "desktop: Cancel sending opens the in-app modal that says it will not be sent",
+      "ok": true,
+      "detail": {
+        "cancelText": " Cancel the message to mailkern-proof-desktop-later@example.com? \"Mailkern proof: next week\" will not be sent to mailkern-proof-desktop-later@example.com. This cannot be undone: to send it later, send"
+      }
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: cancelling says so",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Message cancelled. It will not be sent."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the message is cancelled",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the edited tags are kept",
+      "ok": true,
+      "detail": {
+        "tags": "campaign=proofweek=next"
+      }
+    },
+    {
+      "name": "desktop: the hidden message left the Active tab",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-desktop-rejected@example.com",
+          "mailkern-proof-desktop-reader@example.com"
+        ]
+      }
+    },
+    {
+      "name": "desktop: a hidden message offers Restore and Delete permanently",
+      "ok": true,
+      "detail": {
+        "deletedItems": [
+          "Restore",
+          "Delete permanently"
+        ]
+      }
+    },
+    {
+      "name": "desktop: restore shows it again",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-desktop-later@example.com",
+          "mailkern-proof-desktop-rejected@example.com",
+          "mailkern-proof-desktop-reader@example.com"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the permanent delete says the MIME goes",
+      "ok": true,
+      "detail": {
+        "preview": " Delete message \"mailkern-proof-desktop-later@example.com\" permanently? This cannot be undone. Will be deleted with it 0 · Each call to SES for this message, with what SES answered.2 · The timeline of this message.1 · The message itself (its MIME), for good: no other recipient uses it. Type mailkern"
+      }
+    },
+    {
+      "name": "desktop: the button works only once the address is typed",
+      "ok": true,
+      "detail": {
+        "disabledBefore": true,
+        "disabledAfter": false
+      }
+    },
+    {
+      "name": "desktop: the permanent delete modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the message is erased",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the sending domain is verified",
+      "ok": true,
+      "detail": {
+        "domainState": "verified"
+      }
+    },
+    {
+      "name": "phone: the tenant has a \"Messages\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Messages"
+      }
+    },
+    {
+      "name": "phone: the header offers Send message",
+      "ok": true,
+      "detail": {
+        "actions": [
+          "Send message"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list has a state filter",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a from address on no sending domain is refused under the field",
+      "ok": true,
+      "detail": {
+        "fromError": "mailkern-proof-phone-unknown.example is not one of this tenant's sending domains. Add it under Domains first."
+      }
+    },
+    {
+      "name": "phone: the form keeps what was typed",
+      "ok": true,
+      "detail": {
+        "keptTo": "mailkern-proof-phone-reader@example.com\nmailkern-proof-phone-rejected@example.com"
+      }
+    },
+    {
+      "name": "phone: the form fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: sending says one message per recipient",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "2 messages queued, one per recipient."
+        ]
+      }
+    },
+    {
+      "name": "phone: the list shows the submission only",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: SES accepted one recipient",
+      "ok": true,
+      "detail": {
+        "accepted": "mailkern-proof-phone-reader@example.com Mailkern proof: winter news news@mailkern-proof-phone-published.example Accepted 4 Dec 2026, 05:46 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: SES refused the other",
+      "ok": true,
+      "detail": {
+        "rejected": "mailkern-proof-phone-rejected@example.com Mailkern proof: winter news news@mailkern-proof-phone-published.example Rejected 4 Dec 2026, 05:46 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the submission's list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the timeline shows queued, the SES call and the outcome",
+      "ok": true,
+      "detail": {
+        "timeline": [
+          "queued",
+          "attempt_rejected",
+          "rejected"
+        ]
+      }
+    },
+    {
+      "name": "phone: the reason is shown",
+      "ok": true,
+      "detail": {
+        "reason": "invalid_recipient"
+      }
+    },
+    {
+      "name": "phone: a refused message offers its submission and Delete",
+      "ok": true,
+      "detail": {
+        "pageMenu": [
+          "All recipients of this submission",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the message page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: filtering by Accepted lists only accepted messages",
+      "ok": true,
+      "detail": {
+        "acceptedOnly": [
+          "mailkern-proof-phone-reader@example.com",
+          "mailkern-proof-desktop-reader@example.com"
+        ]
+      }
+    },
+    {
+      "name": "phone: one recipient goes to the message's page, queued",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a queued message offers Edit and Cancel sending",
+      "ok": true,
+      "detail": {
+        "queuedMenu": [
+          "Edit",
+          "All recipients of this submission",
+          "Cancel sending"
+        ]
+      }
+    },
+    {
+      "name": "phone: the edit is saved",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Changes saved."
+        ]
+      }
+    },
+    {
+      "name": "phone: the queued row offers Edit and Cancel sending, not Delete",
+      "ok": true,
+      "detail": {
+        "laterItems": [
+          "Edit",
+          "Cancel sending"
+        ]
+      }
+    },
+    {
+      "name": "phone: Cancel sending opens the in-app modal that says it will not be sent",
+      "ok": true,
+      "detail": {
+        "cancelText": " Cancel the message to mailkern-proof-phone-later@example.com? \"Mailkern proof: next week\" will not be sent to mailkern-proof-phone-later@example.com. This cannot be undone: to send it later, send it "
+      }
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: cancelling says so",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Message cancelled. It will not be sent."
+        ]
+      }
+    },
+    {
+      "name": "phone: the message is cancelled",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the edited tags are kept",
+      "ok": true,
+      "detail": {
+        "tags": "campaign=proofweek=next"
+      }
+    },
+    {
+      "name": "phone: the hidden message left the Active tab",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-phone-rejected@example.com",
+          "mailkern-proof-phone-reader@example.com",
+          "mailkern-proof-desktop-rejected@example.com",
+          "mailkern-proof-desktop-reader@example.com"
+        ]
+      }
+    },
+    {
+      "name": "phone: a hidden message offers Restore and Delete permanently",
+      "ok": true,
+      "detail": {
+        "deletedItems": [
+          "Restore",
+          "Delete permanently"
+        ]
+      }
+    },
+    {
+      "name": "phone: restore shows it again",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-phone-later@example.com",
+          "mailkern-proof-phone-rejected@example.com",
+          "mailkern-proof-phone-reader@example.com",
+          "mailkern-proof-desktop-rejected@example.com",
+          "mailkern-proof-desktop-reader@example.com"
+        ]
+      }
+    },
+    {
+      "name": "phone: the permanent delete says the MIME goes",
+      "ok": true,
+      "detail": {
+        "preview": " Delete message \"mailkern-proof-phone-later@example.com\" permanently? This cannot be undone. Will be deleted with it 0 · Each call to SES for this message, with what SES answered.2 · The timeline of this message.1 · The message itself (its MIME), for good: no other recipient uses it. Type mailkern-p"
+      }
+    },
+    {
+      "name": "phone: the button works only once the address is typed",
+      "ok": true,
+      "detail": {
+        "disabledBefore": true,
+        "disabledAfter": false
+      }
+    },
+    {
+      "name": "phone: the permanent delete modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the message is erased",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

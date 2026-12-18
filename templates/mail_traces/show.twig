@@ -1,0 +1,135 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One mail trace (M5.4): the envelope, the checks, the spam verdict's rules in a table, where it went, and every event as a timeline. Read-only. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Mail traces</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="break-all">{% if sender %}{{ sender }}{% elseif null_sender %}The null sender{% else %}A connection{% endif %}</h1>
+      <p class="muted mt-1"><code class="text-xs break-all" data-trace-id>{{ trace.trace_id }}</code> · {{ first_at|when }}</p>
+    </div>
+    <div data-outcome="{{ outcome ?? '' }}">{% if outcome %}{{ ui.badge(outcome, outcomes[outcome] ?? outcome) }}{% else %}<span class="badge-gray">No outcome yet</span>{% endif %}</div>
+  </div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Envelope</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-envelope>
+      <div><dt class="muted">From</dt><dd class="break-all">{% if sender %}{{ sender }}{% elseif null_sender %}The null sender (a bounce or an automatic notice){% else %}—{% endif %}</dd></div>
+      <div><dt class="muted">Message-ID</dt><dd class="break-all">{% if message_id %}<code class="text-xs">{{ message_id }}</code>{% else %}—{% endif %}</dd></div>
+      <div><dt class="muted">Size</dt><dd>{{ size is null ? '—' : size|number_format ~ ' bytes' }}</dd></div>
+      <div><dt class="muted">Server's answer</dt><dd class="break-words" data-reply>{{ reply ?: '—' }}</dd></div>
+      {% if sent_as %}<div class="sm:col-span-2"><dt class="muted">Sent on as</dt><dd><a class="underline" href="{{ sent_as.href }}" data-message-link>{{ sent_as.label }}</a></dd></div>{% endif %}
+      <div class="sm:col-span-2"><dt class="muted">To</dt><dd>
+        {% if recipients is empty %}—{% else %}
+          <ul data-envelope-recipients>
+          {% for rc in recipients %}
+            <li class="break-all" data-recipient-ok="{{ rc.ok ? '1' : '0' }}">{{ rc.address ?? 'A recipient' }}{% if not rc.ok %} <span class="badge-red">Refused {{ rc.code }}</span>{% if rc.reason %} <span class="muted text-xs">{{ rc.reason }}</span>{% endif %}{% endif %}</li>
+          {% endfor %}
+          </ul>
+        {% endif %}
+        <p class="muted mt-1 text-xs">Only this tenant's recipients are shown: a message to other tenants too does not name them.</p>
+      </dd></div>
+    </dl>
+    {% if connection is not empty %}
+      <h3 class="mb-2 mt-4 text-sm font-semibold">Connection</h3>
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-connection>
+        {% if connection.remote ?? '' %}<div><dt class="muted">From address</dt><dd><code class="text-xs">{{ connection.remote }}</code>{% if connection.listener ?? '' %} on {{ connection.listener }}{% endif %}</dd></div>{% endif %}
+        {% if connection.helo ?? '' %}<div><dt class="muted">Said hello as</dt><dd class="break-all">{{ connection.helo }}</dd></div>{% endif %}
+        {% if connection.tls ?? '' %}<div><dt class="muted">TLS</dt><dd>{{ connection.tls }}</dd></div>{% endif %}
+        {% if connection.auth ?? '' %}<div><dt class="muted">Login</dt><dd>{{ connection.auth }}</dd></div>{% endif %}
+      </dl>
+    {% endif %}
+  </div></div>
+
+  {% if delivered is not empty %}
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Where it went</h2>
+    <ul class="space-y-1 text-sm" data-delivered>
+      {% for d in delivered %}
+        <li data-delivered-how="{{ d.how }}">{{ d.how == 'stored' ? 'Stored' : 'Held in quarantine' }} for {% if d.href %}<a class="underline" href="{{ d.href }}"><code class="text-xs">{{ d.mailbox }}</code></a>{% else %}a mailbox that is gone{% endif %}{% if d.folder %}, in {{ d.folder }}{% endif %}{% if d.size is not null %}, {{ d.size|number_format }} bytes{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </div></div>
+  {% endif %}
+
+  {% if spf or dkim is not empty or dmarc is not empty %}
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Checks</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-3" data-checks>
+      <div data-check="spf"><dt class="muted">SPF</dt><dd>{% if spf %}{{ ui.badge(spf.result, spf.result|upper) }} {{ spf.domain }}{% if spf.mechanism %} <span class="muted text-xs">{{ spf.mechanism }}</span>{% endif %}{% else %}Not checked{% endif %}</dd></div>
+      <div data-check="dkim"><dt class="muted">DKIM</dt><dd>{% for s in dkim %}<p>{{ ui.badge(s.result, s.result|upper) }} {{ s.domain }}{% if s.selector %} <span class="muted text-xs">{{ s.selector }}, {{ s.algorithm }}</span>{% endif %}{% if s.reason %} <span class="muted text-xs">{{ s.reason }}</span>{% endif %}</p>{% else %}No signature{% endfor %}</dd></div>
+      <div data-check="dmarc"><dt class="muted">DMARC</dt><dd>{% for d in dmarc %}<p>{{ ui.badge(d.result, d.result|upper) }} {{ d.from_domain }}{% if d.policy %} <span class="muted text-xs">policy {{ d.policy }}{% if d.disposition %}, {{ d.disposition }}{% endif %}</span>{% endif %}</p>
+        <p class="muted text-xs" data-alignment>SPF {{ d.spf_aligned ? 'aligned' : 'not aligned' }}, DKIM {{ d.dkim_aligned ? 'aligned' : 'not aligned' }}{% if d.reason %}; {{ d.reason }}{% endif %}</p>
+        {% for note in d.notes ?? [] %}<p class="muted text-xs" data-alignment-note>{{ note }}</p>{% endfor %}{% else %}Not checked{% endfor %}</dd></div>
+    </dl>
+  </div></div>
+  {% endif %}
+
+  {% if virus %}
+  <div class="card mb-4" data-virus-scan="{{ virus.result }}"><div class="card-body">
+    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+      <h2>Virus scan</h2>
+      <p class="text-sm">{{ ui.badge(virus.result, virus.result|capitalize) }}</p>
+    </div>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-virus-details>
+      {% if virus.result == 'infected' %}<div class="sm:col-span-2"><dt class="muted">Found</dt><dd class="break-all" data-virus-names>{{ virus.names is empty ? '—' : virus.names|join(', ') }}</dd></div>{% endif %}
+      {% if virus.result == 'unscanned' %}<div class="sm:col-span-2"><dt class="muted">Why not scanned</dt><dd data-virus-reason>{{ unscanned_reasons[virus.reason] ?? (virus.reason ?: '—') }}</dd></div>{% endif %}
+      <div><dt class="muted">Scanner</dt><dd>{{ virus.engine ?: (virus.scanner ?: '—') }}{% if virus.signatures %}, signatures {{ virus.signatures }}{% endif %}</dd></div>
+      <div><dt class="muted">Took</dt><dd>{{ virus.took_ms is null ? '—' : virus.took_ms|number_format ~ ' ms' }}</dd></div>
+      <div><dt class="muted">What was done</dt><dd data-virus-outcome>{{ (virus_outcomes[virus.outcome] ?? virus.outcome)|capitalize }}{% if virus.direction == 'outbound' %} (sent mail){% endif %}</dd></div>
+    </dl>
+    {% if virus.mixed %}<p class="muted mt-3 text-xs">The recipients' tenants have different virus policies, so each copy got its own: where it went says what this tenant's policy did.</p>{% endif %}
+  </div></div>
+  {% endif %}
+
+  {% if verdict %}
+  <div class="card mb-4"><div class="card-body">
+    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+      <h2>Spam verdict</h2>
+      <p class="text-sm" data-verdict-score>Score <strong class="tabular-nums">{{ verdict.score ?: '?' }}</strong>{% if verdict.outcome %}: {{ verdict.outcome == 'accept' ? 'not spam' : (outcomes[verdict.outcome] ?? verdict.outcome)|lower }}{% endif %}</p>
+    </div>
+    {% if verdict.mixed %}
+      <p class="muted mb-3 text-xs" data-thresholds>The recipients' tenants have different spam policies, so each copy was judged by its own; where it went says what this tenant's policy did.</p>
+    {% else %}
+      <p class="muted mb-3 text-xs" data-thresholds>Tagged from {{ verdict.thresholds.tag ?: '—' }}, quarantined from {{ verdict.thresholds.quarantine ?: '—' }}, refused from {{ verdict.thresholds.reject ?: '—' }}.</p>
+    {% endif %}
+    {% if verdict.rules is empty %}
+      <p class="muted text-sm" data-no-rules>No rule scored.</p>
+    {% else %}
+      <div class="overflow-x-auto">
+        <table class="table" data-rules>
+          <thead><tr><th scope="col">Rule</th><th scope="col" class="text-right">Score</th></tr></thead>
+          <tbody>
+          {% for rule in verdict.rules %}
+            <tr data-rule="{{ rule.rule }}"><td><code class="text-xs">{{ rule.rule }}</code></td><td class="text-right tabular-nums">{{ rule.score }}</td></tr>
+          {% endfor %}
+          </tbody>
+          <tfoot><tr><th scope="row">Total</th><td class="text-right font-semibold tabular-nums">{{ verdict.score ?: '?' }}</td></tr></tfoot>
+        </table>
+      </div>
+    {% endif %}
+    {% if verdict.defects is not empty %}<p class="mt-3 text-sm" data-defects>Defects in the message: {{ verdict.defects|join(', ') }}.</p>{% endif %}
+  </div></div>
+  {% endif %}
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">Timeline</h2>
+    <p class="muted mb-3 text-sm">Every event, in order, on the mail server's clock (UTC). Events of the connection the message came in on are marked. Open one to see what the server recorded.</p>
+    <ol class="space-y-2" data-timeline>
+      {% for e in timeline %}
+        <li class="border-l-2 pl-3 {{ e.bad ? 'border-bad-border' : 'border-ink-100' }}" data-event="{{ e.event }}"{% if e.bad %} data-bad{% endif %}>
+          <details>
+            <summary class="cursor-pointer text-sm">
+              <span class="muted tabular-nums">{{ e.at|date('H:i:s.v', 'UTC') }}</span>
+              <strong>{{ e.label }}</strong>{% if e.connection %} <span class="badge-gray">connection</span>{% endif %}
+              {% if e.says %}<span class="break-words" data-says>{{ e.says }}</span>{% endif %}
+            </summary>
+            <pre class="code mt-2 overflow-x-auto whitespace-pre text-xs" data-raw>{{ e.raw }}</pre>
+          </details>
+        </li>
+      {% endfor %}
+    </ol>
+    <p class="muted mt-3 text-xs">{{ timeline|length }} events, {{ first_at|date('j M Y, H:i:s', 'UTC') }} to {{ last_at|date('H:i:s', 'UTC') }} UTC. Kept for the tenant's trace retention, 30 days unless it was set longer.</p>
+  </div></div>
+{% endblock %}

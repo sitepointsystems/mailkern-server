@@ -1,0 +1,24 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  {% if crumbs ?? [] %}
+    <p class="muted mb-2" data-breadcrumb>{% for c in crumbs %}<a class="underline" href="{{ c.href }}">{{ c.label }}</a>{% if not loop.last %} / {% endif %}{% endfor %}</p>
+  {% else %}
+    <p class="muted mb-2"><a class="underline" href="{{ back }}">{{ def.title }}</a></p>
+  {% endif %}
+  {{ ui.page_header(title, mode == 'edit' and resource ? resource[def.nameKey] : null, null, null) }}
+  <div class="card max-w-2xl"><div class="card-body">
+    {% if errors[''] is defined %}<div class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</div>{% endif %}
+    <form method="post" action="{{ action }}" novalidate data-validate data-password-words="{{ [parent.name ?? '', resource.address ?? '', resource.email ?? '', resource.name ?? '']|json_encode }}"{% if mode == 'create' and def.operationPrefix == 'messages' %} autocomplete="off"{% endif %}>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      {% if mode == 'edit' %}<input type="hidden" name="_version" value="{{ resource.version }}">{% endif %}
+      {% for f in fields %}{{ ui.field(f, values, errors) }}{% endfor %}
+      <div class="mt-6 flex gap-2">
+        <button class="btn-primary">{{ mode == 'create' ? def.createButton() : 'Save changes' }}</button>
+        <a href="{{ back }}" class="btn-secondary">Cancel</a>
+      </div>
+    </form>
+  </div></div>
+  {% if aside %}{{ include(aside.template, aside.vars) }}{% endif %}
+{% endblock %}

@@ -1,0 +1,105 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Domain Connect tools (work item #602, docs/DOMAIN-CONNECT.md). Needs no database and no settings.
+ *
+ *   php bin/domain-connect keygen FILE [--key-id=_dcpubkeyv1]
+ *       Makes the RSA signing key and writes it, PKCS #8 PEM, to FILE (a new file outside this repository, readable
+ *       by its owner only). Prints only public things: the TXT records to publish and where. The file's content is
+ *       the value of the secret DOMAIN_CONNECT_PRIVATE_KEY; the key itself is never printed.
+ *
+ *   php bin/domain-connect records FILE [--key-id=_dcpubkeyv1]
+ *       Prints the TXT records again for the key in FILE (the private key, or its public key as PEM).
+ *
+ *   php bin/domain-connect check [TEMPLATE]
+ *       Checks the template (default: the one in src/MailServer/DomainConnect) against the rules of the shared
+ *       Templates repository that Mailkern can check itself. The repository's own linter is run as well before the
+ *       template is submitted (docs/DOMAIN-CONNECT.md).
+ */
+
+use Mailkern\MailServer\DomainConnect\DomainConnectSigner;
+use Mailkern\MailServer\DomainConnect\DomainConnectTemplate;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$args = array_slice($argv, 1);
+$keyId = DomainConnectSigner::DEFAULT_KEY_ID;
+foreach ($args as $i => $arg) {
+    if (preg_match('/^--key-id=(.+)$/', $arg, $m) === 1) {
+        $keyId = $m[1];
+        unset($args[$i]);
+    }
+}
+$args = array_values($args);
+$command = $args[0] ?? '';
+$usage = "usage: php bin/domain-connect keygen FILE [--key-id=ID]\n"
+    . "       php bin/domain-connect records FILE [--key-id=ID]\n"
+    . "       php bin/domain-connect check [TEMPLATE]\n";
+
+/** @param list<string> $records */
+function printRecords(array $records, string $keyId): void
+{
+    $template = DomainConnectTemplate::load();
+    $domain = (string) $template->template['syncPubKeyDomain'];
+    echo "Publish these TXT records at $keyId.$domain (one record each, all at the same name):\n\n";
+    foreach ($records as $record) {
+        echo "  $keyId.$domain. 3600 IN TXT \"$record\"\n";
+    }
+    echo "\nThe apply URLs name it with key=$keyId. Publishing them is a DNS change on $domain.\n";
+}
+
+try {
+    if ($command === 'check' && count($args) <= 2) {
+        $problems = DomainConnectTemplate::load($args[1] ?? null)->problems();
+        if ($problems === []) {
+            echo "The template follows the rules Mailkern checks. Run dc-template-linter too (docs/DOMAIN-CONNECT.md).\n";
+            exit(0);
+        }
+        fwrite(STDERR, implode("\n", $problems) . "\n");
+        exit(1);
+    }
+    if (in_array($command, ['keygen', 'records'], true) && count($args) === 2) {
+        $file = $args[1];
+        if ($command === 'keygen') {
+            $root = realpath(dirname(__DIR__));
+            $dir = realpath(dirname($file));
+            if ($dir === false) {
+                throw new RuntimeException("The folder of $file does not exist.");
+            }
+            if ($root !== false && ($dir === $root || str_starts_with($dir . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR))) {
+                throw new RuntimeException('Write the key outside this repository, so it can never be committed.');
+            }
+            if (file_exists($file)) {
+                throw new RuntimeException("$file exists already: a new key would replace the published one. Choose a new file.");
+            }
+            $pem = DomainConnectSigner::generate();
+            $old = umask(0077);
+            $written = file_put_contents($file, $pem, LOCK_EX);
+            umask($old);
+            if ($written === false) {
+                throw new RuntimeException("Could not write $file.");
+            }
+            @chmod($file, 0600);
+            echo "Wrote the signing key to $file. Set its whole content as the secret DOMAIN_CONNECT_PRIVATE_KEY and keep the file safe; it is not printed here.\n\n";
+            printRecords(DomainConnectSigner::fromSetting($pem, $keyId)->publicKeyRecords(), $keyId);
+            exit(0);
+        }
+        $content = file_get_contents($file);
+        if ($content === false) {
+            throw new RuntimeException("Could not read $file.");
+        }
+        $records = str_contains($content, 'PUBLIC KEY')
+            ? DomainConnectSigner::recordsFor($content)
+            : DomainConnectSigner::fromSetting($content, $keyId)->publicKeyRecords();
+        printRecords($records, $keyId);
+        exit(0);
+    }
+    fwrite(STDERR, $usage);
+    exit(2);
+} catch (Throwable $e) {
+    fwrite(STDERR, 'domain-connect: ' . $e->getMessage() . "\n");
+    exit(1);
+}

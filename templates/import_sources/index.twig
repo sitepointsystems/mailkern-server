@@ -1,0 +1,71 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# Import sources (#1095): the company's own Microsoft 365 app, entered once for every mailbox, with a test that asks Microsoft. Owners only (the API's scopes). #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  {{ ui.page_header('Import sources', 'What ' ~ parent.name ~ ' needs to bring mail over from another provider. Set it up once; then import as many mailboxes as you like, each from its own page.', null, null) }}
+
+  <section class="card mb-6" aria-labelledby="h-m365" data-m365-from="{{ settings.microsoft_365_from }}">
+    <div class="card-body">
+      <h2 id="h-m365" class="mb-1">Microsoft 365 app</h2>
+      <p class="muted mb-4 text-sm" data-m365-source>
+        {% if settings.microsoft_365 %}
+          Imports use your own app{% if settings.updated_at %}, set {{ settings.updated_at|when }} by {{ settings.updated_by }}{% endif %}.
+        {% else %}
+          You have set no app of your own. Imports use the mail server's app, if its operator has set one; otherwise they cannot start until you enter yours.
+        {% endif %}
+      </p>
+
+      {% if test %}
+        <div class="{{ test.ok ? 'alert-ok' : 'alert-error' }} mb-4" role="{{ test.ok ? 'status' : 'alert' }}" data-m365-test="{{ test.result }}">
+          <p class="font-medium">{{ test.ok ? 'The app works' : 'The app does not work yet' }}</p>
+          <p class="mt-1" data-test-message>{{ test.message }}</p>
+          {% if not test.ok and (test.microsoft_code or test.microsoft_message) %}<p class="mt-1 break-words text-xs" data-test-microsoft>Microsoft says: {% if test.microsoft_code %}{{ test.microsoft_code }}{% if test.microsoft_message %}: {% endif %}{% endif %}{{ test.microsoft_message }}</p>{% endif %}
+          <p class="mt-1 text-xs">A test saves nothing.</p>
+        </div>
+      {% endif %}
+      {% if errors[''] is defined %}<p class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</p>{% endif %}
+
+      {% if can_write %}
+        <form method="post" action="{{ base }}/microsoft-365" novalidate data-m365-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="_version" value="{{ version }}">
+          <div class="field" data-field="client_id">
+            <label for="f-client_id">Application (client) ID</label>
+            <input id="f-client_id" name="client_id" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000" value="{{ form.client_id }}"{% if errors.client_id is defined %} aria-invalid="true" aria-describedby="e-client_id"{% endif %}>
+            <p class="field-error" id="e-client_id" data-error-for="client_id" {{ errors.client_id is defined ? '' : 'hidden' }}>{{ errors.client_id ?? '' }}</p>
+          </div>
+          <div class="field" data-field="tenant">
+            <label for="f-tenant">Directory (tenant) ID</label>
+            <input id="f-tenant" name="tenant" type="text" maxlength="253" autocomplete="off" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000" value="{{ form.tenant }}" aria-describedby="h-tenant{{ errors.tenant is defined ? ' e-tenant' : '' }}"{% if errors.tenant is defined %} aria-invalid="true"{% endif %}>
+            <p class="muted mt-1 text-xs" id="h-tenant">Needed when the app is registered for your organisation only (single tenant), which is what we suggest. Leave it empty only for an app that takes any organisation.</p>
+            <p class="field-error" id="e-tenant" data-error-for="tenant" {{ errors.tenant is defined ? '' : 'hidden' }}>{{ errors.tenant ?? '' }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn-primary" data-save>Save</button>
+            <button class="btn-secondary" formaction="{{ base }}/microsoft-365/test" data-test>Test</button>
+            {% if settings.microsoft_365 %}<button class="btn-ghost" name="clear" value="1" data-clear>Use the mail server's app</button>{% endif %}
+          </div>
+          <p class="muted mt-3 text-xs">Neither ID is a secret, and the app needs none. Test asks Microsoft about the IDs above, saved or not. A change counts from the next import on: one under way keeps the app it started with.</p>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card mb-6" aria-labelledby="h-setup" data-m365-setup>
+    <div class="card-body text-sm">
+      <h2 id="h-setup" class="mb-2">Set up the app with Microsoft</h2>
+      <p>An administrator of your Microsoft 365 does this once, at <a class="underline" href="https://entra.microsoft.com" target="_blank" rel="noopener noreferrer">entra.microsoft.com</a>:</p>
+      <ol class="mt-2 list-decimal space-y-1 pl-5">
+        <li>Under <span class="font-medium">App registrations</span>, choose <span class="font-medium">New registration</span>. Give it a name, such as "Mailkern import", and choose the accounts of your organisation only. No redirect address is needed.</li>
+        <li>Under <span class="font-medium">Authentication</span>, turn on <span class="font-medium">Allow public client flows</span>.</li>
+        <li>Under <span class="font-medium">API permissions</span>, add <span class="font-medium">Microsoft Graph</span>, <span class="font-medium">Delegated permissions</span>, <span class="font-medium">Mail.Read</span>. Mailkern only reads.</li>
+        <li data-m365-archive-step>Only to import the Online Archive too (a Microsoft preview, ticked per import): add the delegated permission <span class="font-medium">User.Read.All</span> as well, which finds the archive, and choose <span class="font-medium">Grant admin consent</span>. Without the consent, an import with the Online Archive stops at the sign-in and says so.</li>
+        <li>Copy the <span class="font-medium">Application (client) ID</span> and the <span class="font-medium">Directory (tenant) ID</span> from <span class="font-medium">Overview</span> into the fields above, test them and save.</li>
+      </ol>
+      <p class="mt-3">Then open a mailbox under <a class="underline" href="{{ mailboxes_href }}">Mailboxes</a> and choose <span class="font-medium">Import mail</span>. Importing from an IMAP server needs nothing here.</p>
+    </div>
+  </section>
+{% endblock %}

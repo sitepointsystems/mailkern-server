@@ -1,0 +1,24 @@
+{% extends 'layout.twig' %}
+{% block content %}
+  <div class="mx-auto mt-12 max-w-sm">
+    <div class="card"><div class="card-body">
+      <h1 class="mb-4">Sign in</h1>
+      {% if errors[''] is defined %}<div class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</div>
+      {% elseif signed_out ?? false %}<div class="alert-ok mb-4" role="status" data-signed-out>You are signed out.</div>{% endif %}
+      <form method="post" action="/sign-in" novalidate data-validate>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <div class="field">
+          <label for="f-email">E-mail</label>
+          <input id="f-email" type="email" name="email" value="{{ email }}" required maxlength="254" autocomplete="username">
+          <p class="field-error" data-error-for="email" hidden></p>
+        </div>
+        <div class="field">
+          <label for="f-password">Password</label>
+          <input id="f-password" type="password" name="password" required maxlength="200" autocomplete="current-password">
+          <p class="field-error" data-error-for="password" hidden></p>
+        </div>
+        <button class="btn-primary w-full">Sign in</button>
+      </form>
+    </div></div>
+  </div>
+{% endblock %}

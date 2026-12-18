@@ -1,0 +1,474 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the parent tenant was created",
+      "ok": true,
+      "detail": {
+        "parent": "tnt_01M90HPY5NE2DMYRH523G6KNFC"
+      }
+    },
+    {
+      "name": "desktop: the parent has a \"Child tenants\" tab, open",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: both children are listed under the parent",
+      "ok": true,
+      "detail": {
+        "one": "tnt_01M90HQ2KFFD0ZF279Y9XTYRF9",
+        "two": "tnt_01M90HQ5GS2WZWWD10ZRYQ8SM1"
+      }
+    },
+    {
+      "name": "desktop: operators see which tenants are children",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-desktop-child-one Child tenant tnt_01M90HQ2KFFD0ZF279Y9XTYRF9 Active 4 Dec 2026, 12:50 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: an operator's breadcrumb of a child shows Tenants and the parent",
+      "ok": true,
+      "detail": {
+        "opCrumb": "Tenants / mailkern-proof-desktop-parent / mailkern-proof-desktop-child-one"
+      }
+    },
+    {
+      "name": "desktop: the parent's owner is signed in",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90HPY5NE2DMYRH523G6KNFC/api-keys"
+      }
+    },
+    {
+      "name": "desktop: the child's owner is signed in",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90HQ2KFFD0ZF279Y9XTYRF9/api-keys"
+      }
+    },
+    {
+      "name": "desktop: the parent's owner has the parent in the sidebar and no child entry",
+      "ok": true,
+      "detail": {
+        "sidebar": [
+          "mailkern-proof-desktop-parent",
+          "Your profile",
+          "Sessions"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the parent's owner sees both children",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the parent's owner may create a child",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the children's list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a child's page shows the parent in the breadcrumb, linked to its children",
+      "ok": true,
+      "detail": {
+        "crumb": "mailkern-proof-desktop-parent / mailkern-proof-desktop-child-one Owner"
+      }
+    },
+    {
+      "name": "desktop: a child has no Child tenants tab",
+      "ok": true,
+      "detail": {
+        "childTabs": [
+          "API keys",
+          "Members",
+          "SES connections",
+          "Domains",
+          "Messages",
+          "Suppressions",
+          "Webhooks",
+          "Usage",
+          "Audit log"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the parent's owner created an API key in the child",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the child's key is listed in the child",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the second child is suspended",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-desktop-child-two tnt_01M90HQ5GS2WZWWD10ZRYQ8SM1 Suspended 4 Dec 2026, 12:50 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the child's own limit is on its form",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the parent's usage shows its limit",
+      "ok": true,
+      "detail": {
+        "limit": "1,000"
+      }
+    },
+    {
+      "name": "desktop: the child's owner has only the child in the sidebar",
+      "ok": true,
+      "detail": {
+        "childSidebar": [
+          "mailkern-proof-desktop-child-one",
+          "Your profile",
+          "Sessions"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the child's api-keys page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "desktop: the child's api-keys page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the child's members page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "desktop: the child's members page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the child's usage page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "desktop: the child's usage page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the child's audit page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "desktop: the child's audit page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the child's owner has no Child tenants tab",
+      "ok": true,
+      "detail": {
+        "tabsOfChild": [
+          "API keys",
+          "Members",
+          "SES connections",
+          "Domains",
+          "Messages",
+          "Suppressions",
+          "Webhooks",
+          "Usage",
+          "Audit log"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the child's owner gets \"not found\" for /tenants/<parent>/api-keys",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "desktop: the child's owner gets \"not found\" for /tenants/<parent>/children",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "desktop: the child's owner gets \"not found\" for /tenants/<sibling>/api-keys",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "desktop: the child's owner gets \"not found\" for /tenants/<parent>/children/<sibling>/edit",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "phone: the parent tenant was created",
+      "ok": true,
+      "detail": {
+        "parent": "tnt_01M90HRMR4FWRAEFM2ZFDE9NMJ"
+      }
+    },
+    {
+      "name": "phone: the parent has a \"Child tenants\" tab, open",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: both children are listed under the parent",
+      "ok": true,
+      "detail": {
+        "one": "tnt_01M90HRRCNE7EH635FT0V17XKF",
+        "two": "tnt_01M90HRT8AWSQAPPVSDFGPT5WC"
+      }
+    },
+    {
+      "name": "phone: operators see which tenants are children",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-phone-child-one Child tenant tnt_01M90HRRCNE7EH635FT0V17XKF Active 4 Dec 2026, 12:51 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: an operator's breadcrumb of a child shows Tenants and the parent",
+      "ok": true,
+      "detail": {
+        "opCrumb": "Tenants / mailkern-proof-phone-parent / mailkern-proof-phone-child-one"
+      }
+    },
+    {
+      "name": "phone: the parent's owner is signed in",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90HRMR4FWRAEFM2ZFDE9NMJ/api-keys"
+      }
+    },
+    {
+      "name": "phone: the child's owner is signed in",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90HRRCNE7EH635FT0V17XKF/api-keys"
+      }
+    },
+    {
+      "name": "phone: the parent's owner has the parent in the sidebar and no child entry",
+      "ok": true,
+      "detail": {
+        "sidebar": [
+          "mailkern-proof-phone-parent",
+          "Your profile",
+          "Sessions"
+        ]
+      }
+    },
+    {
+      "name": "phone: the parent's owner sees both children",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the parent's owner may create a child",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the children's list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a child's page shows the parent in the breadcrumb, linked to its children",
+      "ok": true,
+      "detail": {
+        "crumb": "mailkern-proof-phone-parent / mailkern-proof-phone-child-one Owner"
+      }
+    },
+    {
+      "name": "phone: a child has no Child tenants tab",
+      "ok": true,
+      "detail": {
+        "childTabs": [
+          "API keys",
+          "Members",
+          "SES connections",
+          "Domains",
+          "Messages",
+          "Suppressions",
+          "Webhooks",
+          "Usage",
+          "Audit log"
+        ]
+      }
+    },
+    {
+      "name": "phone: the parent's owner created an API key in the child",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the child's key is listed in the child",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the second child is suspended",
+      "ok": true,
+      "detail": {
+        "row": "mailkern-proof-phone-child-two tnt_01M90HRT8AWSQAPPVSDFGPT5WC Suspended 4 Dec 2026, 12:51 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the child's own limit is on its form",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the parent's usage shows its limit",
+      "ok": true,
+      "detail": {
+        "limit": "1,000"
+      }
+    },
+    {
+      "name": "phone: the child's owner has only the child in the sidebar",
+      "ok": true,
+      "detail": {
+        "childSidebar": [
+          "mailkern-proof-phone-child-one",
+          "Your profile",
+          "Sessions"
+        ]
+      }
+    },
+    {
+      "name": "phone: the child's api-keys page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "phone: the child's api-keys page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the child's members page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "phone: the child's members page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the child's usage page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "phone: the child's usage page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the child's audit page shows nothing of the hierarchy",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "phone: the child's audit page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the child's owner has no Child tenants tab",
+      "ok": true,
+      "detail": {
+        "tabsOfChild": [
+          "API keys",
+          "Members",
+          "SES connections",
+          "Domains",
+          "Messages",
+          "Suppressions",
+          "Webhooks",
+          "Usage",
+          "Audit log"
+        ]
+      }
+    },
+    {
+      "name": "phone: the child's owner gets \"not found\" for /tenants/<parent>/api-keys",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "phone: the child's owner gets \"not found\" for /tenants/<parent>/children",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "phone: the child's owner gets \"not found\" for /tenants/<sibling>/api-keys",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "phone: the child's owner gets \"not found\" for /tenants/<parent>/children/<sibling>/edit",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

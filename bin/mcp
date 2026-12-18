@@ -1,0 +1,58 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * The MCP server on stdio, for an AI client running on the server itself:
+ *
+ *   php bin/mcp --as=OPERATOR_EMAIL
+ *
+ * It acts as that platform operator, trusted because only someone with a shell on the server can run
+ * it. One JSON-RPC message per line in, one answer per line out. Remote clients use POST /mcp with an
+ * API key instead.
+ */
+
+use Mailkern\Kernel\Services;
+use Mailkern\Tenancy\Actor;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$email = null;
+foreach (array_slice($argv, 1) as $arg) {
+    if (preg_match('/^--as=(.+)$/', $arg, $m) === 1) {
+        $email = strtolower(trim($m[1]));
+    } else {
+        fwrite(STDERR, "mcp: unknown argument '$arg'\nusage: php bin/mcp --as=OPERATOR_EMAIL\n");
+        exit(2);
+    }
+}
+if ($email === null) {
+    fwrite(STDERR, "usage: php bin/mcp --as=OPERATOR_EMAIL\n");
+    exit(2);
+}
+
+try {
+    $services = Services::fromEnvironment();
+    $user = $services->userRepository()->liveByEmail($email);
+    if ($user === null || !$user->operator) {
+        fwrite(STDERR, "mcp: $email is not an active platform operator.\n");
+        exit(1);
+    }
+    $actor = Actor::cli($user->id, $user->publicId, $user->email);
+    $server = $services->mcpServer();
+    while (($line = fgets(STDIN)) !== false) {
+        if (trim($line) === '') {
+            continue;
+        }
+        $answer = $server->handleRaw($line, $actor);
+        if ($answer !== null) {
+            fwrite(STDOUT, json_encode($answer, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n");
+            fflush(STDOUT);
+        }
+    }
+    exit(0);
+} catch (\Throwable $e) {
+    fwrite(STDERR, 'mcp: ' . $e::class . ': ' . $e->getMessage() . "\n");
+    exit(1);
+}

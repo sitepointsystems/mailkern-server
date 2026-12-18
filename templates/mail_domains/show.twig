@@ -1,0 +1,149 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One mail domain: whether it takes mail (with the switch), its DNS records as a whole, the DKIM records to publish (with copy buttons), what DNS showed and which keys are ready (they do not sign mail on the SES path, #670). #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Mail domains</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h1>{{ domain.domain }}</h1>
+      <p class="muted mt-1"><code class="text-xs">{{ domain.id }}</code> · {% if domain.inbound_enabled %}takes mail{% else %}inbound mail off{% endif %} · {{ domain.mailbox_count }} {{ domain.mailbox_count == 1 ? 'mailbox' : 'mailboxes' }}</p>
+    </div>
+    {% if can_write or can_delete %}
+      <div class="flex items-center gap-2">
+        {% if can_write %}
+        <form method="post" action="{{ at }}/check" data-check-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <button class="btn-primary">Check now</button>
+        </form>
+        {% endif %}
+        {{ ui.kebab_button(domain.id, domain.domain) }}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card mb-4"><div class="card-body grid gap-4 sm:grid-cols-2">
+    <div data-inbound="{{ domain.inbound_enabled ? 'on' : 'off' }}">
+      <h2 class="mb-1">Inbound mail</h2>
+      {% if domain.inbound_enabled %}
+        <p>{{ ui.badge('active', 'On') }} The mail server takes mail for this domain's mailboxes.</p>
+      {% else %}
+        <p>{{ ui.badge('paused', 'Off') }} The mail server refuses mail for this domain. Its mailboxes still log in, read and send.</p>
+      {% endif %}
+      {% if can_write %}<p class="muted mt-1 text-xs" data-inbound-hint>To turn it {{ domain.inbound_enabled ? 'off' : 'on' }}, use <em>{{ domain.inbound_enabled ? 'Turn inbound mail off' : 'Turn inbound mail on' }}</em> in the ⋮ menu at the top.</p>{% endif %}
+    </div>
+    <div data-dns-status="{{ domain.dns_status }}">
+      <h2 class="mb-1">DNS records</h2>
+      <p>{{ ui.badge(domain.dns_status, dns_status_labels[domain.dns_status] ?? domain.dns_status) }}
+        {% if domain.dns_status == 'complete' %}Every record below was found.{% elseif domain.dns_status == 'incomplete' %}Some records below are missing or differ: publish them as shown, then check.{% else %}Publish the records below, then check.{% endif %}</p>
+      <p class="muted mt-1 text-xs">{% if domain.checked_at %}Last checked {{ domain.checked_at|when }}. {% endif %}Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found.</p>
+    </div>
+  </div></div>
+
+  {% if dns_connect and can_write and domain.dns_status != 'complete' %}
+    <div class="card mb-4" data-dns-connect><div class="card-body flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="mb-1">Let your DNS provider add the records</h2>
+        <p class="muted text-sm">Many DNS providers, Cloudflare among them, can add the missing records for you: Mailkern sends you to their page, you sign in there and see every record before you confirm. Mailkern never gets a password or key for your DNS. If the domain receives mail elsewhere today, its MX records change only when you confirm there. If your provider cannot do it, the records stay below to add by hand.</p>
+      </div>
+      <form method="post" action="{{ at }}/dns-connect" data-dns-connect-form>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <button class="btn-primary">Connect your DNS</button>
+      </form>
+    </div></div>
+  {% endif %}
+
+  {% set signing = domain.dkim|filter(r => r.signing) %}
+  <div class="card mb-4" data-dkim-state="{{ signing is empty ? 'not-found' : 'ready' }}"><div class="card-body">
+    <p data-dkim-ses>Mail from this domain goes out through your SES, and SES signs it with the domain's Easy DKIM key: those records and whether SES found them are on the domain's page under Sending domains, as "DKIM in SES". Mailkern's own keys below do not sign that mail, because SES changes header fields they would sign. They are kept ready for when the mail server delivers mail itself.</p>
+    {% if signing is empty %}
+      <p class="mt-2">{{ ui.badge('pending', 'Not found yet') }} No Mailkern key is ready until a check finds at least one of its records below.</p>
+    {% else %}
+      <p class="mt-2">{{ ui.badge('found', 'Ready') }} Mailkern's keys {% for r in signing %}<code class="text-xs">{{ r.selector }}</code>{% if not loop.last %} and {% endif %}{% endfor %} are published and ready.</p>
+    {% endif %}
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    {% set srv = domain.records|filter(r => r.type == 'SRV') %}
+    <h2 class="mb-1">{{ srv is empty ? 'MX, SPF and DMARC records to publish' : 'MX, SPF, DMARC and client set-up records to publish' }}</h2>
+    <p class="muted mb-3 text-sm">Add or change these at the DNS host of {{ domain.domain }}, then check. A name may have only one SPF record: when you have one, the value here is yours with SES added. Any DMARC record with a policy counts; you choose the policy.</p>
+    {% if srv is not empty %}
+      <p class="muted mb-3 text-sm" data-srv-help>The SRV records are optional: mail works without them, and the domain counts as complete. With them, a mail app that reads them finds the server from the address alone. Many DNS hosts ask for an SRV record's priority, weight, port and target as separate fields: they are the four parts of the value, in that order. Thunderbird and apps like it also find the server through the MX record, from the mail server's own host, so autoconfig needs no record here.</p>
+    {% endif %}
+  </div>
+    <div class="sm:overflow-x-auto">
+      <table class="table max-sm:block" data-dns-records>
+        <thead class="max-sm:hidden"><tr>
+          <th scope="col">Record</th>
+          <th scope="col">Name</th>
+          <th scope="col">Value</th>
+          <th scope="col">Status</th>
+        </tr></thead>
+        <tbody class="max-sm:block">
+        {% for record in domain.records %}
+          <tr class="max-sm:block max-sm:border-t max-sm:py-2" data-dns-record="{{ record.purpose }}" data-record-status="{{ record.status }}">
+            <td class="max-sm:block max-sm:border-0 max-sm:py-1"><code class="text-xs">{{ record.type }}</code> {{ record_labels[record.purpose] ?? record.purpose }}{% if not record.required %}<br><span class="muted text-xs" data-optional>Optional</span>{% endif %}</td>
+            <td class="max-sm:block max-sm:border-0 max-sm:py-1">
+              <span class="muted text-xs sm:hidden">Name </span>
+              <code class="text-xs break-words" id="dn-{{ loop.index }}">{{ record.name|dns_name }}</code>
+              <button type="button" class="btn-ghost btn-sm" data-copy="#dn-{{ loop.index }}" aria-label="Copy the name of the {{ record_names[record.purpose] ?? record.type }} record">Copy</button>
+            </td>
+            <td class="max-sm:block max-sm:border-0 max-sm:py-1">
+              <span class="muted text-xs sm:hidden">Value </span>
+              <code class="text-xs break-all" id="dv-{{ loop.index }}">{{ record.value }}</code>
+              <button type="button" class="btn-ghost btn-sm" data-copy="#dv-{{ loop.index }}" aria-label="Copy the value of the {{ record_names[record.purpose] ?? record.type }} record">Copy</button>
+              {% if record.seen_value and record.seen_value != record.value %}<br><span class="muted text-xs" data-seen>DNS shows: <code class="text-xs break-all">{{ record.seen_value }}</code></span>{% endif %}
+              {% if record.note %}<br><span class="text-xs" data-note>{{ record.note }}</span>{% endif %}
+            </td>
+            <td class="whitespace-nowrap max-sm:block max-sm:border-0 max-sm:py-1">{{ ui.badge(record.status, status_labels[record.status] ?? record.status) }}{% if record.checked_at %}<br><span class="muted text-xs">{{ record.checked_at|when }}</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">DKIM records to publish</h2>
+    <p class="muted mb-3 text-sm">Add these TXT records at the DNS host of {{ domain.domain }}, then check. The RSA value is longer than 255 characters: most DNS hosts split it themselves; others take it as quoted parts. The private keys never leave Mailkern.</p>
+  </div>
+    {% if domain.dkim is empty %}
+      <div class="card-body pt-0"><p class="muted" data-no-records>No keys yet: they are made at the first check.</p></div>
+    {% else %}
+      <div class="sm:overflow-x-auto">
+        <table class="table max-sm:block" data-records>
+          <thead class="max-sm:hidden"><tr>
+            <th scope="col">Key</th>
+            <th scope="col">Name</th>
+            <th scope="col">Value</th>
+            <th scope="col">Status</th>
+          </tr></thead>
+          <tbody class="max-sm:block">
+          {% for record in domain.dkim %}
+            <tr class="max-sm:block max-sm:border-t max-sm:py-2" data-record="{{ record.selector }}" data-record-status="{{ record.status }}">
+              <td class="max-sm:block max-sm:border-0 max-sm:py-1"><code class="text-xs">TXT</code> {{ algorithm_labels[record.algorithm] ?? record.algorithm }}<br>
+                <span class="muted text-xs">{% if record.signing %}Ready{% elseif record.retire_after %}Retiring, removed {{ record.retire_after|when }}{% else %}Ready once found{% endif %}</span></td>
+              <td class="max-sm:block max-sm:border-0 max-sm:py-1">
+                <span class="muted text-xs sm:hidden">Name </span>
+                <code class="text-xs break-words" id="rn-{{ loop.index }}">{{ record.name|dns_name }}</code>
+                <button type="button" class="btn-ghost btn-sm" data-copy="#rn-{{ loop.index }}" aria-label="Copy the name of the DKIM record {{ record.selector }}">Copy</button>
+              </td>
+              <td class="max-sm:block max-sm:border-0 max-sm:py-1">
+                <span class="muted text-xs sm:hidden">Value </span>
+                <code class="text-xs break-all" id="rv-{{ loop.index }}">{{ record.value }}</code>
+                <button type="button" class="btn-ghost btn-sm" data-copy="#rv-{{ loop.index }}" aria-label="Copy the value of the DKIM record {{ record.selector }}">Copy</button>
+                {% if record.status == 'mismatch' and record.seen_value %}<br><span class="muted text-xs" data-seen>DNS shows: <code class="text-xs break-all">{{ record.seen_value }}</code></span>{% endif %}
+              </td>
+              <td class="whitespace-nowrap max-sm:block max-sm:border-0 max-sm:py-1">{{ ui.badge(record.status, status_labels[record.status] ?? record.status) }}{% if record.checked_at %}<br><span class="muted text-xs">{{ record.checked_at|when }}</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}
+
+{% block menus %}
+  {% if can_write or can_delete %}{{ ui.kebab_menu(domain.id, domain.domain, can_write ? [{href: at ~ '/edit', label: 'Edit'}] : [], (can_write ? [{key: 'inbound', label: domain.inbound_enabled ? 'Turn inbound mail off' : 'Turn inbound mail on', modal: at ~ '/inbound', danger: domain.inbound_enabled}, {key: 'rotate', label: 'Rotate DKIM keys', modal: at ~ '/dkim/rotate', danger: false}] : [])|merge(can_delete ? [{key: 'delete', label: 'Delete', modal: at ~ '/delete', danger: true}] : [])) }}{% endif %}
+{% endblock %}

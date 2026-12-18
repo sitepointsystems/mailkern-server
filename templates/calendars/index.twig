@@ -1,0 +1,134 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# A mailbox's calendar (M7.7): the invitations that wait for its answer, then one calendar's events a week or a month at a time. Summaries, places and names are what the organizer wrote: shown as text, never as links. #}
+{% macro answer_forms(e, answers, csrf, back) %}
+  <div class="flex flex-wrap gap-2" data-answer-forms>
+    {% for value, label in answers %}
+      <form method="post" action="{{ e.answer_action }}" data-answer="{{ value }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <input type="hidden" name="answer" value="{{ value }}">
+        {% if e.version %}<input type="hidden" name="version" value="{{ e.version }}">{% endif %}
+        <input type="hidden" name="back" value="{{ back }}">
+        <button class="{{ value == 'accepted' ? 'btn-primary' : 'btn-secondary' }} btn-sm">{{ label }}</button>
+      </form>
+    {% endfor %}
+  </div>
+{% endmacro %}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ mailbox_href }}">{{ mailbox.address }}</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1>Calendar</h1>
+      <p class="muted mt-1">Of <span class="break-all" data-mailbox>{{ mailbox.address }}</span>, as its calendar programs keep it. Times are in UTC.</p>
+    </div>
+    <a class="btn-secondary btn-sm" href="{{ contacts_href }}" data-contacts-link>Contacts</a>
+  </div>
+
+  {% if problem %}
+    <div class="card mb-4"><div class="card-body"><p class="text-sm" data-problem>{{ problem }}</p></div></div>
+  {% else %}
+    <div class="card mb-4" data-invitations><div class="card-body">
+      <h2 class="mb-1">Invitations</h2>
+      {% if invitations is empty %}
+        <p class="muted text-sm" data-no-invitations>No invitation waits for an answer.</p>
+      {% else %}
+        <p class="muted mb-3 text-xs">These wait for the mailbox's answer. The organizer gets it, as a calendar program would send it.{% if invitations_truncated %} There are more than are shown here.{% endif %}</p>
+        <ul class="divide-y">
+          {% for e in invitations %}
+            <li class="flex flex-wrap items-center justify-between gap-3 py-3" data-invitation="{{ e.id }}">
+              <div class="min-w-0">
+                <a class="font-medium underline break-words" href="{{ e.href }}">{{ e.summary ?: 'No title' }}</a>
+                <div class="muted text-sm">{{ e.when }}{% if e.location %} · <span class="break-words">{{ e.location }}</span>{% endif %}</div>
+                {% if e.organizer %}<div class="muted text-xs break-all">From {% if e.organizer.name %}{{ e.organizer.name }} &lt;{{ e.organizer.address }}&gt;{% else %}{{ e.organizer.address }}{% endif %}{% if e.unverified_organizer %} {{ ui.badge('rejected', 'Sender not verified') }}{% endif %}</div>{% endif %}
+              </div>
+              {{ _self.answer_forms(e, answers, csrf, 'calendar') }}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div></div>
+
+    {% if calendars is empty %}
+      <div class="card mb-4"><div class="card-body"><p class="muted text-sm" data-no-calendars>This mailbox has no calendar yet. A calendar program makes one when it first connects.</p></div></div>
+    {% else %}
+      <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <form method="get" action="{{ calendar_base }}" class="flex flex-wrap items-end gap-2" data-calendar-form>
+          {% if calendars|length > 1 %}
+            <label class="text-sm">Calendar
+              <select name="cal" class="input">
+                {% for c in calendars %}<option value="{{ c.id }}"{% if c.id == chosen.id %} selected{% endif %}>{{ c.display_name ?: c.name }}</option>{% endfor %}
+              </select>
+            </label>
+          {% else %}
+            <input type="hidden" name="cal" value="{{ chosen.id }}">
+          {% endif %}
+          <input type="hidden" name="view" value="{{ view }}">
+          <label class="text-sm">From <input type="date" name="from" class="input" value="{{ from|date('Y-m-d', 'UTC') }}"></label>
+          <button class="btn-secondary btn-sm">Show</button>
+        </form>
+        <div class="flex flex-wrap gap-2" data-range-nav>
+          <a class="btn-secondary btn-sm" href="{{ prev_href }}" data-prev>Earlier</a>
+          <a class="btn-secondary btn-sm" href="{{ today_href }}">Today</a>
+          <a class="btn-secondary btn-sm" href="{{ next_href }}" data-next>Later</a>
+          <a class="btn-sm {{ view == 'week' ? 'btn-primary' : 'btn-secondary' }}" href="{{ week_href }}">Week</a>
+          <a class="btn-sm {{ view == 'month' ? 'btn-primary' : 'btn-secondary' }}" href="{{ month_href }}">Month</a>
+        </div>
+      </div>
+
+      <div class="card mb-4" data-agenda><div class="card-body">
+        <h2 class="mb-1"><span data-calendar-name>{{ chosen.display_name ?: chosen.name }}</span></h2>
+        <p class="muted mb-3 text-xs" data-range>{{ from|date('D j M Y', 'UTC') }} to {{ until|date('D j M Y', 'UTC') }}{% if truncated %} · more events than are shown; choose a shorter range{% endif %}</p>
+        {% if days is empty %}
+          <p class="muted text-sm" data-no-events>No events in these days.</p>
+        {% else %}
+          {% for date, list in days %}
+            <h3 class="mb-1 mt-4 text-sm font-semibold" data-day="{{ date }}">{{ date|date('l j F Y', 'UTC') }}</h3>
+            <ul class="divide-y">
+              {% for in in list %}
+                <li class="flex flex-wrap items-baseline justify-between gap-2 py-2" data-instance="{{ in.event_id }}">
+                  <div class="min-w-0">
+                    <a class="underline break-words{{ in.status == 'cancelled' ? ' line-through' : '' }}" href="{{ in.href }}">{{ in.summary ?: 'No title' }}</a>
+                    {% if in.recurring %}<span class="muted text-xs">repeats</span>{% endif %}
+                    <div class="muted text-xs">{{ in.when }}{% if in.location %} · <span class="break-words">{{ in.location }}</span>{% endif %}</div>
+                  </div>
+                  <div class="text-xs">
+                    {% if in.status == 'cancelled' %}{{ ui.badge('none', 'Cancelled') }}
+                    {% elseif in.role == 'attendee' and in.partstat %}{{ ui.badge(in.partstat == 'accepted' ? 'delivered' : (in.partstat == 'declined' ? 'rejected' : 'quarantine'), partstats[in.partstat] ?? in.partstat) }}{% endif %}
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endfor %}
+        {% endif %}
+      </div></div>
+    {% endif %}
+    {% if import_action %}
+      <div class="card mb-4" data-import><div class="card-body">
+        <h2 class="mb-1">Import a calendar file</h2>
+        <p class="muted mb-3 text-xs">An .ics file as a calendar program exports it, up to 10 MB. Its events and to-dos are added as they are; nobody is invited or answered. Events the calendar has already are left as they are, unless you replace them, so importing the same file twice adds nothing.</p>
+        <form method="post" action="{{ import_action }}" enctype="multipart/form-data" class="grid gap-3 sm:max-w-xl" data-import-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <div class="field">
+            <label for="f-ics">File</label>
+            <input type="file" class="block w-full max-w-full text-sm" id="f-ics" name="file" accept=".ics,text/calendar" required>
+          </div>
+          <div class="field">
+            <label for="f-into">Into</label>
+            <select id="f-into" name="into" class="input">
+              {% for c in calendars %}<option value="{{ c.id }}"{% if chosen and c.id == chosen.id %} selected{% endif %}>{{ c.display_name ?: c.name }}</option>{% endfor %}
+              <option value="new"{% if calendars is empty %} selected{% endif %}>A new calendar</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-cal-name">Name of a new calendar</label>
+            <input type="text" id="f-cal-name" name="name" class="input" maxlength="200" placeholder="The file's own name, or Imported" aria-describedby="h-cal-name">
+            <p class="muted mt-1 text-xs" id="h-cal-name">Only for a new calendar.</p>
+          </div>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="replace" value="1"> Replace events the calendar has already with the file's</label>
+          <div><button class="btn-primary btn-sm" data-import-submit>Import</button></div>
+        </form>
+      </div></div>
+    {% endif %}
+  {% endif %}
+{% endblock %}

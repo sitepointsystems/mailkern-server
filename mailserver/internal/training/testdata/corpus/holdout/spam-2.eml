@@ -1,0 +1,21 @@
+From: Pharmacy <pharmacy@cheap-meds.example.net>
+To: user@example.com
+Subject: Lowest prices, discreet shipping
+Date: Tue, 01 Dec 2026 10:00:00 +0000
+Message-ID: <holdout-spam-2@cheap-meds.example.net>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Buy cheap meds online, no prescription needed. Order today and save.
+
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Buy <b>cheap meds</b> online, no prescription needed.</p>
+<p><a href="https://cheap-meds.example.net/order">Order today</a> with discreet worldwide shipping and a bonus discount.</p>
+</body></html>
+
+--b1--

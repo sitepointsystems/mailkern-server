@@ -1,0 +1,30 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{% block content %}
+  {% if owner %}<p class="muted mb-2"><a class="underline" href="/users">Users</a> / {{ owner.email }}</p>{% endif %}
+  {{ ui.page_header(title, 'Browsers that are signed in. Signing one out ends it for good.', null, null) }}
+  {% if sessions is empty %}
+    {{ ui.empty_state('No signed-in sessions.') }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="sessions">
+        <thead><tr><th scope="col">Browser</th><th scope="col">IP address</th><th scope="col">Signed in</th><th scope="col">Last seen</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for s in sessions %}
+          <tr data-row="{{ s.id }}">
+            <td>{{ s.user_agent ?: 'Unknown browser' }}{% if s.current %} <span class="badge-blue">This session</span>{% endif %}</td>
+            <td><code class="text-xs">{{ s.ip }}</code></td>
+            <td class="whitespace-nowrap">{{ s.created_at|when }}</td>
+            <td class="whitespace-nowrap">{{ s.last_seen_at|when }}</td>
+            <td class="w-12 text-right">{{ ui.kebab_button(s.id, 'session ' ~ s.id) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block menus %}
+  {% for s in sessions %}{{ ui.kebab_menu(s.id, 'session ' ~ s.id, [], [{key: 'revoke', label: 'Sign out session', modal: base ~ '/' ~ s.id ~ '/revoke', danger: true}]) }}{% endfor %}
+{% endblock %}

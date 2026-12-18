@@ -1,0 +1,32 @@
+Date: Wed, 2 Dec 2026 14:03:27 +0100
+From: Security Team <security@example.org>
+To: admin@example.com
+Subject: Signed notice
+Message-ID: <signed.20261202140327@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/signed; protocol="application/pkcs7-signature";
+	micalg=sha-256; boundary="sig-boundary-01"
+
+This is a cryptographically signed message in MIME format.
+
+--sig-boundary-01
+Content-Type: multipart/alternative; boundary="alt-boundary-02"
+
+--alt-boundary-02
+Content-Type: text/plain; charset=utf-8
+
+The notice in text.
+--alt-boundary-02
+Content-Type: text/html; charset=utf-8
+
+<p>The notice in HTML.</p>
+--alt-boundary-02--
+
+--sig-boundary-01
+Content-Type: application/pkcs7-signature; name="smime.p7s"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="smime.p7s"
+Content-Description: S/MIME Cryptographic Signature
+
+MIAGCSqGSIb3DQEHAqCAMIACAQExDzANBglghkgBZQMEAgEFADCABgkqhkiG9w0BBwEAAKCCAx8w
+--sig-boundary-01--

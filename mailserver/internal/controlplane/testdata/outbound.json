@@ -1,0 +1,14 @@
+{
+  "submission_id": "sub_01KC0Q3W5Z9N7RB4XAV2D6HJTM",
+  "created": true,
+  "recipients": [
+    {
+      "to": "friend@example.net",
+      "state": "queued"
+    },
+    {
+      "to": "gone@example.org",
+      "state": "suppressed"
+    }
+  ]
+}

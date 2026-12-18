@@ -1,0 +1,5 @@
+# On top of docker-compose.yml for `php bin/test --clamav-image` only: the production clamav service as it is, without
+# a network, so a check never asks the signature mirror for anything. Never used in a deployment.
+services:
+  clamav:
+    network_mode: none

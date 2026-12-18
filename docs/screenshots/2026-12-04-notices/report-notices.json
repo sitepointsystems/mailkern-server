@@ -1,0 +1,202 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the owner sees the open notices",
+      "ok": true,
+      "detail": {
+        "shown": [
+          "Webhook endpoint \"Billing\" was disabled",
+          "Webhook endpoint \"Orders\" was disabled"
+        ]
+      }
+    },
+    {
+      "name": "desktop: each says why and what to do",
+      "ok": true,
+      "detail": {
+        "bodies": [
+          "Mailkern stopped sending events to the webhook endpoint \"Billing\" (whk_01M9187K5P9W8T884WJ1RCG4ZK). Disabled after 50 consecutive failed deliveries. Last error: The endpoint answered 500. Events wait and are sent once the endpoint is resumed: fix the receiving side, then open Webhooks and resume it.",
+          "Mailkern stopped sending events to the webhook endpoint \"Orders\" (whk_01M9187K4NAXMHT3YK4GTZF4CG). Disabled after 50 consecutive failed deliveries. Last error: The endpoint answered 500. Events wait and are sent once the endpoint is resumed: fix the receiving side, then open Webhooks and resume it."
+        ]
+      }
+    },
+    {
+      "name": "desktop: no URL and no token on the page",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the banner sits above the tabs",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the notice links to its endpoint",
+      "ok": true,
+      "detail": {
+        "open": "/tenants/tnt_01M9187FKXDBG2DXXS4BH668DX/webhooks/whk_01M9187K4NAXMHT3YK4GTZF4CG"
+      }
+    },
+    {
+      "name": "desktop: on the endpoint's page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9187FKXDBG2DXXS4BH668DX/webhooks/whk_01M9187K4NAXMHT3YK4GTZF4CG"
+      }
+    },
+    {
+      "name": "desktop: the endpoint shows disabled",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the banner is on this page too",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the endpoint's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: back on the Messages tab",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9187FKXDBG2DXXS4BH668DX/messages"
+      }
+    },
+    {
+      "name": "desktop: a toast says it was dismissed",
+      "ok": true,
+      "detail": {
+        "toast": "Notice dismissed.×"
+      }
+    },
+    {
+      "name": "desktop: only the other notice is left",
+      "ok": true,
+      "detail": {
+        "left": [
+          "Webhook endpoint \"Billing\" was disabled"
+        ]
+      }
+    },
+    {
+      "name": "desktop: no banner at all when none is left",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the page fits the window after dismissing",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the owner sees the open notices",
+      "ok": true,
+      "detail": {
+        "shown": [
+          "Webhook endpoint \"Billing\" was disabled"
+        ]
+      }
+    },
+    {
+      "name": "phone: each says why and what to do",
+      "ok": true,
+      "detail": {
+        "bodies": [
+          "Mailkern stopped sending events to the webhook endpoint \"Billing\" (whk_01M9187K5P9W8T884WJ1RCG4ZK). Disabled after 50 consecutive failed deliveries. Last error: The endpoint answered 500. Events wait and are sent once the endpoint is resumed: fix the receiving side, then open Webhooks and resume it."
+        ]
+      }
+    },
+    {
+      "name": "phone: no URL and no token on the page",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the banner sits above the tabs",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the notice links to its endpoint",
+      "ok": true,
+      "detail": {
+        "open": "/tenants/tnt_01M9187FKXDBG2DXXS4BH668DX/webhooks/whk_01M9187K5P9W8T884WJ1RCG4ZK"
+      }
+    },
+    {
+      "name": "phone: on the endpoint's page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9187FKXDBG2DXXS4BH668DX/webhooks/whk_01M9187K5P9W8T884WJ1RCG4ZK"
+      }
+    },
+    {
+      "name": "phone: the endpoint shows disabled",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the banner is on this page too",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the endpoint's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: back on the Messages tab",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9187FKXDBG2DXXS4BH668DX/messages"
+      }
+    },
+    {
+      "name": "phone: a toast says it was dismissed",
+      "ok": true,
+      "detail": {
+        "toast": "Notice dismissed.×"
+      }
+    },
+    {
+      "name": "phone: only the other notice is left",
+      "ok": true,
+      "detail": {
+        "left": []
+      }
+    },
+    {
+      "name": "phone: no banner at all when none is left",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the page fits the window after dismissing",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

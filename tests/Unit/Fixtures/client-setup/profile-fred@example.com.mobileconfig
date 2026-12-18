@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>EmailAccountDescription</key>
+			<string>fred@example.com</string>
+			<key>EmailAccountName</key>
+			<string>fred@example.com</string>
+			<key>EmailAccountType</key>
+			<string>EmailTypeIMAP</string>
+			<key>EmailAddress</key>
+			<string>fred@example.com</string>
+			<key>IncomingMailServerAuthentication</key>
+			<string>EmailAuthPassword</string>
+			<key>IncomingMailServerHostName</key>
+			<string>mail.mailkern.example</string>
+			<key>IncomingMailServerPortNumber</key>
+			<integer>993</integer>
+			<key>IncomingMailServerUseSSL</key>
+			<true/>
+			<key>IncomingMailServerUsername</key>
+			<string>fred@example.com</string>
+			<key>IncomingPassword</key>
+			<string>Abcd-Efgh-Jkmn-Pqrs-Tuvw</string>
+			<key>OutgoingMailServerAuthentication</key>
+			<string>EmailAuthPassword</string>
+			<key>OutgoingMailServerHostName</key>
+			<string>mail.mailkern.example</string>
+			<key>OutgoingMailServerPortNumber</key>
+			<integer>465</integer>
+			<key>OutgoingMailServerUseSSL</key>
+			<true/>
+			<key>OutgoingMailServerUsername</key>
+			<string>fred@example.com</string>
+			<key>OutgoingPassword</key>
+			<string>Abcd-Efgh-Jkmn-Pqrs-Tuvw</string>
+			<key>OutgoingPasswordSameAsIncomingPassword</key>
+			<true/>
+			<key>PayloadDescription</key>
+			<string>Mail for fred@example.com (IMAP and SMTP)</string>
+			<key>PayloadDisplayName</key>
+			<string>Mail: fred@example.com</string>
+			<key>PayloadIdentifier</key>
+			<string>example.mailkern.mail.mailkern.setup.mbx01abc.mail</string>
+			<key>PayloadType</key>
+			<string>com.apple.mail.managed</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000001</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>CalDAVAccountDescription</key>
+			<string>Calendars: fred@example.com</string>
+			<key>CalDAVHostName</key>
+			<string>mail.mailkern.example</string>
+			<key>CalDAVPassword</key>
+			<string>Abcd-Efgh-Jkmn-Pqrs-Tuvw</string>
+			<key>CalDAVPort</key>
+			<integer>443</integer>
+			<key>CalDAVPrincipalURL</key>
+			<string>https://mail.mailkern.example/dav/</string>
+			<key>CalDAVUseSSL</key>
+			<true/>
+			<key>CalDAVUsername</key>
+			<string>fred@example.com</string>
+			<key>PayloadDescription</key>
+			<string>Calendars for fred@example.com (CalDAV)</string>
+			<key>PayloadDisplayName</key>
+			<string>Calendars: fred@example.com</string>
+			<key>PayloadIdentifier</key>
+			<string>example.mailkern.mail.mailkern.setup.mbx01abc.caldav</string>
+			<key>PayloadType</key>
+			<string>com.apple.caldav.account</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000002</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>CardDAVAccountDescription</key>
+			<string>Contacts: fred@example.com</string>
+			<key>CardDAVHostName</key>
+			<string>mail.mailkern.example</string>
+			<key>CardDAVPassword</key>
+			<string>Abcd-Efgh-Jkmn-Pqrs-Tuvw</string>
+			<key>CardDAVPort</key>
+			<integer>443</integer>
+			<key>CardDAVPrincipalURL</key>
+			<string>https://mail.mailkern.example/dav/</string>
+			<key>CardDAVUseSSL</key>
+			<true/>
+			<key>CardDAVUsername</key>
+			<string>fred@example.com</string>
+			<key>PayloadDescription</key>
+			<string>Contacts for fred@example.com (CardDAV)</string>
+			<key>PayloadDisplayName</key>
+			<string>Contacts: fred@example.com</string>
+			<key>PayloadIdentifier</key>
+			<string>example.mailkern.mail.mailkern.setup.mbx01abc.carddav</string>
+			<key>PayloadType</key>
+			<string>com.apple.carddav.account</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000003</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Sets up fred@example.com on this device: mail and notes, calendars and contacts. The password inside is an app password made for &quot;iPhone&quot; alone; revoke it on the mailbox page to cut this device off.</string>
+	<key>PayloadDisplayName</key>
+	<string>fred@example.com</string>
+	<key>PayloadIdentifier</key>
+	<string>example.mailkern.mail.mailkern.setup.mbx01abc</string>
+	<key>PayloadOrganization</key>
+	<string>example.com</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>00000000-0000-4000-8000-000000000004</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

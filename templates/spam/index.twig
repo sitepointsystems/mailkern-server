@@ -1,0 +1,285 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# Spam (M5.5): the tenant's spam policy (the scores of tag, quarantine and refuse, each can be off) and its allow and block lists. Owners change them; everyone else reads. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  {{ ui.page_header('Spam', 'How the mail server treats mail received for ' ~ parent.name ~ ': the spam score from which a message is marked, held or refused, and the senders that are always allowed or blocked.', null, null) }}
+
+  <section class="card mb-6" aria-labelledby="h-policy" data-policy="{{ policy.custom ? 'custom' : 'defaults' }}">
+    <div class="card-body">
+      <h2 id="h-policy" class="mb-1">Spam policy</h2>
+      <p class="muted mb-3 text-sm" data-policy-source>
+        {% if policy.custom %}Set{% if policy.updated_by %} by {{ policy.updated_by }}{% endif %}{% if policy.updated_at %} {{ policy.updated_at|when }}{% endif %}.
+        {% else %}The defaults: no one has changed them for this tenant.{% endif %}
+        Each message gets a score from the mail server's rules; the higher, the more it looks like spam.
+      </p>
+
+      <table class="table mb-4" data-bands>
+        <thead><tr><th scope="col">Score</th><th scope="col">What happens</th></tr></thead>
+        <tbody>
+        {% for b in bands %}
+          <tr data-band="{{ b.outcome }}">
+            <td class="whitespace-nowrap tabular-nums">{% if b.from is null and b.below is null %}Any{% elseif b.from is null %}Below {{ b.below }}{% elseif b.below is null %}{{ b.from }} and above{% else %}{{ b.from }} to below {{ b.below }}{% endif %}</td>
+            <td>{{ b.label }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+
+      {% if can_write %}
+        <form method="post" action="{{ base }}/policy" novalidate data-policy-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="_version" value="{{ policy.version }}">
+          {% if policy_errors[''] is defined %}<p class="alert-error mb-3" role="alert" data-form-error>{{ policy_errors[''] }}</p>{% endif %}
+          <div class="grid gap-x-4 sm:grid-cols-3">
+            {% for key, label in outcomes %}
+              {% set error = policy_errors[key] ?? null %}
+              <div class="field" data-field="{{ key }}">
+                <label for="f-{{ key }}">{{ label }} from score</label>
+                <input id="f-{{ key }}" name="{{ key }}" type="text" inputmode="decimal" maxlength="8" value="{{ policy_form[key] }}" placeholder="{{ defaults[key] }}" class="w-32"{% if error %} aria-invalid="true" aria-describedby="e-{{ key }}"{% endif %}>
+                <label class="mt-1 flex items-center gap-2 font-normal"><input type="checkbox" name="{{ key }}_off" value="1"{{ policy_form[key ~ '_off'] == '1' ? ' checked' : '' }} data-off="{{ key }}"> Off</label>
+                <p class="field-error" id="e-{{ key }}" data-error-for="{{ key }}" {{ error ? '' : 'hidden' }}>{{ error }}</p>
+              </div>
+            {% endfor %}
+          </div>
+          <p class="muted mb-3 text-xs">Scores from 0.1 to 999.9, rising from tag to quarantine to refuse. An outcome that is off is skipped: the next one up applies from its own score. A test message carrying GTUBE always gets the strictest outcome that is on. A message for recipients with different policies is refused only when every policy refuses it; the others hold it in quarantine. The mail server applies a change within a minute.</p>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn-primary">Save policy</button>
+            {% if policy.custom %}<button class="btn-ghost" name="defaults" value="1" data-defaults>Use the defaults ({{ defaults|join(', ') }})</button>{% endif %}
+          </div>
+        </form>
+      {% else %}
+        <p class="muted text-sm" data-read-only>Only the tenant's owners can change the spam policy.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  {# Virus scanning (docs/VIRUS-SCANNING.md, slice V5): the four settings, the scanner's state, and the last 7 days' scans. Without a scanner on the platform the settings are kept but greyed out. #}
+  {% set scanner = virus.scanner %}
+  {% set no_scanner = scanner and scanner.available is same as(false) %}
+  <section class="card mb-6" aria-labelledby="h-virus" data-virus-card data-scanner-state="{{ scanner.state ?? 'unread' }}">
+    <div class="card-body">
+      <h2 id="h-virus" class="mb-1">Virus scanning</h2>
+      <p class="muted mb-3 text-sm">The mail server can scan each message for viruses before it takes it in or sends it out: a message with a virus never reaches a mailbox unless the policy below holds it and an owner releases it. Mail with an allowed sender is scanned too.</p>
+      {% if no_scanner %}
+        <p class="alert-warn mb-3 text-sm" role="status" data-no-scanner>Virus scanning is not available on this server: nothing is scanned, whatever is set below. The settings are kept for when it is.</p>
+      {% endif %}
+
+      <div class="mb-4 text-sm" data-scanner>
+        {% if scanner is null %}
+          <p class="muted" data-scanner-unread>The scanner's state cannot be read now.</p>
+        {% elseif scanner.available is null %}
+          <p data-scanner-unknown>{{ ui.badge('scanner_unknown', 'Not known') }} The mail server could not be asked about its scanner just now.</p>
+        {% elseif scanner.available %}
+          <p>{{ ui.badge('scanner_' ~ scanner.state, scanner_states[scanner.state] ?? scanner.state) }}
+            {% if scanner.state == 'ok' %}
+              <span data-scanner-engine>{{ scanner.engine ?? scanner.scanner }}</span>{% if scanner.signatures %}, signatures <span class="tabular-nums" data-scanner-signatures>{{ scanner.signatures }}</span>{% endif %}{% if scanner.signatures_date %} of {{ scanner.signatures_date|date('j M Y', 'UTC') }}{% endif %}.
+            {% elseif scanner.state == 'unreachable' %}
+              The mail server cannot reach its scanner{% if scanner.unreachable_seconds is not null %} (for {{ (scanner.unreachable_seconds / 60)|round(0, 'floor') }} minutes){% endif %}. Meanwhile each message gets what is set for "while the scanner is away".
+            {% else %}
+              The mail server has not asked its scanner yet.
+            {% endif %}
+          </p>
+          {% if 'scan_signatures_stale' in scanner.warnings %}<p class="alert-warn mt-2" role="status" data-scanner-warning="scan_signatures_stale">The signatures are more than two days old, so the newest viruses may not be found. The platform's operators have been shown this too.</p>{% endif %}
+          {% if 'scan_unreachable' in scanner.warnings %}<p class="alert-warn mt-2" role="status" data-scanner-warning="scan_unreachable">The scanner has been away for more than five minutes. The platform's operators have been shown this too.</p>{% endif %}
+        {% endif %}
+      </div>
+
+      <dl class="mb-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2{{ no_scanner ? ' opacity-60' : '' }}" data-virus-settings{% if no_scanner %} aria-disabled="true"{% endif %}>
+        {% for key, setting in virus_choices %}
+          {% set chosen = setting.choices[policy[key]] ?? null %}
+          <div data-virus-setting="{{ key }}" data-value="{{ policy[key] }}"><dt class="muted">{{ setting.label }}</dt><dd><strong>{{ chosen[0] ?? policy[key] }}</strong>{% if chosen %}<span class="muted block text-xs">{{ chosen[1] }}</span>{% endif %}</dd></div>
+        {% endfor %}
+      </dl>
+
+      {% if virus.counts is not null %}
+        <p class="mb-4 text-sm" data-virus-counts>In the last {{ virus.days }} days (UTC):
+          {% for metric, n in virus.counts %}<span data-virus-count="{{ metric }}">{{ usage_labels[metric]|lower }} <strong class="tabular-nums">{{ n|number_format }}</strong></span>{% if not loop.last %}, {% endif %}{% endfor %}.
+          <a class="underline" href="/tenants/{{ parent.id|url_encode }}/usage" data-virus-usage>Usage</a></p>
+      {% endif %}
+
+      {% if can_write %}
+        {{ ui.modal_link(base ~ '/virus', base ~ '/virus', 'Change virus scanning', 'btn-secondary btn-sm' ~ (no_scanner ? ' opacity-60' : ''), 'virus-change') }}
+      {% else %}
+        <p class="muted text-sm" data-read-only>Only the tenant's owners can change virus scanning.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card mb-6" aria-labelledby="h-dmarc" data-dmarc-reports="{{ policy.dmarc_reports ? 'on' : 'off' }}">
+    <div class="card-body">
+      <h2 id="h-dmarc" class="mb-1">DMARC reports</h2>
+      <p class="muted mb-3 text-sm">
+        A domain's DMARC record can ask the servers that receive its mail for a daily summary: which servers sent mail in its name, and whether it passed SPF and DKIM. With reports on, one goes out for each such domain after each whole day (UTC), about the mail received for {{ parent.name }}. Each report is mailed in your name to the addresses the domain names, usually another company's report service. It goes through your own Amazon SES, from dmarc-reports@ your oldest verified sending domain, and counts in your usage like any message you send. A report holds the senders' server addresses and domains, never a recipient or a message.
+      </p>
+      <p class="mb-3 text-sm" data-dmarc-state><strong>{{ policy.dmarc_reports ? 'On' : 'Off' }}.</strong>{% if not policy.dmarc_reports %} No reports are sent.{% endif %}</p>
+      {% if can_write %}
+        <form method="post" action="{{ base }}/dmarc-reports" class="mb-4" data-dmarc-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="_version" value="{{ policy.version }}">
+          <input type="hidden" name="dmarc_reports" value="{{ policy.dmarc_reports ? '0' : '1' }}">
+          <button class="{{ policy.dmarc_reports ? 'btn-secondary' : 'btn-primary' }}">{{ policy.dmarc_reports ? 'Turn reports off' : 'Turn reports on' }}</button>
+        </form>
+      {% endif %}
+      {% if dmarc_reports is empty %}
+        <p class="muted text-sm" data-dmarc-empty>No reports yet.</p>
+      {% else %}
+        <div class="overflow-x-auto">
+          <table class="table" data-dmarc-list>
+            <caption class="sr-only">The latest DMARC reports</caption>
+            <thead><tr><th scope="col">Day</th><th scope="col">Domain</th><th scope="col">Messages</th><th scope="col">State</th><th scope="col">What happened</th></tr></thead>
+            <tbody>
+            {% for d in dmarc_reports %}
+              <tr data-report="{{ d.id }}">
+                <td class="whitespace-nowrap tabular-nums">{{ d.day }}</td>
+                <td>{{ d.policy_domain }}</td>
+                <td class="tabular-nums">{{ d.messages }}</td>
+                <td><span class="badge" data-report-state="{{ d.state }}">{{ report_states[d.state] ?? d.state }}</span></td>
+                <td class="text-sm">{{ d.note }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card mb-6" aria-labelledby="h-digest" data-quarantine-digest="{{ policy.quarantine_digest }}">
+    <div class="card-body">
+      <h2 id="h-digest" class="mb-1">Quarantine digest</h2>
+      <p class="muted mb-3 text-sm">
+        Mail held in quarantine is kept outside the mailbox, so the person who reads the mailbox does not see it. With a digest, each mailbox that had mail held gets a short list after each day or week (UTC, weeks from Monday) in its own Inbox: when each message was held, its sender and subject, and when it is deleted. Only the messages still held are listed, at most 50. The digest is put into the mailbox by the mail server: nothing is sent out, and it does not count in your usage. A sender's subject is shown as plain text, with anything a mail program would turn into a link taken apart. The digest links to the Quarantine tab, where an owner can release a message.
+      </p>
+      <p class="mb-3 text-sm" data-digest-state><strong>{{ digest_labels[policy.quarantine_digest] ?? policy.quarantine_digest }}.</strong>{% if policy.quarantine_digest == 'off' %} No digests are delivered.{% endif %}</p>
+      {% if can_write %}
+        <form method="post" action="{{ base }}/quarantine-digest" class="mb-4 flex flex-wrap items-end gap-2" data-digest-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="_version" value="{{ policy.version }}">
+          <div class="field mb-0">
+            <label for="f-digest">Digest</label>
+            <select id="f-digest" name="quarantine_digest">
+              {% for key, label in digest_labels %}<option value="{{ key }}"{{ key == policy.quarantine_digest ? ' selected' : '' }}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <button class="btn-primary">Save digest</button>
+        </form>
+      {% endif %}
+      {% if digests is not null %}
+        {% if digests is empty %}
+          <p class="muted text-sm" data-digest-empty>No digests yet.</p>
+        {% else %}
+          <div class="overflow-x-auto">
+            <table class="table" data-digest-list>
+              <caption class="sr-only">The latest quarantine digests</caption>
+              <thead><tr><th scope="col">Period</th><th scope="col">Mailbox</th><th scope="col">Held</th><th scope="col">State</th><th scope="col">What happened</th></tr></thead>
+              <tbody>
+              {% for d in digests %}
+                <tr data-digest="{{ d.id }}">
+                  <td class="whitespace-nowrap tabular-nums">{{ d.period_start }}{% if d.period_end != d.period_start %} to {{ d.period_end }}{% endif %}</td>
+                  <td><a href="{{ quarantine_base }}?mailbox={{ d.mailbox_id|url_encode }}">{{ d.mailbox_address }}</a></td>
+                  <td class="tabular-nums">{{ d.held }}</td>
+                  <td><span class="badge" data-digest-state="{{ d.state }}">{{ digest_states[d.state] ?? d.state }}</span></td>
+                  <td class="text-sm">{{ d.note }}</td>
+                </tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card mb-6" aria-labelledby="h-inbound" data-inbound-reports>
+    <div class="card-body">
+      <h2 id="h-inbound" class="mb-1">Incoming reports</h2>
+      <p class="muted mb-3 text-sm">
+        Other mail servers send reports about your domains to the address your DMARC record (rua) or TLS reporting record names: DMARC reports say which servers sent mail in your domain's name and whether it passed, TLS reports say whether mail to you could be delivered over an encrypted connection. When such a report arrives in one of your mailboxes, the mail server reads it and shows the summary here. Only reports about your own mail or sending domains are kept, each once. The message itself stays in the mailbox. A report is what another server says; it is kept for 400 days.
+      </p>
+      {% if inbound_reports is empty %}
+        <p class="muted text-sm" data-inbound-empty>No reports have come in yet.</p>
+      {% else %}
+        <div class="overflow-x-auto">
+          <table class="table" data-inbound-list>
+            <caption class="sr-only">The latest reports that came in</caption>
+            <thead><tr><th scope="col">Period</th><th scope="col">Kind</th><th scope="col">Domain</th><th scope="col">From</th><th scope="col">Passed</th><th scope="col">Failed</th></tr></thead>
+            <tbody>
+            {% for i in inbound_reports %}
+              <tr data-inbound="{{ i.id }}">
+                <td class="whitespace-nowrap tabular-nums"><a href="{{ base }}/inbound-reports/{{ i.id|url_encode }}">{{ i.begin_at|slice(0, 10) }}{% if i.end_at|slice(0, 10) != i.begin_at|slice(0, 10) %} to {{ i.end_at|slice(0, 10) }}{% endif %}</a></td>
+                <td>{{ inbound_kinds[i.kind] ?? i.kind }}</td>
+                <td>{{ i.policy_domain }}</td>
+                <td>{{ i.org_name }}</td>
+                <td class="tabular-nums">{{ i.passed }}</td>
+                <td class="tabular-nums"><span{% if i.failed > 0 %} class="badge" data-inbound-failed{% endif %}>{{ i.failed }}</span></td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section aria-labelledby="h-rules" data-rules-section>
+    <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h2 id="h-rules">Allow and block lists</h2>
+        <p class="muted mt-1 text-sm">A rule names a sender: an address, or a domain with its subdomains. It is checked against the envelope sender and the From field. A mailbox's own rules come before the tenant's, and where both an allow and a block match on one level, the block wins. An allowed sender's mail goes to the Inbox whatever its score, but a forged sender (DMARC p=reject) is still refused and GTUBE still counts. A blocked sender's mail is refused, or held in quarantine when other recipients take it. <span data-rule-count>{{ rule_count }} of {{ rule_max }} rules used.</span></p>
+      </div>
+      <form method="get" action="{{ base }}" class="flex items-end gap-2" aria-label="Which rules" data-filter>
+        <div class="field mb-0">
+          <label for="f-filter">Show</label>
+          <select id="f-filter" name="mailbox">
+            {% for key, label in filters %}<option value="{{ key }}"{{ key == filter ? ' selected' : '' }}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <button class="btn-secondary btn-sm">Show</button>
+      </form>
+    </div>
+
+    {% if can_write %}
+      <form method="post" action="{{ base }}/rules" class="card mb-4" novalidate data-rule-form>
+        <div class="card-body grid items-start gap-x-4 sm:grid-cols-2 lg:grid-cols-4">
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="filter" value="{{ filter }}">
+          {% if rule_errors[''] is defined %}<p class="alert-error sm:col-span-2 lg:col-span-4" role="alert" data-form-error>{{ rule_errors[''] }}</p>{% endif %}
+          {{ ui.field({name: 'sender', label: 'Sender', type: 'text', max: 254, required: true, help: 'someone@example.com, or example.com for the domain and its subdomains.'}, rule_form, rule_errors) }}
+          {{ ui.field({name: 'action', label: 'Rule', type: 'select', options: actions}, rule_form, rule_errors) }}
+          {{ ui.field({name: 'mailbox', label: 'For', type: 'select', options: mailbox_choices, help: mailboxes_complete ? null : 'Only the first mailboxes are listed here: open a mailbox\'s page to add a rule for another.'}, rule_form, rule_errors) }}
+          <div class="field flex items-end sm:pt-6"><button class="btn-primary" data-add-rule>Add rule</button></div>
+        </div>
+      </form>
+    {% endif %}
+
+    {% if rules is empty %}
+      <div class="card card-body text-center" data-empty><p class="muted">{{ rule_count == 0 ? 'No senders are allowed or blocked. Every message is judged by its score.' : 'No rules here.' }}</p></div>
+    {% else %}
+      <div class="card overflow-x-auto">
+        <table class="table" data-resource="sender_rules">
+          {# On a phone, For folds under the sender: two narrow address columns would break a letter a line. #}
+          <thead><tr><th scope="col">Sender</th><th scope="col">Rule</th><th scope="col" class="hidden sm:table-cell">For</th><th scope="col" class="hidden sm:table-cell">Added</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+          {% for row in rules %}
+            {% set for %}{% if row.mailbox_id is null %}Whole tenant{% else %}<a class="underline" href="{{ row.mailbox_href }}">{{ row.mailbox_address }}</a>{% if row.mailbox_deleted %} <span class="muted text-xs">deleted</span>{% endif %}{% endif %}{% endset %}
+            <tr data-row="{{ row.id }}">
+              <td class="break-words"><span data-sender>{{ row.sender }}</span>
+                <div class="mt-1 break-words text-xs sm:hidden" data-folded>For {{ for }}</div></td>
+              <td>{{ ui.badge(row.action == 'block' ? 'rejected' : 'delivered', actions[row.action] ?? row.action) }}</td>
+              <td class="hidden break-words sm:table-cell" data-for>{{ for }}</td>
+              <td class="hidden sm:table-cell"><span class="whitespace-nowrap">{{ row.created_at|when }}</span><div class="muted text-xs">by {{ row.created_by }}</div></td>
+              <td class="text-right">{% if can_write %}{{ ui.kebab_button(row.id, row.sender) }}{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if not can_write %}<p class="muted mt-2 text-xs" data-read-only>Only the tenant's owners can add or delete rules.</p>{% endif %}
+    {% endif %}
+  </section>
+{% endblock %}
+
+{% block menus %}
+  {% if can_write %}{% for row in rules %}{{ ui.kebab_menu(row.id, row.sender, [], [{key: 'delete', label: 'Delete rule', modal: row.delete, danger: true}]) }}{% endfor %}{% endif %}
+{% endblock %}

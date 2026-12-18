@@ -1,0 +1,182 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "w1440: the page opens",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the section is marked",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: nothing set: the mail server's app",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the start fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: an ID that is not one is refused under its field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: what was typed stays",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the refused form fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a test without the tenant ID says it is needed",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: with Microsoft's own error",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the tested ID stays, unsaved",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the failed test fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: an unknown app is said as such",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the app works",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the good test fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: saved, with its toast",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the saved page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: taken away",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the page opens",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the section is marked",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: nothing set: the mail server's app",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the start fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: an ID that is not one is refused under its field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: what was typed stays",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the refused form fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: a test without the tenant ID says it is needed",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: with Microsoft's own error",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the tested ID stays, unsaved",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the failed test fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: an unknown app is said as such",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the app works",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the good test fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: saved, with its toast",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the saved page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: taken away",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

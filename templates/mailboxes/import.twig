@@ -1,0 +1,199 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# "Import mail" on a mailbox (M8.5 slice I4): start an import, the sign-in code, its progress with pause, resume and
+   cancel, the report of the last one with "Catch up", and every import of the mailbox. Owners only (the API's scopes). #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Mailboxes</a> / <a class="underline break-all" href="{{ mailbox_at }}">{{ mailbox.address }}</a></p>
+  <div class="mb-6"{% if refresh %} data-auto-refresh="{{ refresh }}"{% endif %}>
+    <h1>Import mail</h1>
+    <p class="muted mt-1">Into <span class="font-medium break-all" data-mailbox-address>{{ mailbox.address }}</span></p>
+  </div>
+
+  <div class="card mb-4"><div class="card-body text-sm" data-import-intro>
+    <p>Brings the mail of another mailbox over into this one: every folder, with read and flagged state and the date it was received. It is written straight into the mailbox: nothing is spam-filtered, no rule or automatic reply runs and nothing is sent. Nothing is deleted, here or at the source.</p>
+    <p class="mt-2">It is safe to repeat: a message comes over once, however often you import. Moving to Mailkern: import now, point the domain's MX record at Mailkern, then <span class="font-medium">Catch up</span> once more for what arrived in between.</p>
+  </div></div>
+
+  {% if errors[''] is defined %}<p class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</p>{% endif %}
+
+  {% if mailbox.deleted_at %}
+    <p class="alert-error mb-4">This mailbox is deleted: restore it to import mail into it.</p>
+  {% endif %}
+
+  {% if current %}
+    {% set c = current %}
+    <div class="card mb-4" data-current-import="{{ c.id }}" data-state="{{ c.state }}"><div class="card-body">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2>From {{ source_labels[c.source] ?? c.source }}{% if c.source_account %} <span class="muted font-normal break-all">· {{ c.source_account }}</span>{% endif %}</h2>
+        {{ ui.badge(c.state, state_labels[c.state] ?? c.state) }}
+      </div>
+
+      {% if c.state == 'waiting_for_sign_in' and c.sign_in %}
+        <div class="alert-info" data-sign-in>
+          <p class="font-medium">Let Mailkern read the mailbox at Microsoft</p>
+          <ol class="mt-2 list-decimal space-y-1 pl-5">
+            <li>Open <a class="underline break-all" href="{{ c.sign_in.verification_uri }}" target="_blank" rel="noopener noreferrer" data-sign-in-uri>{{ c.sign_in.verification_uri }}</a>, on any computer or phone.</li>
+            <li>Enter this code: <code id="import-code" class="text-lg font-semibold tracking-widest" data-user-code>{{ c.sign_in.user_code }}</code> <button type="button" class="btn-ghost btn-sm" data-copy="#import-code" aria-label="Copy the code">Copy</button></li>
+            <li>Sign in as the person whose mailbox it is, and approve reading the mail.</li>
+          </ol>
+          <p class="mt-2 text-xs" data-sign-in-expires>The code works until {{ c.sign_in.expires_at|when }}. Mailkern only reads: it asks for Mail.Read, and the sign-in is dropped when the import ends.</p>
+          {% if c.include_archive %}<p class="mt-2 text-xs" data-sign-in-archive>With the Online Archive it also asks for User.Read.All, which finds the archive. Only an administrator of the organisation can grant that one: if Microsoft says "Need admin approval", ask a Microsoft 365 administrator to grant admin consent for the app, or cancel and start again without the Online Archive.</p>{% endif %}
+        </div>
+      {% elseif c.state == 'waiting_for_sign_in' %}
+        <p class="muted text-sm">Signed in; the import is about to be queued.</p>
+      {% else %}
+        {% set p = c.progress %}
+        <div class="grid gap-4 sm:grid-cols-4" data-progress>
+          <div data-count="folders">
+            <p class="text-sm font-medium">Folders</p>
+            <p><span class="text-lg font-semibold">{{ p.folders_done|number_format }}</span> <span class="muted">of {{ p.folders_total > 0 ? p.folders_total|number_format : '…' }}</span></p>
+            {% if p.folders_total > 0 %}<meter class="mt-1 block w-full" min="0" max="{{ p.folders_total }}" value="{{ min(p.folders_done, p.folders_total) }}" aria-label="Folders: {{ p.folders_done }} of {{ p.folders_total }}">{{ p.folders_done }} of {{ p.folders_total }}</meter>{% endif %}
+          </div>
+          <div data-count="messages"><p class="text-sm font-medium">Messages</p><p class="text-lg font-semibold">{{ p.messages|number_format }}</p>{% if c.include_archive %}<p class="muted text-xs" data-count-archive>{{ (p.messages - p.archive_messages)|number_format }} from the mailbox, {{ p.archive_messages|number_format }} from the Online Archive</p>{% endif %}</div>
+          <div data-count="bytes"><p class="text-sm font-medium">Size</p><p class="text-lg font-semibold">{{ p.bytes|bytes }}</p></div>
+          <div data-count="errors"><p class="text-sm font-medium">Errors</p><p class="text-lg font-semibold">{{ p.errors|number_format }}</p></div>
+        </div>
+        {% if c.state == 'queued' %}<p class="muted mt-3 text-sm" data-state-text>Queued: the mail server takes it up within a minute.</p>{% endif %}
+        {% if c.state == 'running' %}<p class="muted mt-3 text-sm" data-state-text>Running. You can leave this page: the import goes on, and it goes on where it stopped after a restart.</p>{% endif %}
+        {% if c.state == 'paused' %}
+          <p class="{{ c.state_reason == 'quota_full' ? 'alert-warn' : 'muted' }} mt-3 text-sm" data-state-text>Paused. {{ c.reason_text ?? '' }}</p>
+        {% endif %}
+        {% if c.last_error %}<p class="muted mt-2 text-xs" data-last-error>Last error: {{ c.last_error }}</p>{% endif %}
+      {% endif %}
+      <p class="muted mt-3 text-xs">Started {{ c.created_at|when }} by {{ c.created_by }}{% if c.updated_at %} · updated {{ c.updated_at|when }}{% endif %}{% if refresh %} · this page updates itself{% endif %}</p>
+
+      {% if can_write %}
+        <div class="mt-4 flex flex-wrap gap-2" data-import-actions>
+          {% if c.state in ['queued', 'running'] %}
+            <form method="post" action="{{ at }}/{{ c.id }}/pause"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><button class="btn-secondary" data-action="pause">Pause</button></form>
+          {% endif %}
+          {% if c.state == 'paused' %}
+            <form method="post" action="{{ at }}/{{ c.id }}/resume"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><button class="btn-primary" data-action="resume">Resume</button></form>
+          {% endif %}
+          {{ ui.kebab_button(c.id, 'the import') }}
+        </div>
+      {% endif %}
+    </div></div>
+  {% endif %}
+
+  {% if last %}
+    {% set l = last %}
+    <div class="card mb-4" data-report="{{ l.id }}" data-state="{{ l.state }}"><div class="card-body">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2>Last import: from {{ source_labels[l.source] ?? l.source }}{% if l.source_account %} <span class="muted font-normal break-all">· {{ l.source_account }}</span>{% endif %}</h2>
+        {{ ui.badge(l.state, state_labels[l.state] ?? l.state) }}
+      </div>
+      <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+        <dt class="muted">Started</dt><dd>{{ l.created_at|when }} by {{ l.created_by }}</dd>
+        <dt class="muted">Ended</dt><dd>{{ l.ended_at|when }}</dd>
+        <dt class="muted">Folders</dt><dd data-report-folders>{{ l.progress.folders_done|number_format }} of {{ l.progress.folders_total|number_format }}</dd>
+        <dt class="muted">Messages</dt><dd data-report-messages>{{ l.progress.messages|number_format }} ({{ l.progress.bytes|bytes }})</dd>
+        {% if l.include_archive %}
+          <dt class="muted">From the mailbox</dt><dd data-report-mailbox-messages>{{ (l.progress.messages - l.progress.archive_messages)|number_format }}</dd>
+          <dt class="muted">From the Online Archive</dt><dd data-report-archive-messages>{{ l.progress.archive_messages|number_format }} <span class="muted text-xs">(a Microsoft preview)</span></dd>
+        {% endif %}
+        <dt class="muted">Errors</dt><dd data-report-errors>{% if l.progress.errors == 0 %}None{% else %}{{ l.progress.errors|number_format }} {{ l.progress.errors == 1 ? 'message' : 'messages' }} could not be brought over and {{ l.progress.errors == 1 ? 'was' : 'were' }} left out{% endif %}</dd>
+        {% if l.last_error %}<dt class="muted">Last error</dt><dd data-last-error>{{ l.last_error }}</dd>{% endif %}
+        {% if l.state != 'finished' and l.state_reason %}<dt class="muted">Why it ended</dt><dd data-report-reason>{{ l.reason_text }}</dd>{% endif %}
+      </dl>
+      <p class="muted mt-3 text-xs">Errors are described without the content of any message. What came over stays in the mailbox.</p>
+      {% if can_write %}
+        <div class="mt-4" data-catch-up>
+          {% if l.source == 'imap' %}
+            <a class="btn-primary" href="{{ at }}?catch_up={{ l.id }}#imap" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</a>
+          {% else %}
+            <form method="post" action="{{ at }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><input type="hidden" name="source" value="{{ l.source }}">{% if l.include_archive %}<input type="hidden" name="include_archive" value="1">{% endif %}<button class="btn-primary" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</button></form>
+          {% endif %}
+          <p class="muted mt-1 text-xs">Brings over only what is new since{% if l.include_archive %}, the Online Archive included (to leave it out, start below without it){% endif %}{% if l.source == 'imap' %}: enter the password again, it was dropped when the import ended{% else %}: sign in again with a new code, as the same account{% endif %}.</p>
+        </div>
+      {% endif %}
+    </div></div>
+  {% endif %}
+
+  {% if not current and can_write %}
+    <div class="grid gap-4 lg:grid-cols-2">
+      <div class="card" id="microsoft-365" data-start="microsoft_365"><div class="card-body">
+        <h2 class="mb-1">From Microsoft 365</h2>
+        <p class="muted text-sm">Exchange Online and Outlook.com. You get a code; the person whose mailbox it is enters it at Microsoft and approves. No password is given to Mailkern. It needs a Microsoft 365 app, set up once for all your mailboxes under <a class="underline" href="{{ sources_href }}" data-import-sources-link>Import sources</a>.</p>
+        <form method="post" action="{{ at }}" class="mt-4">
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="source" value="microsoft_365">
+          <div class="mb-3" data-field>
+            <label class="flex items-start gap-2 font-normal"><input type="checkbox" name="include_archive" value="1" class="mt-1"{% if form.include_archive ?? false %} checked{% endif %} data-include-archive> <span>Include the Online Archive (Microsoft preview)</span></label>
+            <p class="muted mt-1 text-xs">Exchange moves mail older than two years to the Online Archive by default. Microsoft offers the archive only as a preview, and it needs an administrator to grant one more permission (User.Read.All), so it is optional: the main mailbox comes over either way.</p>
+          </div>
+          <button class="btn-primary">Start with Microsoft 365</button>
+        </form>
+      </div></div>
+
+      <div class="card" id="imap" data-start="imap"><div class="card-body">
+        {% if catch_up %}
+          <h2 class="mb-1 break-all">Catch up from {{ catch_up.source_account }}</h2>
+        {% else %}
+          <h2 class="mb-1">From another IMAP server</h2>
+        {% endif %}
+        <p class="muted text-sm">Any provider with IMAP over TLS. Where it has app passwords, use one. The password is kept sealed only while the import runs.</p>
+        <form method="post" action="{{ at }}" class="mt-4 grid gap-3" data-validate data-imap-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="source" value="imap">
+          <div class="grid gap-3 sm:grid-cols-[1fr_7rem]">
+            <div data-field>
+              <label for="f-host">Server</label>
+              <input id="f-host" name="host" type="text" required maxlength="253" autocomplete="off" spellcheck="false" placeholder="imap.example.com" value="{{ form.host }}" {% if errors.host is defined %}aria-invalid="true" aria-describedby="e-host"{% endif %}>
+              <p class="field-error" id="e-host" data-error-for="host" {% if errors.host is not defined %}hidden{% endif %}>{{ errors.host ?? '' }}</p>
+            </div>
+            <div data-field>
+              <label for="f-port">Port</label>
+              <input id="f-port" name="port" type="number" min="1" max="65535" inputmode="numeric" placeholder="993" value="{{ form.port }}" {% if errors.port is defined %}aria-invalid="true" aria-describedby="e-port"{% endif %}>
+              <p class="field-error" id="e-port" data-error-for="port" {% if errors.port is not defined %}hidden{% endif %}>{{ errors.port ?? '' }}</p>
+            </div>
+          </div>
+          <div data-field>
+            <label for="f-username">User name</label>
+            <input id="f-username" name="username" type="text" required maxlength="254" autocomplete="off" spellcheck="false" placeholder="someone@example.com" value="{{ form.username }}" {% if errors.username is defined %}aria-invalid="true" aria-describedby="e-username"{% endif %}>
+            <p class="field-error" id="e-username" data-error-for="username" {% if errors.username is not defined %}hidden{% endif %}>{{ errors.username ?? '' }}</p>
+          </div>
+          <div data-field>
+            <label for="f-password">Password</label>
+            <input id="f-password" name="password" type="password" required maxlength="1024" autocomplete="new-password" {% if errors.password is defined %}aria-invalid="true" aria-describedby="e-password"{% endif %}>
+            <p class="field-error" id="e-password" data-error-for="password" {% if errors.password is not defined %}hidden{% endif %}>{{ errors.password ?? '' }}</p>
+          </div>
+          <div><button class="btn-primary">{{ catch_up ? 'Catch up' : 'Check and start' }}</button></div>
+          <p class="muted text-xs">Mailkern logs in first, so a wrong password is said here at once. It only reads: nothing is changed or deleted on that server.</p>
+        </form>
+      </div></div>
+    </div>
+  {% endif %}
+
+  {% if not current and not can_write and imports is empty %}
+    {{ ui.empty_state('No mail has been imported into this mailbox.') }}
+  {% endif %}
+
+  {% if imports|length > 1 or (imports|length == 1 and not current and not last) %}
+    <h2 class="mt-6 mb-2">Every import</h2>
+    <div class="sm:overflow-x-auto">
+      <table class="table max-sm:block" data-resource="mailbox_imports">
+        <thead class="max-sm:hidden"><tr><th scope="col">Started</th><th scope="col">From</th><th scope="col">State</th><th scope="col">Messages</th><th scope="col">Errors</th><th scope="col">Ended</th></tr></thead>
+        <tbody class="max-sm:block">
+        {% for i in imports %}
+          <tr class="max-sm:block max-sm:border-b" data-row="{{ i.id }}">
+            <td class="whitespace-nowrap max-sm:block">{{ i.created_at|when }}<br><span class="muted text-xs">by {{ i.created_by }}</span></td>
+            <td class="max-sm:block"><span class="sm:hidden muted">From </span>{{ source_labels[i.source] ?? i.source }}{% if i.source_account %}<br><span class="muted text-xs break-all">{{ i.source_account }}</span>{% endif %}</td>
+            <td class="max-sm:block">{{ ui.badge(i.state, state_labels[i.state] ?? i.state) }}{% if i.state_reason and i.state_reason != 'by_person' %}<br><span class="muted text-xs">{{ i.reason_text }}</span>{% endif %}</td>
+            <td class="whitespace-nowrap max-sm:block"><span class="sm:hidden muted">Messages </span>{{ i.progress.messages|number_format }} <span class="muted text-xs">({{ i.progress.bytes|bytes }})</span>{% if i.include_archive %}<br><span class="muted text-xs" data-row-archive>{{ i.progress.archive_messages|number_format }} from the Online Archive</span>{% endif %}</td>
+            <td class="max-sm:block"><span class="sm:hidden muted">Errors </span>{{ i.progress.errors|number_format }}</td>
+            <td class="whitespace-nowrap max-sm:block"><span class="sm:hidden muted">Ended </span>{% if i.ended_at %}{{ i.ended_at|when }}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block menus %}
+  {% if current and can_write %}{{ ui.kebab_menu(current.id, 'the import', [], [{key: 'cancel', label: 'Cancel import', modal: at ~ '/' ~ current.id ~ '/cancel', danger: true}]) }}{% endif %}
+{% endblock %}

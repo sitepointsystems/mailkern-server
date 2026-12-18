@@ -1,0 +1,83 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One sending domain: its state and what to do next, the DNS records to publish (with copy buttons) and what DNS showed, what SES reported. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Sending domains</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h1>{{ domain.domain }}</h1>
+      <p class="muted mt-1"><code class="text-xs">{{ domain.id }}</code> · <a class="underline" href="{{ connection_href }}">{{ domain.ses_connection_name }}</a> · {{ domain.region }}</p>
+    </div>
+    {% if can_write %}
+      <div class="flex gap-2">
+        <a href="{{ at }}/edit" class="btn-secondary">Edit</a>
+        <form method="post" action="{{ at }}/check" data-check-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <button class="btn-primary">Check now</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card mb-4" data-state="{{ domain.state }}"><div class="card-body">
+    <div class="flex flex-wrap items-center gap-3">
+      {{ ui.badge(domain.state, state_label) }}
+      <p data-state-reason>{{ domain.state_reason }}</p>
+    </div>
+    {% if domain.last_error %}<div class="alert-error mt-3" role="alert" data-last-error>Last check: {{ domain.last_error }}</div>{% endif %}
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">DNS records to publish</h2>
+    <p class="muted mb-3 text-sm">Add these at the DNS host of {{ domain.domain }}. The DKIM records are required; MAIL FROM and DMARC are advised. Mailkern looks them up at every check.</p>
+  </div>
+    {% if domain.records is empty %}
+      <div class="card-body pt-0"><p class="muted" data-no-records>No records yet: they appear after the first check.</p></div>
+    {% else %}
+      {# On phones each record is a block of its own (type, name, value, status stacked), so the names and values,
+         which are long, get the whole width instead of a sideways-scrolling table. #}
+      <div class="sm:overflow-x-auto">
+        <table class="table max-sm:block" data-records>
+          <thead class="max-sm:hidden"><tr>
+            <th scope="col">Type</th>
+            <th scope="col">Name</th>
+            <th scope="col">Value</th>
+            <th scope="col">Status</th>
+          </tr></thead>
+          <tbody class="max-sm:block">
+          {% for record in domain.records %}
+            <tr class="max-sm:block max-sm:border-t max-sm:py-2" data-record="{{ record.purpose }}" data-record-status="{{ record.status }}">
+              <td class="max-sm:block max-sm:border-0 max-sm:py-1"><code class="text-xs">{{ record.type }}</code><br><span class="muted text-xs">{{ record.description }}{% if not record.required %} (advised){% endif %}</span></td>
+              <td class="max-sm:block max-sm:border-0 max-sm:py-1">
+                <span class="muted text-xs sm:hidden">Name </span>
+                <code class="text-xs break-words" id="rn-{{ loop.index }}">{{ record.name|dns_name }}</code>
+                <button type="button" class="btn-ghost btn-sm" data-copy="#rn-{{ loop.index }}" aria-label="Copy the name of the {{ record.type }} record">Copy</button>
+              </td>
+              <td class="max-sm:block max-sm:border-0 max-sm:py-1">
+                <span class="muted text-xs sm:hidden">Value </span>
+                <code class="text-xs break-all" id="rv-{{ loop.index }}">{{ record.value }}</code>
+                <button type="button" class="btn-ghost btn-sm" data-copy="#rv-{{ loop.index }}" aria-label="Copy the value of the {{ record.type }} record">Copy</button>
+                {% if record.status == 'mismatch' and record.seen_value %}<br><span class="muted text-xs" data-seen>DNS shows: <code class="text-xs break-all">{{ record.seen_value }}</code></span>{% endif %}
+              </td>
+              <td class="whitespace-nowrap max-sm:block max-sm:border-0 max-sm:py-1">{{ ui.badge(record.status, status_labels[record.status] ?? record.status) }}{% if record.checked_at %}<br><span class="muted text-xs">{{ record.checked_at|when }}</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">What SES reported</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-facts>
+      <div><dt class="muted">Last checked</dt><dd>{{ domain.last_checked_at ? domain.last_checked_at|when : 'Not yet' }}</dd></div>
+      <div><dt class="muted">Identity in SES</dt><dd>{{ domain.identity_created_at ? 'Created ' ~ domain.identity_created_at|when : 'Not created yet' }}</dd></div>
+      <div><dt class="muted">DKIM in SES</dt><dd>{{ domain.dkim_status ?? 'Not known yet' }}</dd></div>
+      <div><dt class="muted">Verification in SES</dt><dd>{{ domain.identity_status ?? 'Not known yet' }}</dd></div>
+      <div><dt class="muted">MAIL FROM domain</dt><dd>{% if domain.mail_from_domain %}<code class="text-xs">{{ domain.mail_from_domain }}</code>{% if domain.mail_from_status %} ({{ domain.mail_from_status }}){% endif %}{% else %}SES's own (amazonses.com){% endif %}</dd></div>
+      <div><dt class="muted">Verified since</dt><dd>{{ domain.verified_at ? domain.verified_at|when : 'Not yet' }}</dd></div>
+    </dl>
+  </div></div>
+{% endblock %}

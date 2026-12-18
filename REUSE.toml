@@ -1,0 +1,10 @@
+version = 1
+
+# Everything in this repository is under this copyright and licence. A file with its own SPDX header says the same
+# itself; new source files must have one (CONTRIBUTING.md, "Licence header"). Third-party code is not copied into
+# the repository; what Mailkern depends on is listed in THIRD-PARTY-LICENSES.md.
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "Copyright (c) 2026 SitePoint Systems ApS"
+SPDX-License-Identifier = "AGPL-3.0-only"

@@ -1,0 +1,594 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the tenant has a \"Domains\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Domains"
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the form offers the tenant's SES connections with their region",
+      "ok": true,
+      "detail": {
+        "options": [
+          "Production desktop (eu-west-1)"
+        ]
+      }
+    },
+    {
+      "name": "desktop: an e-mail address instead of a domain is refused under the field",
+      "ok": true,
+      "detail": {
+        "fieldError": "Enter only the domain, without the part before the @: example.com rather than news@example.com."
+      }
+    },
+    {
+      "name": "desktop: the form page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: adding lands on the domain's page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8YWSFRND2FAMCNDHBGW8PKT/domains/dom_01M8YWSVH4WXJ8EY3JTTW0VBQH"
+      }
+    },
+    {
+      "name": "desktop: the toast says to publish the records",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Sending domain added. Publish the DNS records below at your DNS host."
+        ]
+      }
+    },
+    {
+      "name": "desktop: an unpublished domain is \"Verifying\" with what to do next",
+      "ok": true,
+      "detail": {
+        "state": "verifying",
+        "badge": "Verifying",
+        "reason": "Publish the DNS records below at your DNS host. 3 DKIM records are not found yet."
+      }
+    },
+    {
+      "name": "desktop: six records: three DKIM, MAIL FROM MX and SPF, DMARC",
+      "ok": true,
+      "detail": {
+        "r": [
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_mx",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_spf",
+            "status": "missing"
+          },
+          {
+            "purpose": "dmarc",
+            "status": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "desktop: each record was looked up and is missing",
+      "ok": true,
+      "detail": {
+        "r": [
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_mx",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_spf",
+            "status": "missing"
+          },
+          {
+            "purpose": "dmarc",
+            "status": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "desktop: \"Copy\" puts the DKIM record's value on the clipboard",
+      "ok": true,
+      "detail": {
+        "copied": {
+          "label": "Copied",
+          "clip": "2bc9449d4404730164f1d7ebbee05750.dkim.amazonses.com"
+        },
+        "value": "2bc9449d4404730164f1d7ebbee05750.dkim.amazonses.com"
+      }
+    },
+    {
+      "name": "desktop: the domain's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: every record's name, value and Copy button are inside the window",
+      "ok": true,
+      "detail": {
+        "outside": []
+      }
+    },
+    {
+      "name": "desktop: the row shows the connection, the state and the DKIM count",
+      "ok": true,
+      "detail": {
+        "rowText": " mailkern-proof-desktop.example Production desktop Verifying 0 of 3 found 3 Dec 2026, 21:26 UTC ⋮ "
+      }
+    },
+    {
+      "name": "desktop: the row menu offers Edit, Check now and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Check now",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: \"Check now\" opens the in-app modal that says what it does",
+      "ok": true,
+      "detail": {
+        "modalText": " Check \"mailkern-proof-desktop.example\" now? Mailkern asks SES, through the connection \"Production desktop\", for the domain's DKIM status, creating the identity"
+      }
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "desktop: checking says the state found",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Checked. State: Verifying."
+        ]
+      }
+    },
+    {
+      "name": "desktop: a published domain is \"Verified\"",
+      "ok": true,
+      "detail": {
+        "state": "verified",
+        "badge": "Verified",
+        "reason": "Verified: SES signs with DKIM and the records are published."
+      }
+    },
+    {
+      "name": "desktop: every record of the published domain is found",
+      "ok": true,
+      "detail": {
+        "r": [
+          {
+            "purpose": "dkim",
+            "status": "found"
+          },
+          {
+            "purpose": "dkim",
+            "status": "found"
+          },
+          {
+            "purpose": "dkim",
+            "status": "found"
+          },
+          {
+            "purpose": "mail_from_mx",
+            "status": "found"
+          },
+          {
+            "purpose": "mail_from_spf",
+            "status": "found"
+          },
+          {
+            "purpose": "dmarc",
+            "status": "found"
+          }
+        ]
+      }
+    },
+    {
+      "name": "desktop: its row shows \"Verified\" and 3 of 3 DKIM records",
+      "ok": true,
+      "detail": {
+        "verifiedRow": " mailkern-proof-desktop-published.example Production desktop Verified 3 of 3 found 3 Dec 2026, 21:26 UTC ⋮ "
+      }
+    },
+    {
+      "name": "desktop: the list with both fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the edit form keeps the domain name out of reach",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the MAIL FROM records follow the new domain",
+      "ok": true,
+      "detail": {
+        "mx": "bounce.mailkern-proof-desktop.example"
+      }
+    },
+    {
+      "name": "desktop: the API key form offers the tenant's domains",
+      "ok": true,
+      "detail": {
+        "domainChoices": [
+          "mailkern-proof-desktop-published.example",
+          "mailkern-proof-desktop.example"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the deleted domain left the list",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-desktop-published.example"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the permanent delete says the records go and the SES identity stays",
+      "ok": true,
+      "detail": {
+        "preview": " Delete sending domain \"mailkern-proof-desktop.example\" permanently? This cannot be undone. Will be deleted with it 6 · DNS records Mailkern generated for this domain (what is published at the DNS host stays, and so does the SES identity in the tenant's AWS account) Will keep a label instead of a li"
+      }
+    },
+    {
+      "name": "desktop: the domain is gone for good",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the tenant has a \"Domains\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Domains"
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the form offers the tenant's SES connections with their region",
+      "ok": true,
+      "detail": {
+        "options": [
+          "Production phone (eu-west-1)",
+          "Production desktop (eu-west-1)"
+        ]
+      }
+    },
+    {
+      "name": "phone: an e-mail address instead of a domain is refused under the field",
+      "ok": true,
+      "detail": {
+        "fieldError": "Enter only the domain, without the part before the @: example.com rather than news@example.com."
+      }
+    },
+    {
+      "name": "phone: the form page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: adding lands on the domain's page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8YWSFRND2FAMCNDHBGW8PKT/domains/dom_01M8YWTKMB6KBBZHG12N7YYKH2"
+      }
+    },
+    {
+      "name": "phone: the toast says to publish the records",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Sending domain added. Publish the DNS records below at your DNS host."
+        ]
+      }
+    },
+    {
+      "name": "phone: an unpublished domain is \"Verifying\" with what to do next",
+      "ok": true,
+      "detail": {
+        "state": "verifying",
+        "badge": "Verifying",
+        "reason": "Publish the DNS records below at your DNS host. 3 DKIM records are not found yet."
+      }
+    },
+    {
+      "name": "phone: six records: three DKIM, MAIL FROM MX and SPF, DMARC",
+      "ok": true,
+      "detail": {
+        "r": [
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_mx",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_spf",
+            "status": "missing"
+          },
+          {
+            "purpose": "dmarc",
+            "status": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "phone: each record was looked up and is missing",
+      "ok": true,
+      "detail": {
+        "r": [
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "dkim",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_mx",
+            "status": "missing"
+          },
+          {
+            "purpose": "mail_from_spf",
+            "status": "missing"
+          },
+          {
+            "purpose": "dmarc",
+            "status": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "phone: \"Copy\" puts the DKIM record's value on the clipboard",
+      "ok": true,
+      "detail": {
+        "copied": {
+          "label": "Copied",
+          "clip": "b842362771104cf5e8b8f5e38b8366fe.dkim.amazonses.com"
+        },
+        "value": "b842362771104cf5e8b8f5e38b8366fe.dkim.amazonses.com"
+      }
+    },
+    {
+      "name": "phone: the domain's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: every record's name, value and Copy button are inside the window",
+      "ok": true,
+      "detail": {
+        "outside": []
+      }
+    },
+    {
+      "name": "phone: the row shows the connection, the state and the DKIM count",
+      "ok": true,
+      "detail": {
+        "rowText": " mailkern-proof-phone.example Production phone Verifying 0 of 3 found 3 Dec 2026, 21:26 UTC ⋮ "
+      }
+    },
+    {
+      "name": "phone: the row menu offers Edit, Check now and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Check now",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: \"Check now\" opens the in-app modal that says what it does",
+      "ok": true,
+      "detail": {
+        "modalText": " Check \"mailkern-proof-phone.example\" now? Mailkern asks SES, through the connection \"Production phone\", for the domain's DKIM status, creating the identity the"
+      }
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "vw": 390
+      }
+    },
+    {
+      "name": "phone: checking says the state found",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Checked. State: Verifying."
+        ]
+      }
+    },
+    {
+      "name": "phone: a published domain is \"Verified\"",
+      "ok": true,
+      "detail": {
+        "state": "verified",
+        "badge": "Verified",
+        "reason": "Verified: SES signs with DKIM and the records are published."
+      }
+    },
+    {
+      "name": "phone: every record of the published domain is found",
+      "ok": true,
+      "detail": {
+        "r": [
+          {
+            "purpose": "dkim",
+            "status": "found"
+          },
+          {
+            "purpose": "dkim",
+            "status": "found"
+          },
+          {
+            "purpose": "dkim",
+            "status": "found"
+          },
+          {
+            "purpose": "mail_from_mx",
+            "status": "found"
+          },
+          {
+            "purpose": "mail_from_spf",
+            "status": "found"
+          },
+          {
+            "purpose": "dmarc",
+            "status": "found"
+          }
+        ]
+      }
+    },
+    {
+      "name": "phone: its row shows \"Verified\" and 3 of 3 DKIM records",
+      "ok": true,
+      "detail": {
+        "verifiedRow": " mailkern-proof-phone-published.example Production phone Verified 3 of 3 found 3 Dec 2026, 21:26 UTC ⋮ "
+      }
+    },
+    {
+      "name": "phone: the list with both fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the edit form keeps the domain name out of reach",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the MAIL FROM records follow the new domain",
+      "ok": true,
+      "detail": {
+        "mx": "bounce.mailkern-proof-phone.example"
+      }
+    },
+    {
+      "name": "phone: the API key form offers the tenant's domains",
+      "ok": true,
+      "detail": {
+        "domainChoices": [
+          "mailkern-proof-phone-published.example",
+          "mailkern-proof-phone.example",
+          "mailkern-proof-desktop-published.example"
+        ]
+      }
+    },
+    {
+      "name": "phone: the deleted domain left the list",
+      "ok": true,
+      "detail": {
+        "names": [
+          "mailkern-proof-phone-published.example",
+          "mailkern-proof-desktop-published.example"
+        ]
+      }
+    },
+    {
+      "name": "phone: the permanent delete says the records go and the SES identity stays",
+      "ok": true,
+      "detail": {
+        "preview": " Delete sending domain \"mailkern-proof-phone.example\" permanently? This cannot be undone. Will be deleted with it 6 · DNS records Mailkern generated for this domain (what is published at the DNS host stays, and so does the SES identity in the tenant's AWS account) Will keep a label instead of a link"
+      }
+    },
+    {
+      "name": "phone: the domain is gone for good",
+      "ok": true,
+      "detail": {
+        "names": []
+      }
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

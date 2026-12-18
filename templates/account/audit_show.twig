@@ -1,0 +1,43 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One audit entry (#709): everything the log holds about it. Read-only. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ back_href }}" data-back>Audit log</a></p>
+  <div class="mb-6">
+    <h1 class="break-words"><code data-action>{{ event.action }}</code></h1>
+    <p class="muted mt-1"><code class="text-xs break-all" data-event-id>{{ event.id }}</code> · {{ event.created_at|when }}</p>
+  </div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Entry</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-entry>
+      <div><dt class="muted">When</dt><dd>{{ event.created_at|when }}</dd></div>
+      <div><dt class="muted">Who</dt><dd class="break-words" data-who>{{ event.actor }} <span class="muted text-xs">{{ event.actor_type }}</span></dd></div>
+      <div><dt class="muted">From</dt><dd data-ip>{{ event.ip ?? '—' }}</dd></div>
+      <div><dt class="muted">What</dt><dd><code class="text-xs">{{ event.action }}</code></dd></div>
+      <div><dt class="muted">Record</dt><dd class="break-words" data-record>{% if event.target_name %}<span data-record-name>{{ event.target_name }}</span><br>{% endif %} <code class="muted text-xs">{{ event.target_id }}</code> <span class="muted text-xs">{{ event.target_type }}</span></dd></div>
+      <div><dt class="muted">Tenant</dt><dd class="break-words" data-tenant>
+        {% if event.tenant_id %}
+          {% if event.tenant_name %}{% if tenant_href %}<a class="underline" href="{{ tenant_href }}" data-tenant-name>{{ event.tenant_name }}</a>{% else %}<span data-tenant-name>{{ event.tenant_name }}</span>{% endif %}<br>{% endif %} <code class="muted text-xs">{{ event.tenant_id }}</code>
+        {% else %}<span class="muted">Platform</span>{% endif %}
+      </dd></div>
+    </dl>
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Details</h2>
+    {% if details is empty %}
+      <p class="muted text-sm" data-no-details>The entry records no details beyond the above.</p>
+    {% else %}
+      <dl class="grid grid-cols-1 gap-y-3 text-sm" data-details>
+        {% for d in details %}
+          <div data-detail="{{ d.key }}"><dt class="muted"><code class="text-xs">{{ d.key }}</code></dt>
+            <dd>{% if d.block %}<pre class="mt-1 overflow-x-auto whitespace-pre-wrap break-words text-xs">{{ d.value }}</pre>{% else %}<span class="break-words">{{ d.value }}</span>{% endif %}</dd></div>
+        {% endfor %}
+      </dl>
+    {% endif %}
+  </div></div>
+{% endblock %}

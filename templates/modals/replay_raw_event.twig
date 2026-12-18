@@ -1,0 +1,16 @@
+{# Replay a stored notification: it is applied again as it was verified on arrival; what was applied already changes nothing. #}
+<div class="card-body" data-confirm="replay">
+  {% if error %}
+    <h2>Replay feedback event</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Replay this {{ event.event_type ?? 'feedback' }} event?</h2>
+    <p class="muted mt-2">The stored body of <code class="text-xs">{{ event.id }}</code> is applied again exactly as it was verified when it arrived. Anything it already changed stays as it is and is not counted twice; a message that has been recorded since is matched now. The replay is written to the audit log.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-primary">Replay</button>
+    </form>
+  {% endif %}
+</div>

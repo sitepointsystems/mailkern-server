@@ -1,0 +1,27 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{# One note of a mailbox (#741). What its owner wrote: shown as plain text, never as HTML or links. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ mailbox_href }}">{{ mailbox.address }}</a> · <a class="underline" href="{{ notes_href }}">Notes</a></p>
+  <div class="mb-6">
+    <h1 class="break-words{{ note.title ? '' : ' muted' }}" data-title>{{ note.title ?: 'No title' }}</h1>
+    <p class="muted mt-1 text-sm" data-meta><span class="break-all" data-folder>{{ note.folder }}</span> · updated {{ note.updated_at ? note.updated_at|when : '—' }}{% if note.created_at %} · created {{ note.created_at|when }}{% endif %}</p>
+  </div>
+
+  <div class="card mb-4"><div class="card-body">
+    {% if note.text %}
+      <p class="whitespace-pre-wrap break-words text-sm" data-text>{{ note.text }}</p>
+    {% else %}
+      <p class="muted text-sm" data-empty>This note has no text.</p>
+    {% endif %}
+    {% if note.truncated %}<p class="muted mt-3 text-xs" data-truncated>The note is longer than is shown here; the rest is in the mailbox.</p>{% endif %}
+    {% if note.attachments is not empty %}
+      <h3 class="mb-2 mt-4 text-sm font-semibold">Attachments</h3>
+      <ul class="text-sm" data-attachments>
+        {% for a in note.attachments %}<li class="break-all">{{ a.name ?: 'No name' }} <span class="muted text-xs">{{ a.type }}, {{ a.size|number_format }} bytes</span></li>{% endfor %}
+      </ul>
+    {% endif %}
+  </div></div>
+{% endblock %}

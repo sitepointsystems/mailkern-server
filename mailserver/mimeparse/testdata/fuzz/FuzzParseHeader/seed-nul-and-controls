@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("X-A: a\x01\x7f\r\nX-B: b\x00c\r\n\r\n")

@@ -1,0 +1,394 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the tenant form has a number field for the daily limit",
+      "ok": true,
+      "detail": {
+        "limitType": "number"
+      }
+    },
+    {
+      "name": "desktop: the tenant was created",
+      "ok": true,
+      "detail": {
+        "tenantHref": "/tenants/tnt_01M90DSFF60VM3Y49WGK37BK4Q/api-keys"
+      }
+    },
+    {
+      "name": "desktop: the sending domain is verified",
+      "ok": true,
+      "detail": {
+        "domainState": "verified"
+      }
+    },
+    {
+      "name": "desktop: sending says three messages were queued",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "3 messages queued, one per recipient."
+        ]
+      }
+    },
+    {
+      "name": "desktop: two messages were accepted",
+      "ok": true,
+      "detail": {
+        "rows": [
+          "mailkern-proof-desktop-reader1@example.com Mailkern proof: the daily limit news@mailkern-proof-desktop-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-desktop-reader2@example.com Mailkern proof: the daily limit news@mailkern-proof-desktop-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-desktop-reader3@example.com Waiting for the daily limit Mailkern proof: the daily limit news@mailkern-proof-desktop-usage-published.example Queued 4 Dec 2026, 11:42 UTC ⋮"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the third waits, said on its row",
+      "ok": true,
+      "detail": {
+        "rows": [
+          "mailkern-proof-desktop-reader1@example.com Mailkern proof: the daily limit news@mailkern-proof-desktop-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-desktop-reader2@example.com Mailkern proof: the daily limit news@mailkern-proof-desktop-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-desktop-reader3@example.com Waiting for the daily limit Mailkern proof: the daily limit news@mailkern-proof-desktop-usage-published.example Queued 4 Dec 2026, 11:42 UTC ⋮"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the message page gives the reason",
+      "ok": true,
+      "detail": {
+        "reason": "Held: the tenant's daily limit is reached (2 of 2 messages today, UTC). It is sent from 00:00 UTC, or sooner if the limit is raised."
+      }
+    },
+    {
+      "name": "desktop: the timeline shows queued, then held",
+      "ok": true,
+      "detail": {
+        "timeline": [
+          "queued",
+          "held"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the message page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the tenant has a \"Usage\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Usage"
+      }
+    },
+    {
+      "name": "desktop: today reads 2 sent of 2, none left, 1 waiting",
+      "ok": true,
+      "detail": {
+        "sent": "2",
+        "limit": "2",
+        "left": "0",
+        "held": "1"
+      }
+    },
+    {
+      "name": "desktop: the page says the limit is reached and nothing is dropped",
+      "ok": true,
+      "detail": {
+        "heldNote": "The daily limit is reached: 1 message waits, each with the reason shown. It goes out from 00:00 UTC, or sooner if the limit is raised. Nothing is dropped."
+      }
+    },
+    {
+      "name": "desktop: the totals count 2 accepted and every metric is there",
+      "ok": true,
+      "detail": {
+        "messages_accepted": "2",
+        "messages_delivered": "0",
+        "messages_bounced": "0",
+        "messages_complained": "0",
+        "api_requests": "0",
+        "smtp_messages": "0"
+      }
+    },
+    {
+      "name": "desktop: one row per day of the last 30",
+      "ok": true,
+      "detail": {
+        "dayRows": 30
+      }
+    },
+    {
+      "name": "desktop: the usage page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the sidebar box shows 2 of 2, a full bar and 1 waiting",
+      "ok": true,
+      "detail": {
+        "sent": "2 of 2",
+        "held": "1 waiting for the limit",
+        "bar": "100"
+      }
+    },
+    {
+      "name": "desktop: the sidebar box is visible",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: operators are offered \"Change the limit\"",
+      "ok": true,
+      "detail": {
+        "editHref": "/tenants/tnt_01M90DSFF60VM3Y49WGK37BK4Q/edit"
+      }
+    },
+    {
+      "name": "desktop: the edit form shows the limit",
+      "ok": true,
+      "detail": {
+        "current": "2"
+      }
+    },
+    {
+      "name": "desktop: the raised limit shows on the tab and in the box",
+      "ok": true,
+      "detail": {
+        "limit": "3",
+        "left": "1",
+        "box": "2 of 3"
+      }
+    },
+    {
+      "name": "desktop: a backwards range is explained",
+      "ok": true,
+      "detail": {
+        "rangeError": "From must be on or before to. Showing the last 30 days instead."
+      }
+    },
+    {
+      "name": "desktop: the operators' page lists the tenant's day",
+      "ok": true,
+      "detail": {
+        "mine": [
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the operators' page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the tenant form has a number field for the daily limit",
+      "ok": true,
+      "detail": {
+        "limitType": "number"
+      }
+    },
+    {
+      "name": "phone: the tenant was created",
+      "ok": true,
+      "detail": {
+        "tenantHref": "/tenants/tnt_01M90DT6E0X65BADSED0JTZYM3/api-keys"
+      }
+    },
+    {
+      "name": "phone: the sending domain is verified",
+      "ok": true,
+      "detail": {
+        "domainState": "verified"
+      }
+    },
+    {
+      "name": "phone: sending says three messages were queued",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "3 messages queued, one per recipient."
+        ]
+      }
+    },
+    {
+      "name": "phone: two messages were accepted",
+      "ok": true,
+      "detail": {
+        "rows": [
+          "mailkern-proof-phone-reader1@example.com Mailkern proof: the daily limit news@mailkern-proof-phone-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-phone-reader2@example.com Mailkern proof: the daily limit news@mailkern-proof-phone-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-phone-reader3@example.com Waiting for the daily limit Mailkern proof: the daily limit news@mailkern-proof-phone-usage-published.example Queued 4 Dec 2026, 11:42 UTC ⋮"
+        ]
+      }
+    },
+    {
+      "name": "phone: the third waits, said on its row",
+      "ok": true,
+      "detail": {
+        "rows": [
+          "mailkern-proof-phone-reader1@example.com Mailkern proof: the daily limit news@mailkern-proof-phone-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-phone-reader2@example.com Mailkern proof: the daily limit news@mailkern-proof-phone-usage-published.example Accepted 4 Dec 2026, 11:42 UTC ⋮",
+          "mailkern-proof-phone-reader3@example.com Waiting for the daily limit Mailkern proof: the daily limit news@mailkern-proof-phone-usage-published.example Queued 4 Dec 2026, 11:42 UTC ⋮"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the message page gives the reason",
+      "ok": true,
+      "detail": {
+        "reason": "Held: the tenant's daily limit is reached (2 of 2 messages today, UTC). It is sent from 00:00 UTC, or sooner if the limit is raised."
+      }
+    },
+    {
+      "name": "phone: the timeline shows queued, then held",
+      "ok": true,
+      "detail": {
+        "timeline": [
+          "queued",
+          "held"
+        ]
+      }
+    },
+    {
+      "name": "phone: the message page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the tenant has a \"Usage\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "Usage"
+      }
+    },
+    {
+      "name": "phone: today reads 2 sent of 2, none left, 1 waiting",
+      "ok": true,
+      "detail": {
+        "sent": "2",
+        "limit": "2",
+        "left": "0",
+        "held": "1"
+      }
+    },
+    {
+      "name": "phone: the page says the limit is reached and nothing is dropped",
+      "ok": true,
+      "detail": {
+        "heldNote": "The daily limit is reached: 1 message waits, each with the reason shown. It goes out from 00:00 UTC, or sooner if the limit is raised. Nothing is dropped."
+      }
+    },
+    {
+      "name": "phone: the totals count 2 accepted and every metric is there",
+      "ok": true,
+      "detail": {
+        "messages_accepted": "2",
+        "messages_delivered": "0",
+        "messages_bounced": "0",
+        "messages_complained": "0",
+        "api_requests": "0",
+        "smtp_messages": "0"
+      }
+    },
+    {
+      "name": "phone: one row per day of the last 30",
+      "ok": true,
+      "detail": {
+        "dayRows": 30
+      }
+    },
+    {
+      "name": "phone: the usage page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the Menu button opens the sidebar",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the sidebar box shows 2 of 2, a full bar and 1 waiting",
+      "ok": true,
+      "detail": {
+        "sent": "2 of 2",
+        "held": "1 waiting for the limit",
+        "bar": "100"
+      }
+    },
+    {
+      "name": "phone: the sidebar box is visible",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: operators are offered \"Change the limit\"",
+      "ok": true,
+      "detail": {
+        "editHref": "/tenants/tnt_01M90DT6E0X65BADSED0JTZYM3/edit"
+      }
+    },
+    {
+      "name": "phone: the edit form shows the limit",
+      "ok": true,
+      "detail": {
+        "current": "2"
+      }
+    },
+    {
+      "name": "phone: the raised limit shows on the tab and in the box",
+      "ok": true,
+      "detail": {
+        "limit": "3",
+        "left": "1",
+        "box": "2 of 3"
+      }
+    },
+    {
+      "name": "phone: a backwards range is explained",
+      "ok": true,
+      "detail": {
+        "rangeError": "From must be on or before to. Showing the last 30 days instead."
+      }
+    },
+    {
+      "name": "phone: the operators' page lists the tenant's day",
+      "ok": true,
+      "detail": {
+        "mine": [
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "phone: the operators' page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

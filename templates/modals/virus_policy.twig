@@ -1,0 +1,31 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{# The virus policy (docs/VIRUS-SCANNING.md, slice V5), from the Spam tab's Virus scanning card: each choice says what it does to mail, the scanner being away included. #}
+<div class="card-body" data-virus-modal>
+  <h2>Virus scanning</h2>
+  {% if error %}
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <p class="muted mt-2 text-sm">Each choice applies to every mailbox of this tenant. The mail server applies a change to new mail within a minute.</p>
+    <form method="post" action="{{ action }}" class="mt-4" data-virus-form>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <input type="hidden" name="_version" value="{{ policy.version }}">
+      {% for key, setting in choices %}
+        <fieldset class="mb-4" data-virus-field="{{ key }}">
+          <legend class="mb-1 text-sm font-semibold">{{ setting.label }}</legend>
+          {% for value, words in setting.choices %}
+            <label class="mb-2 flex items-start gap-2 text-sm font-normal">
+              <input type="radio" name="{{ key }}" value="{{ value }}" class="mt-1"{{ policy[key] == value ? ' checked' : '' }} data-choice="{{ value }}">
+              <span><strong>{{ words[0] }}</strong><span class="muted block text-xs">{{ words[1] }}</span></span>
+            </label>
+          {% endfor %}
+        </fieldset>
+      {% endfor %}
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+        <button class="btn-primary" data-virus-save>Save</button>
+      </div>
+    </form>
+  {% endif %}
+</div>

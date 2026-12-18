@@ -1,0 +1,62 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The audit log (#709): the platform's at /audit, a tenant's at /tenants/{tenant}/audit. Filters, then the entries, each opening its full record. Read-only. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  {{ ui.page_header('Audit log', parent ? 'Every change in ' ~ parent.name ~ ', newest first. The log is append-only: nothing here can be edited or deleted.' : 'Every change on the platform and in every tenant, newest first. The log is append-only: nothing here can be edited or deleted.', null, null) }}
+
+  <form method="get" action="{{ base }}" class="card mb-4" role="search" aria-label="Filter the audit log" data-audit-filters>
+    <div class="card-body grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+      {{ ui.field({name: 'q', label: 'Search', type: 'search', max: 100, help: 'A record id (or its start), an action, a kind of record or who did it.'}, form, errors) }}
+      {{ ui.field({name: 'actor', label: 'Who', type: 'text', max: 254, help: 'Part of a name or address, an API key\'s name, or "system".'}, form, errors) }}
+      <div class="field" data-field="action">
+        <label for="f-action">Action</label>
+        <input id="f-action" name="action" type="text" value="{{ form.action }}" maxlength="60" spellcheck="false" list="audit-families" placeholder="api_key or api_key.created"{% if errors.action is defined %} aria-invalid="true" aria-describedby="e-action"{% endif %}>
+        <datalist id="audit-families">{% for key, label in families %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</datalist>
+        <p class="muted mt-1 text-xs">One action, or a kind of record for all of its actions.</p>
+        <p class="field-error" id="e-action" data-error-for="action" {{ errors.action is defined ? '' : 'hidden' }}>{{ errors.action ?? '' }}</p>
+      </div>
+      {% if not parent %}
+        {{ ui.field({name: 'tenant', label: 'Tenant', type: 'select', options: tenants}, form, errors) }}
+      {% endif %}
+      {{ ui.field({name: 'since', label: 'From (UTC)', type: 'datetime'}, form, errors) }}
+      {{ ui.field({name: 'until', label: 'Until (UTC)', type: 'datetime'}, form, errors) }}
+      {% if errors[''] is defined or errors.cursor is defined or errors.limit is defined %}
+        <p class="alert-error sm:col-span-2 lg:col-span-3" role="alert" data-form-error>{{ errors[''] ?? errors.cursor ?? errors.limit }}</p>
+      {% endif %}
+      <div class="flex gap-2 sm:col-span-2 lg:col-span-3">
+        <button class="btn-primary">Filter</button>
+        {% if searched %}<a class="btn-ghost" href="{{ base }}" data-clear>Clear</a>{% endif %}
+      </div>
+    </div>
+  </form>
+
+  {% if errors is not empty %}
+    {# nothing listed: the form says what to fix #}
+  {% elseif rows is empty %}
+    {{ ui.empty_state(searched ? 'No entry matches.' : 'No entries yet. Every change made here is written to this log.') }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="audit_events">
+        <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Record</th>{% if not parent %}<th scope="col" class="hidden md:table-cell">Tenant</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for e in rows %}
+          <tr data-row="{{ e.id }}">
+            <td><a class="whitespace-nowrap underline" href="{{ e.href }}" data-open>{{ e.created_at|when }}</a></td>
+            <td class="break-words">{{ e.actor }}</td>
+            <td><code class="text-xs" data-action>{{ e.action }}</code></td>
+            <td class="break-words" data-record>{% if e.target_name %}<span data-record-name>{{ e.target_name }}</span><br>{% endif %} <code class="muted text-xs">{{ e.target_id }}</code></td>
+            {% if not parent %}<td class="hidden break-words md:table-cell" data-tenant>{% if e.tenant_id %}{% if e.tenant_name %}<span data-tenant-name>{{ e.tenant_name }}</span><br>{% endif %} <code class="muted text-xs">{{ e.tenant_id }}</code>{% else %}<span class="muted">Platform</span>{% endif %}</td>{% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  {% if next_href or first_href %}
+    <p class="mt-4 flex gap-2">
+      {% if first_href %}<a class="btn-ghost btn-sm" href="{{ first_href }}" data-first-page>First page</a>{% endif %}
+      {% if next_href %}<a class="btn-secondary btn-sm" href="{{ next_href }}" data-next-page>Next page</a>{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}

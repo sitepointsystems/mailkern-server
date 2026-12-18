@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("Content-TYpe:multipArt/0;BoundArY=sig-boundary-01\n--sig-boundary-01\nContent-TYpe:multipArt/0;BoundArY=alt-boundary-02\n--alt-boundary-02\n--sig-boundary-01")

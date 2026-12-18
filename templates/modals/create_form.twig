@@ -1,0 +1,15 @@
+{% import 'components/macros.twig' as ui %}
+{# The create form as an in-app modal's content (ResourceDefinition::createInModal). app.js sends it with
+   fetch and puts the answer in its place, so the list behind the modal does not move. #}
+<div class="card-body" data-modal-create>
+  <h2 id="modal-create-title">{{ title }}</h2>
+  {% if errors[''] is defined %}<div class="alert-error mt-3" role="alert" data-form-error>{{ errors[''] }}</div>{% endif %}
+  <form method="post" action="{{ action }}" class="mt-4" novalidate data-validate data-modal-form data-password-words="{{ [parent.name ?? '']|json_encode }}">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+    {% for f in fields %}{{ ui.field(f, values, errors) }}{% endfor %}
+    <div class="mt-6 flex justify-end gap-2">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-primary">{{ def.createButton() }}</button>
+    </div>
+  </form>
+</div>

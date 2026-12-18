@@ -1,0 +1,478 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "w1440: the page title is on the type scale",
+      "ok": true,
+      "detail": {
+        "size": "26px"
+      }
+    },
+    {
+      "name": "w1440: a card has the rounder corner",
+      "ok": true,
+      "detail": {
+        "r": "12px"
+      }
+    },
+    {
+      "name": "w1440: table rows breathe",
+      "ok": true,
+      "detail": {
+        "cell": "14px"
+      }
+    },
+    {
+      "name": "w1440: a status badge carries its dot",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the tenants list fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: an empty search offers to clear it",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Clear the search"
+        ]
+      }
+    },
+    {
+      "name": "w1440: the platform dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: mail-traces fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: mailboxes fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: members fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: sessions fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: profile fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a dialog moves in",
+      "ok": true,
+      "detail": {
+        "a": "dialog-in"
+      }
+    },
+    {
+      "name": "w1440: with reduce motion the dialog does not move",
+      "ok": true,
+      "detail": {
+        "still": "1e-05s"
+      }
+    },
+    {
+      "name": "w1440: no API keys yet: create one",
+      "ok": true,
+      "detail": {
+        "t": [
+          "No API keys yet.Create API key"
+        ]
+      }
+    },
+    {
+      "name": "w1440: no traces yet: open mail domains",
+      "ok": true,
+      "detail": {
+        "t": [
+          "No messages yet. Each message the mail server receives for this tenant's mail domains is traced here.Open mail domains"
+        ]
+      }
+    },
+    {
+      "name": "w1440: nothing held: open the spam policy",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Nothing is held. Messages the spam policy quarantines show here.Open the spam policy"
+        ]
+      }
+    },
+    {
+      "name": "w1440: the empty quarantine fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: dark is drawn",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the sidebar shows, its button says it hides it",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: folded: hidden, aria-expanded false, named Show the menu, focus kept",
+      "ok": true,
+      "detail": {
+        "expanded": "false",
+        "name": "Show the menu",
+        "focused": true
+      }
+    },
+    {
+      "name": "w1440: the choice is kept in the mk_nav cookie",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the next page is drawn folded",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the tenant's name is still in view while folded",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the folded page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: unfolded again, the cookie is gone",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the page title is on the type scale",
+      "ok": true,
+      "detail": {
+        "size": "26px"
+      }
+    },
+    {
+      "name": "w768: a card has the rounder corner",
+      "ok": true,
+      "detail": {
+        "r": "12px"
+      }
+    },
+    {
+      "name": "w768: table rows breathe",
+      "ok": true,
+      "detail": {
+        "cell": "14px"
+      }
+    },
+    {
+      "name": "w768: a status badge carries its dot",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the tenants list fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: an empty search offers to clear it",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Clear the search"
+        ]
+      }
+    },
+    {
+      "name": "w768: the platform dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: mail-traces fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: mailboxes fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: members fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: sessions fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: profile fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: a dialog moves in",
+      "ok": true,
+      "detail": {
+        "a": "dialog-in"
+      }
+    },
+    {
+      "name": "w768: with reduce motion the dialog does not move",
+      "ok": true,
+      "detail": {
+        "still": "1e-05s"
+      }
+    },
+    {
+      "name": "w768: no API keys yet: create one",
+      "ok": true,
+      "detail": {
+        "t": [
+          "No API keys yet.Create API key"
+        ]
+      }
+    },
+    {
+      "name": "w768: no traces yet: open mail domains",
+      "ok": true,
+      "detail": {
+        "t": [
+          "No messages yet. Each message the mail server receives for this tenant's mail domains is traced here.Open mail domains"
+        ]
+      }
+    },
+    {
+      "name": "w768: nothing held: open the spam policy",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Nothing is held. Messages the spam policy quarantines show here.Open the spam policy"
+        ]
+      }
+    },
+    {
+      "name": "w768: the empty quarantine fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: dark is drawn",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the sidebar shows, its button says it hides it",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: folded: hidden, aria-expanded false, named Show the menu, focus kept",
+      "ok": true,
+      "detail": {
+        "expanded": "false",
+        "name": "Show the menu",
+        "focused": true
+      }
+    },
+    {
+      "name": "w768: the choice is kept in the mk_nav cookie",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the next page is drawn folded",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the tenant's name is still in view while folded",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the folded page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: unfolded again, the cookie is gone",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the page title is on the type scale",
+      "ok": true,
+      "detail": {
+        "size": "22px"
+      }
+    },
+    {
+      "name": "w390: a card has the rounder corner",
+      "ok": true,
+      "detail": {
+        "r": "12px"
+      }
+    },
+    {
+      "name": "w390: table rows breathe",
+      "ok": true,
+      "detail": {
+        "cell": "14px"
+      }
+    },
+    {
+      "name": "w390: a status badge carries its dot",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the tenants list fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: an empty search offers to clear it",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Clear the search"
+        ]
+      }
+    },
+    {
+      "name": "w390: the platform dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: mail-traces fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: mailboxes fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: members fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: sessions fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: profile fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: a dialog moves in",
+      "ok": true,
+      "detail": {
+        "a": "dialog-in"
+      }
+    },
+    {
+      "name": "w390: with reduce motion the dialog does not move",
+      "ok": true,
+      "detail": {
+        "still": "1e-05s"
+      }
+    },
+    {
+      "name": "w390: no API keys yet: create one",
+      "ok": true,
+      "detail": {
+        "t": [
+          "No API keys yet.Create API key"
+        ]
+      }
+    },
+    {
+      "name": "w390: no traces yet: open mail domains",
+      "ok": true,
+      "detail": {
+        "t": [
+          "No messages yet. Each message the mail server receives for this tenant's mail domains is traced here.Open mail domains"
+        ]
+      }
+    },
+    {
+      "name": "w390: nothing held: open the spam policy",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Nothing is held. Messages the spam policy quarantines show here.Open the spam policy"
+        ]
+      }
+    },
+    {
+      "name": "w390: the empty quarantine fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: dark is drawn",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: no fold button on a phone",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: a folded sidebar still opens as the phone's sheet",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "no browser dialog appeared",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

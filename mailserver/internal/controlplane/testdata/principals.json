@@ -1,0 +1,8 @@
+{
+  "tenant_id": "tnt_01KBQ8ZJ2M4V7T0E9XW5Y3N6RA",
+  "principals": [
+    {"address": "one@mail.example.com", "mailbox": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "shared": false, "members": []},
+    {"address": "team@mail.example.com", "mailbox": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "shared": true, "members": ["one@mail.example.com", "two@mail.example.com"]},
+    {"address": "two@mail.example.com", "mailbox": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "shared": false, "members": []}
+  ]
+}

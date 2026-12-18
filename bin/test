@@ -1,0 +1,437 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Runs the test suite in the Linux test container and guards its summary.
+ *
+ *   php bin/test                      every suite
+ *   php bin/test --testsuite unit     one suite; any other PHPUnit argument is passed through
+ *   php bin/test --go                 the mail server's Go tests (mailserver/), `go test -json ./...`
+ *   php bin/test --go -run TestX ./internal/health   any other arguments go to `go test -json`; ./... unless a ./ package is named
+ *   php bin/test --go-race            Go's race detector over the store, health and mk-mail (#1143), local only
+ *
+ *   php bin/test --go-image           builds mk-mail (mailserver/Dockerfile), starts it, checks the container
+ *   php bin/test --clamav-image       builds the virus scanner (docker/clamav), starts it, checks it and asks clamd
+ *
+ * --go runs `go test -json` in the tests-go service of compose.local.yml: the toolchain stage of
+ * mailserver/Dockerfile, the only place the official Go image is named (the owner's approval of 2026-12-05,
+ * question 350), with no network and the module mounted read-only, in a project of the run's own that is
+ * removed afterwards. GoTestRun reads the event stream: the run passes only
+ * when every package that started has a result, one passed and none failed or failed to build, a test ran
+ * (when test files exist), and go test exited with 0. Go counts no assertions: its verdict says assertions=0.
+ *
+ * On a host this builds and runs the "tests" service of compose.local.yml (Docker required): PHP 8.5
+ * with the extensions the code needs, MariaDB and Redis, the same everywhere. Every run uses a compose
+ * project of its own, mailkern-test-<8 random hex characters>, and tears down only that project when it
+ * ends, so runs that overlap never remove each other's database, Redis or network. At its start it
+ * removes the leftovers of crashed runs (src/Testing/TestProject.php says which). When Docker has no
+ * address range left for the run's network, it waits for another run to end, up to 10 minutes, rather
+ * than fail. Inside that container
+ * (MAILKERN_TEST_IN_CONTAINER=1) it runs PHPUnit directly.
+ *
+ * A run counts as passed only when PHPUnit exited with 0 and printed a summary that can be read; see
+ * src/Testing/TestRunVerdict.php. The last line is always one machine-readable verdict:
+ *   MAILKERN-TESTS: status=<passed|failed|none> tests=<n> assertions=<n> skipped=<n> reason=<text>
+ */
+
+use Mailkern\Testing\TestProject;
+use Mailkern\Testing\TestRunVerdict;
+
+$root = dirname(__DIR__);
+$args = array_slice($argv, 1);
+// Loaded by path: on a host there may be no vendor/ directory at all.
+require $root . '/src/Testing/TestRunVerdict.php';
+require $root . '/src/Testing/TestProject.php';
+require $root . '/src/Testing/GoTestRun.php';
+require $root . '/src/Testing/MailserverImageCheck.php';
+require $root . '/src/Testing/ClamavImageCheck.php';
+
+/** @param list<string> $command */
+function runStreaming(array $command, string $cwd): array
+{
+    $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $cwd);
+    if (!is_resource($process)) {
+        return ['', -1];
+    }
+    $output = '';
+    while (($chunk = fgets($pipes[1])) !== false) {
+        echo $chunk;
+        $output .= $chunk;
+    }
+    fclose($pipes[1]);
+    return [$output, proc_close($process)];
+}
+
+/**
+ * Runs a command quietly and returns what it printed on stdout, or null when it failed.
+ *
+ * @param list<string> $command
+ */
+function runQuiet(array $command, string $cwd): ?string
+{
+    $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $cwd);
+    if (!is_resource($process)) {
+        return null;
+    }
+    $output = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return proc_close($process) === 0 ? $output : null;
+}
+
+/**
+ * Tears down one test project: its containers, network, volumes and the image built for it.
+ *
+ * @param list<string> $compose
+ */
+function tearDown(array $compose, string $project, string $cwd): void
+{
+    // --profile: `down` leaves the services of a profile it is not told about (tests-go, mk-mail and mk-mail-e2e of
+    // the mailserver profile).
+    runQuiet(array_merge($compose, ['--project-name', $project, '--profile', 'mailserver', 'down', '--volumes', '--rmi', 'local', '--remove-orphans']), $cwd);
+}
+
+/**
+ * Removes what crashed runs left behind: only projects named mailkern-test-…, only when all their
+ * containers are older than 30 minutes, never while their tests container still runs.
+ *
+ * @param list<string> $compose
+ */
+function removeLeftovers(array $compose, string $cwd): void
+{
+    $now = time();
+    $listed = runQuiet(['docker', 'ps', '--all', '--filter', 'label=com.docker.compose.project', '--format',
+        "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}\t{{.State}}\t{{.CreatedAt}}"], $cwd);
+    if ($listed === null) {
+        return; // Docker did not answer; the run itself will say so.
+    }
+    $containers = [];
+    foreach (preg_split('/\R/', trim($listed)) ?: [] as $line) {
+        $parts = explode("\t", $line);
+        if (count($parts) !== 4 || ($created = TestProject::parseDockerTime($parts[3])) === null) {
+            continue;
+        }
+        $containers[] = ['project' => $parts[0], 'service' => $parts[1], 'state' => $parts[2], 'created' => $created];
+    }
+    foreach (TestProject::staleProjects($containers, $now) as $project) {
+        echo "Removing the leftover test project $project (a crashed run)" . PHP_EOL;
+        tearDown($compose, $project, $cwd);
+    }
+
+    // Volumes whose project has no containers left: a crash between creating them and starting.
+    $volumes = runQuiet(['docker', 'volume', 'ls', '--filter', 'label=com.docker.compose.project', '--format',
+        "{{.Name}}\t{{.Label \"com.docker.compose.project\"}}"], $cwd);
+    $stillThere = runQuiet(['docker', 'ps', '--all', '--filter', 'label=com.docker.compose.project', '--format',
+        '{{.Label "com.docker.compose.project"}}'], $cwd);
+    if ($volumes === null || $stillThere === null) {
+        return;
+    }
+    $projects = array_values(array_unique(preg_split('/\R/', trim($stillThere)) ?: []));
+    $candidates = [];
+    foreach (preg_split('/\R/', trim($volumes)) ?: [] as $line) {
+        $parts = explode("\t", $line);
+        if (count($parts) !== 2 || !str_starts_with($parts[1], TestProject::PREFIX)) {
+            continue;
+        }
+        $created = TestProject::parseDockerTime((string) runQuiet(['docker', 'volume', 'inspect', '--format', '{{.CreatedAt}}', $parts[0]], $cwd));
+        if ($created !== null) {
+            $candidates[] = ['name' => $parts[0], 'project' => $parts[1], 'created' => $created];
+        }
+    }
+    foreach (TestProject::staleVolumes($candidates, $projects, $now) as $volume) {
+        echo "Removing the leftover test volume $volume" . PHP_EOL;
+        runQuiet(['docker', 'volume', 'rm', $volume], $cwd);
+    }
+}
+
+function finish(TestRunVerdict $verdict): never
+{
+    echo PHP_EOL . $verdict->line() . PHP_EOL;
+    exit($verdict->exitCode());
+}
+
+if (in_array($args[0] ?? null, ['--go', '--go-race'], true)) {
+    // The mail server's Go tests (M0 slice 2): `go test -json` in the official Go image, judged by GoTestRun.
+    // --go-race (#1143): the same with -race, in the race stage (the toolchain with a C compiler), over the store,
+    // health and mk-mail unless packages are named. Local only: no workflow runs it.
+    $race = $args[0] === '--go-race';
+    if (getenv('MAILKERN_TEST_IN_CONTAINER') === '1') {
+        finish(TestRunVerdict::failed("go-needs-docker: run `php bin/test {$args[0]}` on the host, not inside the PHP test container"));
+    }
+    $module = $root . DIRECTORY_SEPARATOR . 'mailserver';
+    $files = 0;
+    if (is_dir($module)) {
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($module, FilesystemIterator::SKIP_DOTS));
+        foreach ($iterator as $file) {
+            if ($file->isFile() && str_ends_with($file->getFilename(), '_test.go')) {
+                $files++;
+            }
+        }
+    } else {
+        finish(TestRunVerdict::failed('no-module: there is no mailserver/ folder'));
+    }
+    // The tests-go service of compose.local.yml (M0 slice 3), in a project of this run's own that is removed
+    // afterwards like every other run's.
+    $compose = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
+    removeLeftovers($compose, $root);
+    $project = TestProject::newName();
+    $image = Mailkern\Testing\GoTestRun::toolchainImage((string) @file_get_contents($module . '/Dockerfile')) ?? '(no toolchain stage in mailserver/Dockerfile)';
+    $service = $race ? Mailkern\Testing\GoTestRun::RACE_SERVICE : Mailkern\Testing\GoTestRun::SERVICE;
+    echo "Go tests: project $project, service $service, $image" . ($race ? ' with a C compiler, -race' : '') . PHP_EOL;
+    if (runQuiet(array_merge($compose, ['--project-name', $project, '--progress', 'quiet', 'build', $service]), $root) === null) {
+        tearDown($compose, $project, $root);
+        finish(TestRunVerdict::failed("build-failed: the $service service did not build; is Docker running?" . ($race ? ' The race stage downloads gcc and musl-dev when it is first built.' : '')));
+    }
+    $command = $race
+        ? Mailkern\Testing\GoTestRun::raceCommand($compose, $project, array_slice($args, 1))
+        : Mailkern\Testing\GoTestRun::command($compose, $project, array_slice($args, 1));
+    $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root);
+    if (!is_resource($process)) {
+        tearDown($compose, $project, $root);
+        finish(TestRunVerdict::failed('no-summary: docker could not be started; is Docker running?'));
+    }
+    $stream = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $exit = proc_close($process);
+    tearDown($compose, $project, $root);
+    echo Mailkern\Testing\GoTestRun::report($stream);
+    $verdict = Mailkern\Testing\GoTestRun::verdict($stream, $exit, $files);
+    if ($verdict->status === 'none') {
+        echo PHP_EOL . 'NO TESTS RAN' . PHP_EOL;
+    }
+    finish($verdict);
+}
+
+if (in_array($args[0] ?? null, ['--go-fuzz-targets', '--go-fuzz'], true)) {
+    // Fuzzing (M0 slice 4): what the weekly and manual fuzz workflow runs, and the same on a laptop.
+    //   php bin/test --go-fuzz-targets                    lists the targets (one JSON line MAILKERN-FUZZ-TARGETS: …)
+    //   php bin/test --go-fuzz <package> <target> [<seconds>] [<corpus folder>]   fuzzes one target, default 30 s
+    if (getenv('MAILKERN_TEST_IN_CONTAINER') === '1') {
+        finish(TestRunVerdict::failed('go-needs-docker: run fuzzing on the host, not inside the PHP test container'));
+    }
+    $goMod = (string) @file_get_contents($root . '/mailserver/go.mod');
+    $modulePath = Mailkern\Testing\GoTestRun::modulePath($goMod);
+    if ($modulePath === null) {
+        finish(TestRunVerdict::failed('no-module: mailserver/go.mod has no module line'));
+    }
+    $compose = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
+    removeLeftovers($compose, $root);
+    $project = TestProject::newName();
+    if (runQuiet(array_merge($compose, ['--project-name', $project, '--progress', 'quiet', 'build', Mailkern\Testing\GoTestRun::SERVICE]), $root) === null) {
+        tearDown($compose, $project, $root);
+        finish(TestRunVerdict::failed('build-failed: the tests-go service did not build; is Docker running?'));
+    }
+    if ($args[0] === '--go-fuzz-targets') {
+        $listed = runQuiet(Mailkern\Testing\GoTestRun::listFuzzCommand($compose, $project), $root);
+        tearDown($compose, $project, $root);
+        $targets = Mailkern\Testing\GoTestRun::fuzzTargets((string) $listed, $modulePath);
+        foreach ($targets as $t) {
+            echo $t['package'] . ' ' . $t['target'] . PHP_EOL;
+        }
+        echo 'MAILKERN-FUZZ-TARGETS: ' . json_encode($targets, JSON_UNESCAPED_SLASHES) . PHP_EOL;
+        finish($listed === null
+            ? TestRunVerdict::failed('go test -list failed')
+            : ($targets === [] ? TestRunVerdict::failed('zero-targets: go test -list found no fuzz target') : TestRunVerdict::of('passed', count($targets), 0, 'ok')));
+    }
+    [$package, $target] = [$args[1] ?? '', $args[2] ?? ''];
+    $seconds = (int) ($args[3] ?? 30);
+    $out = $args[4] ?? ($root . '/var/fuzz-corpus');
+    if (!is_dir($out) && !mkdir($out, 0o755, true) && !is_dir($out)) {
+        tearDown($compose, $project, $root);
+        finish(TestRunVerdict::failed("the corpus folder $out cannot be made"));
+    }
+    try {
+        $command = Mailkern\Testing\GoTestRun::fuzzCommand($compose, $project, $package, $target, $seconds, (string) realpath($out));
+    } catch (InvalidArgumentException $e) {
+        tearDown($compose, $project, $root);
+        finish(TestRunVerdict::failed('usage: php bin/test --go-fuzz <./package> <FuzzTarget> [seconds] [corpus folder]: ' . $e->getMessage()));
+    }
+    echo "Fuzzing $package $target for {$seconds}s in project $project" . PHP_EOL;
+    [, $exit] = runStreaming($command, $root);
+    tearDown($compose, $project, $root);
+    $kept = is_dir($out . '/' . $target) ? " The failing input is in $out/$target." : '';
+    finish($exit === 0
+        ? TestRunVerdict::of('passed', 1, 0, 'ok')
+        : TestRunVerdict::of('failed', 1, 0, "fuzz-failed: $target (exit $exit).$kept"));
+}
+
+if (($args[0] ?? null) === '--go-image') {
+    // The mk-mail container (M0 slice 3): build it from mailserver/Dockerfile, start it in the mailserver profile,
+    // wait for Docker's health check, and check what the container is and is not allowed to do.
+    if (getenv('MAILKERN_TEST_IN_CONTAINER') === '1') {
+        finish(TestRunVerdict::failed('go-needs-docker: run `php bin/test --go-image` on the host, not inside the PHP test container'));
+    }
+    if (count($args) > 1) {
+        finish(TestRunVerdict::failed('usage: php bin/test --go-image takes no other argument'));
+    }
+    $compose = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
+    removeLeftovers($compose, $root);
+    $project = TestProject::newName();
+    echo "mk-mail image check: project $project" . PHP_EOL;
+    $in = array_merge($compose, ['--project-name', $project, '--progress', 'quiet']);
+    $results = [];
+    $built = runQuiet(array_merge($in, ['build', 'mk-mail']), $root) !== null;
+    $results[] = ['name' => 'the image builds from mailserver/Dockerfile (static, scratch)', 'ok' => $built, 'detail' => $built ? 'built' : 'docker compose build failed'];
+    $container = null;
+    if ($built) {
+        $up = runQuiet(array_merge($in, ['--profile', 'mailserver', 'up', '--detach', '--wait', '--wait-timeout', '60', 'mk-mail']), $root);
+        $results[] = ['name' => 'mk-mail starts and Docker reports it healthy within 60 s', 'ok' => $up !== null, 'detail' => $up !== null ? 'healthy' : 'up --wait failed'];
+        $id = trim((string) runQuiet(array_merge($in, ['--profile', 'mailserver', 'ps', '--all', '--quiet', 'mk-mail']), $root));
+        $container = preg_match('/^[0-9a-f]{12,64}$/', $id) === 1 ? $id : null;
+    }
+    if ($container !== null) {
+        $docker = static function (array $command) use ($root): array {
+            $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root);
+            if (!is_resource($process)) {
+                return [-1, 'could not start docker'];
+            }
+            $out = (string) stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            return [proc_close($process), $out];
+        };
+        $results = array_merge($results, Mailkern\Testing\MailserverImageCheck::checks($container, $docker));
+    } elseif ($built) {
+        $results[] = ['name' => 'the mk-mail container exists', 'ok' => false, 'detail' => 'docker compose ps found none'];
+    }
+    tearDown($compose, $project, $root);
+
+    $failed = [];
+    foreach ($results as $r) {
+        echo ($r['ok'] ? 'ok    ' : 'FAIL  ') . $r['name'] . ' (' . $r['detail'] . ')' . PHP_EOL;
+        if (!$r['ok']) {
+            $failed[] = $r['name'];
+        }
+    }
+    finish($failed === []
+        ? TestRunVerdict::of('passed', count($results), 0, 'ok')
+        : TestRunVerdict::of('failed', count($results), 0, count($failed) . ' check(s) failed: ' . implode('; ', $failed)));
+}
+
+if (($args[0] ?? null) === '--clamav-image') {
+    // The ClamAV image (docs/VIRUS-SCANNING.md, slice V2): docker-compose.yml's clamav service as it is, only without a
+    // network, so nothing is downloaded, and compose.local.yml's clamav-e2e; then what each may do and what clamd answers,
+    // and for the first that a killed clamd or freshclam brings the container back (#1183).
+    // Separate from --go-image: the full signatures take about 1 GiB of memory and half a minute to load.
+    if (getenv('MAILKERN_TEST_IN_CONTAINER') === '1') {
+        finish(TestRunVerdict::failed('needs-docker: run `php bin/test --clamav-image` on the host, not inside the PHP test container'));
+    }
+    if (count($args) > 1) {
+        finish(TestRunVerdict::failed('usage: php bin/test --clamav-image takes no other argument'));
+    }
+    $version = Mailkern\Testing\ClamavImageCheck::pinnedVersion((string) @file_get_contents($root . '/docker/clamav/Dockerfile'));
+    if ($version === null) {
+        finish(TestRunVerdict::failed('docker/clamav/Dockerfile does not pin clamav/clamav by tag and digest'));
+    }
+    // docker-compose.yml stops without its four secrets. No service that reads them is started here.
+    foreach (['APP_KEY', 'DB_PASSWORD', 'DB_ROOT_PASSWORD', 'REDIS_PASSWORD'] as $name) {
+        putenv("$name=not-used-by-this-check");
+    }
+    $docker = static function (array $command, string $stdin) use ($root): array {
+        $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root);
+        if (!is_resource($process)) {
+            return [-1, 'could not start docker'];
+        }
+        fwrite($pipes[0], $stdin);
+        fclose($pipes[0]);
+        $out = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        return [proc_close($process), $out];
+    };
+    $local = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
+    removeLeftovers($local, $root);
+    $results = [];
+    foreach ([
+        'clamav' => [['docker', 'compose', '-f', $root . '/docker-compose.yml', '-f', $root . '/docker/clamav/compose.check.yml'], 300, Mailkern\Testing\ClamavImageCheck::production(...)],
+        'clamav-e2e' => [$local, 60, Mailkern\Testing\ClamavImageCheck::e2e(...)],
+    ] as $service => [$compose, $seconds, $checks]) {
+        $project = TestProject::newName();
+        echo "ClamAV image check: project $project, service $service" . PHP_EOL;
+        $in = array_merge($compose, ['--project-name', $project, '--progress', 'quiet', '--profile', 'mailserver']);
+        $up = runQuiet(array_merge($in, ['up', '--detach', '--build', '--wait', '--wait-timeout', (string) $seconds, $service]), $root) !== null;
+        $results[] = ['name' => "$service: it builds, starts and is healthy within $seconds s", 'ok' => $up, 'detail' => $up ? 'healthy' : 'up --build --wait failed'];
+        $id = trim((string) runQuiet(array_merge($in, ['ps', '--all', '--quiet', $service]), $root));
+        if (preg_match('/^[0-9a-f]{12,64}$/', $id) === 1) {
+            $results = array_merge($results, $checks($id, $version, $docker));
+            if ($service === 'clamav') {
+                // #1183: each daemon killed in turn, and the container is back, healthy, by Docker's restart policy.
+                foreach (['clamd', 'freshclam'] as $daemon) {
+                    $results[] = Mailkern\Testing\ClamavImageCheck::restartsAfterKilling($daemon, $id, $seconds, $docker, sleep(...));
+                }
+            }
+        } else {
+            $results[] = ['name' => "$service: the container exists", 'ok' => false, 'detail' => 'docker compose ps found none'];
+        }
+        tearDown($compose, $project, $root);
+    }
+
+    $failed = [];
+    foreach ($results as $r) {
+        echo ($r['ok'] ? 'ok    ' : 'FAIL  ') . $r['name'] . ' (' . $r['detail'] . ')' . PHP_EOL;
+        if (!$r['ok']) {
+            $failed[] = $r['name'];
+        }
+    }
+    finish($failed === []
+        ? TestRunVerdict::of('passed', count($results), 0, 'ok')
+        : TestRunVerdict::of('failed', count($results), 0, count($failed) . ' check(s) failed: ' . implode('; ', $failed)));
+}
+
+if (getenv('MAILKERN_TEST_IN_CONTAINER') !== '1') {
+    // On the host: hand the run to the Linux test container and trust only the verdict it prints.
+    $compose = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
+    removeLeftovers($compose, $root);
+    // A project of this run's own: no other run, here or in another checkout, shares its MariaDB, Redis
+    // or network, and the tear-down below removes only what this run started.
+    $project = TestProject::newName();
+    echo "Test project: $project" . PHP_EOL;
+    // The mail server's suite (M4.7, and since M2.8 the SMTP intake tests Haraka's e2e suite held) runs in the
+    // mailserver-e2e service, which brings mk-mail-e2e along; the run's container takes the service's name on the
+    // network (--use-aliases), so mk-mail-e2e reaches its internal API as mailserver-e2e:8081.
+    $service = TestProject::service($args);
+    $run = array_merge($compose, ['--project-name', $project, 'run', '--rm', '--build'], $service, ['php', 'bin/test'], $args);
+    $giveUpAt = time() + 600;
+    while (true) {
+        [$output, $exit] = runStreaming($run, $root);
+        // Quiet, so the verdict stays the last line. The volumes and the image go too: the name is never
+        // used again, and the build cache keeps the next build fast.
+        tearDown($compose, $project, $root);
+        if (!TestProject::noNetworkLeft($output) || time() >= $giveUpAt) {
+            break;
+        }
+        // Docker has no address range left for this run's network: wait for another run to end.
+        echo 'Docker has no network address range free; waiting 15 seconds for another run to end' . PHP_EOL;
+        sleep(15);
+    }
+    $verdict = TestRunVerdict::parseLine($output);
+    if ($verdict === null) {
+        finish(TestRunVerdict::failed("no-summary: the test container printed no verdict (docker exit code $exit); is Docker running?"));
+    }
+    if ($exit !== 0 && $verdict->status !== 'failed') {
+        // A clean verdict from a container that then exited non-zero is not trusted.
+        finish(TestRunVerdict::failed("container-exit-$exit after a '{$verdict->status}' verdict"));
+    }
+    // The container's verdict is already the last line printed.
+    exit($verdict->exitCode());
+}
+
+$phpunit = $root . '/vendor/phpunit/phpunit/phpunit';
+if (!is_file($phpunit)) {
+    finish(TestRunVerdict::failed('phpunit-missing: the image was built without dev dependencies'));
+}
+
+[$output, $exit] = runStreaming(array_merge([PHP_BINARY, $phpunit, '--configuration', $root . '/phpunit.xml', '--colors=never'], $args), $root);
+
+$files = 0;
+$iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/tests', FilesystemIterator::SKIP_DOTS));
+foreach ($iterator as $file) {
+    if ($file->isFile() && str_ends_with($file->getFilename(), 'Test.php')) {
+        $files++;
+    }
+}
+
+$verdict = TestRunVerdict::fromRun($output, $exit, $files);
+if ($verdict->status === 'none') {
+    echo PHP_EOL . 'NO TESTS RAN' . PHP_EOL;
+}
+finish($verdict);

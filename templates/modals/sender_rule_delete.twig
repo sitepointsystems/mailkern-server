@@ -1,0 +1,20 @@
+{# Delete an allow or block rule (M5.5), from its row menu on the Spam tab: says what happens before it does. #}
+<div class="card-body" data-confirm="delete">
+  {% if error %}
+    <h2>Delete this rule?</h2>
+    <p class="alert-error mt-2" role="alert" data-modal-error>{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Delete the rule for {{ rule.sender }}?</h2>
+    <p class="muted mt-2">
+      {% if rule.action == 'block' %}This sender is no longer blocked{% else %}This sender is no longer allowed{% endif %}
+      {% if rule.mailbox_id is null %} for the whole tenant{% else %} for this mailbox{% endif %}.
+      Within a minute its mail is judged by its spam score again{% if rule.mailbox_id is not null %}, and by the tenant's rules{% endif %}. You can add the rule again later.
+    </p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-danger">Delete rule</button>
+    </form>
+  {% endif %}
+</div>

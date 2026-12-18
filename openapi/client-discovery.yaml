@@ -1,0 +1,168 @@
+openapi: 3.1.0
+info:
+  title: Mailkern client discovery (design, not served yet)
+  version: 0.1.0
+  description: |
+    Work item #515, step 3: the one call Mailkern's own mail client makes when the user types an address, so it needs
+    nothing else to set the account up. This is the contract only. Nothing serves it yet; the login page, passkeys and
+    OAuth it points to are a design item of their own.
+
+    How the client uses it:
+
+    1. The user types `fred@example.com`. The client asks Mailkern's discovery host (built into the client, one host
+       for every customer) `GET /.well-known/mailkern/discovery?address=fred@example.com`.
+    2. 200: the domain is served by Mailkern. The client takes the servers from the answer and signs in by the first
+       method in `auth.methods` it supports: `browser` opens `auth.login_url` (the Mailkern login page, later with
+       passkeys), `password` asks for the mailbox password (or an app password) and uses it on IMAP, SMTP and JMAP.
+    3. 404: not a Mailkern domain. The client falls back to the open standards (autoconfig, then RFC 6186 SRV), like
+       any other client.
+
+    Rules the server will keep, the same as for autoconfig (src/MailServer/ClientSetup/ClientSetup.php):
+
+    - One answer per domain. It never says whether the mailbox exists, so the call cannot be used to test addresses.
+      `username` is the address as given, canonicalised; it is not looked up.
+    - No secret in any answer: no password, no token, no key. A token is only ever issued by the login page, after
+      the user signed in.
+    - The servers are the same value autoconfig, Autodiscover and the domain's SRV records name (ClientServers), so
+      the answers cannot disagree.
+    - No session, no API key, `Cache-Control: public, max-age=3600`. Rate limited per client address like sign-in.
+servers:
+  - url: https://app.mailkern.example
+paths:
+  /.well-known/mailkern/discovery:
+    get:
+      operationId: clientDiscovery
+      summary: Find the servers and the sign-in for an address
+      x-mailkern-access: public
+      parameters:
+        - name: address
+          in: query
+          required: true
+          description: The address the user typed.
+          schema:
+            type: string
+            maxLength: 320
+      responses:
+        '200':
+          description: The domain is served by Mailkern.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientDiscovery'
+              example:
+                object: client_discovery
+                version: 1
+                domain: example.com
+                username: fred@example.com
+                servers:
+                  imap:
+                    host: mail.mailkern.example
+                    port: 993
+                    security: tls
+                  smtp:
+                    host: mail.mailkern.example
+                    port: 465
+                    security: tls
+                  jmap:
+                    session_url: https://mail.mailkern.example/.well-known/jmap
+                auth:
+                  methods: [browser, password]
+                  login_url: https://app.mailkern.example/client-login?domain=example.com
+                  app_passwords: true
+        '400':
+          description: The address is not an address.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Not a domain Mailkern serves. The client uses the open standards instead.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  schemas:
+    Server:
+      type: object
+      additionalProperties: false
+      required: [host, port, security]
+      properties:
+        host:
+          type: string
+          description: A host name; in the local demo also 127.0.0.1.
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        security:
+          type: string
+          enum: [tls]
+          description: TLS from the first byte (RFC 8314). STARTTLS and plain text are never offered.
+    ClientDiscovery:
+      type: object
+      additionalProperties: false
+      required: [object, version, domain, username, servers, auth]
+      properties:
+        object:
+          const: client_discovery
+        version:
+          type: integer
+          description: 1. A client that does not know a later version uses the open standards.
+        domain:
+          type: string
+        username:
+          type: string
+          description: The user name for IMAP, SMTP and JMAP, always the full address.
+        servers:
+          type: object
+          additionalProperties: false
+          required: [imap, smtp]
+          properties:
+            imap:
+              $ref: '#/components/schemas/Server'
+            smtp:
+              $ref: '#/components/schemas/Server'
+            jmap:
+              type: [object, 'null']
+              additionalProperties: false
+              required: [session_url]
+              properties:
+                session_url:
+                  type: string
+                  format: uri
+                  description: The JMAP session resource (RFC 8620). Absent while JMAP is not offered on the host.
+        auth:
+          type: object
+          additionalProperties: false
+          required: [methods, login_url, app_passwords]
+          properties:
+            methods:
+              type: array
+              minItems: 1
+              items:
+                type: string
+                enum: [browser, password]
+              description: |
+                In the order the client should try them. browser: open login_url in the system browser; the page signs
+                the user in (later with a passkey) and hands the client a token for this mailbox. password: the mailbox
+                password or an app password, typed into the client.
+            login_url:
+              type: [string, 'null']
+              format: uri
+              description: The Mailkern login page for this domain; null while there is none.
+            app_passwords:
+              type: boolean
+              description: Whether the mailbox's owner can make app passwords for this client.
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string

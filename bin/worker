@@ -1,0 +1,41 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Runs the job worker until SIGTERM, or until it recycles itself (after 1000 jobs or an hour); the
+ * container's restart policy then starts a fresh process.
+ *
+ *   php bin/worker                 lanes "delivery" then "default" (sending first)
+ *   php bin/worker --lane=NAME     one lane only, or several: --lane=delivery,default
+ *   php bin/worker --drain         run what is due, then exit
+ */
+
+use Mailkern\Kernel\Services;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$lanes = ['delivery', 'default'];
+$drain = false;
+foreach (array_slice($argv, 1) as $arg) {
+    if (preg_match('/^--lane=([a-z][a-z0-9_]{0,23}(,[a-z][a-z0-9_]{0,23})*)$/', $arg, $m) === 1) {
+        $lanes = explode(',', $m[1]);
+    } elseif ($arg === '--drain') {
+        $drain = true;
+    } else {
+        fwrite(STDERR, "worker: unknown argument '$arg'\n");
+        exit(2);
+    }
+}
+
+try {
+    $processed = Services::fromEnvironment()->worker($lanes)->run($drain);
+    if ($drain) {
+        echo "worker: processed $processed job(s)\n";
+    }
+    exit(0);
+} catch (\Throwable $e) {
+    fwrite(STDERR, 'worker: ' . $e::class . ': ' . $e->getMessage() . "\n");
+    exit(1);
+}

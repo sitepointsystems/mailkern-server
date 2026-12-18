@@ -1,0 +1,114 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# Set up on a phone or computer (work item #728): the Apple profile through a one-time link and its QR code, and the values to type into any other program. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Mailboxes</a> · <a class="underline" href="{{ at }}">{{ mailbox.address }}</a></p>
+  <div class="mb-6">
+    <h1>Set up on a phone or computer</h1>
+    <p class="muted mt-1 break-all">{{ mailbox.address }}</p>
+  </div>
+
+  <div class="card mb-4" data-apple-profile><div class="card-body">
+    <h2 class="mb-1">iPhone, iPad and macOS</h2>
+    {% set kinds = (setup.profile.kinds ?? [])|filter(k => k.available) %}
+    {% set statements = {} %}
+    {% for e in setup.extensions ?? [] %}{% if e.statement %}{% set statements = statements|merge({(e.protocol): e.statement}) %}{% endif %}{% endfor %}
+    {% if not setup.profile.available and kinds is empty %}
+      <p class="muted" data-profile-unavailable>{{ setup.profile.reason }}</p>
+    {% else %}
+      {% if kinds is not empty %}
+        {# #1420, #1491: an extension's kinds beside the separate accounts; they replace each other on a device #}
+        <p class="text-sm">Profiles to choose from, each set up at once with no server names to type:</p>
+        <ul class="mt-2 list-disc pl-5 text-sm" data-profile-kinds>
+          {% for k in kinds %}<li data-profile-kind="{{ k.kind }}"><strong>{{ k.label }}:</strong> {{ k.sentence }}.{% if 'macos' not in k.platforms %} A Mac cannot install it.{% endif %}</li>{% endfor %}
+          {% if setup.profile.available %}<li data-profile-kind="separate"><strong>Separate accounts (iPhone, iPad, Mac):</strong> {{ holds }}, each shown as an account of its own.</li>{% endif %}
+        </ul>
+        {% for s in statements %}<p class="alert-warn mt-2 text-xs" data-extension-notice>{{ s }}</p>{% endfor %}
+        <p class="mt-2 text-sm">Installing one replaces the other on the device, so the mail is never there twice. Each holds an app password made for that one device, shown nowhere else; revoke it in the <a class="underline" href="{{ at }}/app-passwords">app passwords</a> to cut the device off.{% if not setup.profile.signed %} This installation cannot sign profiles, so the device shows it as not verified.{% endif %}</p>
+      {% else %}
+      <p class="text-sm">One profile sets up {{ holds }} at once, with no server names to type. It holds an app password made for that one device, shown nowhere else; revoke it in the <a class="underline" href="{{ at }}/app-passwords">app passwords</a> to cut the device off.{% if not setup.profile.signed %} This installation cannot sign profiles, so the device shows it as not verified.{% endif %}</p>
+      {% endif %}
+      {% if link %}
+        <div class="mt-4 flex flex-wrap items-start gap-6" data-profile-link>
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{ link.qr_size }} {{ link.qr_size }}" width="220" height="220" role="img" aria-label="QR code of the set-up link for {{ link.device }}" shape-rendering="crispEdges" data-qr><rect width="{{ link.qr_size }}" height="{{ link.qr_size }}" fill="#fff"/><path fill="#000" d="{{ link.qr_path }}"/></svg>
+          <div class="min-w-0 grow">
+            <p class="font-medium">Scan it with the camera of the {{ link.device }}, or open the link on it.</p>
+            <p class="mt-2"><a class="btn-primary" href="{{ link.url }}" data-profile-open>Open on this device</a></p>
+            <p class="mt-2 text-xs break-all"><code id="setup-link">{{ link.url }}</code> <button type="button" class="btn-ghost btn-sm" data-copy="#setup-link" aria-label="Copy the set-up link">Copy</button></p>
+            {% if link.kind != 'separate' %}
+            <p class="mt-2 text-sm" data-profile-link-kind="{{ link.kind }}">This link sets up {{ link.sentence }}.</p>
+            <p class="muted mt-2 text-xs">It works once, until {{ link.expires_at|when }}. Opening it makes the app password "{{ link.app_password_name }}". On the iPhone or iPad, allow the download, then open Settings and tap "Profile Downloaded".</p>
+            {% else %}
+            <p class="muted mt-2 text-xs">It works once, until {{ link.expires_at|when }}. Opening it makes the app password "{{ link.app_password_name }}". On an iPhone or iPad, allow the download, then open Settings and tap "Profile Downloaded"; on a Mac, open System Settings, Privacy &amp; Security, Profiles.</p>
+            {% endif %}
+          </div>
+        </div>
+      {% elseif can_write %}
+        <form method="post" action="{{ at }}/setup" class="mt-4 flex flex-wrap items-end gap-2" data-profile-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <div class="grow">
+            <label for="f-device">Device</label>
+            <input id="f-device" name="device" type="text" maxlength="60" required value="{{ device }}" {% if error %}aria-invalid="true" aria-describedby="e-device"{% endif %}>
+          </div>
+          {% if kinds is not empty %}
+          {% for k in kinds %}<button class="{{ loop.first ? 'btn-primary' : 'btn-secondary' }}" name="kind" value="{{ k.kind }}" data-profile-make="{{ k.kind }}">Make a link: {{ k.label }}</button>{% endfor %}
+          {% if setup.profile.available %}<button class="btn-secondary" name="kind" value="separate" data-profile-make="separate">Make a link for separate accounts</button>{% endif %}
+          {% else %}
+          <button class="btn-primary">Make a set-up link</button>
+          {% endif %}
+        </form>
+        {% if error %}<p class="field-error mt-1" id="e-device" data-error-for="device">{{ error }}</p>{% endif %}
+        <p class="muted mt-1 text-xs">Which device it is for: the app password is named after it. The link works once, for 10 minutes.</p>
+      {% endif %}
+    {% endif %}
+  </div></div>
+
+  {# #783, #1491: a card for each protocol of the mail server's extensions that is on for the mailbox (off by default everywhere), with its statement #}
+  {% for e in setup.extensions ?? [] %}
+  <div class="card mb-4" data-extension-setup="{{ e.protocol }}"><div class="card-body">
+    <h2 class="mb-1">{{ e.label }}</h2>
+    {% if e.statement %}<p class="alert-warn mb-3 text-xs" data-extension-notice>{{ e.statement }}</p>{% endif %}
+    <p class="text-sm">{{ e.label }} is on for this mailbox. Sign in with the full address as the user name, not only the part before the @, and the mailbox's password or an <a class="underline" href="{{ at }}/app-passwords">app password</a>. Most devices find the server from the address; if one asks, type these.</p>
+    <div class="mt-2 sm:overflow-x-auto">
+      <table class="table max-sm:block">
+        <tbody class="max-sm:block">
+        {% for row in [{key: 'server', label: 'Server', value: e.server}, {key: 'username', label: 'User name (the full address)', value: setup.username}] %}
+          <tr class="max-sm:block max-sm:border-t max-sm:py-2" data-extension-row="{{ row.key }}">
+            <th scope="row" class="max-sm:block max-sm:border-0">{{ row.label }}</th>
+            <td class="max-sm:block max-sm:border-0"><code class="text-xs break-all" id="ex-{{ e.protocol }}-{{ row.key }}">{{ row.value }}</code></td>
+            <td class="w-16 text-right max-sm:block max-sm:border-0 max-sm:text-left"><button type="button" class="btn-ghost btn-sm" data-copy="#ex-{{ e.protocol }}-{{ row.key }}" aria-label="Copy: {{ row.label }}">Copy</button></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div></div>
+  {% endfor %}
+
+  <div class="card mb-4" data-manual-setup><div class="card-body">
+    <h2 class="mb-1">Any other program</h2>
+    <p class="muted mb-3 text-sm">The login is the address everywhere; the password is the mailbox's own or an app password. Programs that look the servers up from the address (Thunderbird, Outlook, DAVx5) need only those two.</p>
+    {% set rows = [] %}
+    {% if setup.imap %}{% set rows = rows|merge([{key: 'imap', label: 'Incoming mail (IMAP)', value: setup.imap.host, extra: 'Port ' ~ setup.imap.port ~ ', ' ~ setup.imap.security}]) %}{% endif %}
+    {% if setup.smtp %}{% set rows = rows|merge([{key: 'smtp', label: 'Outgoing mail (SMTP)', value: setup.smtp.host, extra: 'Port ' ~ setup.smtp.port ~ ', ' ~ setup.smtp.security ~ ', with the same login'}]) %}{% endif %}
+    {% if setup.pop3 %}{% set rows = rows|merge([{key: 'pop3', label: 'Incoming mail (POP3)', value: setup.pop3.host, extra: 'Port ' ~ setup.pop3.port ~ ', ' ~ setup.pop3.security}]) %}{% endif %}
+    {% if setup.caldav %}{% set rows = rows|merge([{key: 'caldav', label: 'Calendars (CalDAV)', value: setup.caldav.url, extra: 'Or the server ' ~ setup.caldav.host ~ ' alone: the program finds the rest'}]) %}{% endif %}
+    {% if setup.carddav %}{% set rows = rows|merge([{key: 'carddav', label: 'Contacts (CardDAV)', value: setup.carddav.url, extra: 'Or the server ' ~ setup.carddav.host ~ ' alone: the program finds the rest'}]) %}{% endif %}
+    {% set rows = rows|merge([{key: 'username', label: 'User name', value: setup.username, extra: ''}]) %}
+    <div class="sm:overflow-x-auto">
+      <table class="table max-sm:block">
+        <tbody class="max-sm:block">
+        {% for row in rows %}
+          <tr class="max-sm:block max-sm:border-t max-sm:py-2" data-setup-row="{{ row.key }}">
+            <th scope="row" class="max-sm:block max-sm:border-0">{{ row.label }}</th>
+            <td class="max-sm:block max-sm:border-0"><code class="text-xs break-all" id="sv-{{ row.key }}">{{ row.value }}</code>{% if row.extra %}<br><span class="muted text-xs">{{ row.extra }}</span>{% endif %}</td>
+            <td class="w-16 text-right max-sm:block max-sm:border-0 max-sm:text-left"><button type="button" class="btn-ghost btn-sm" data-copy="#sv-{{ row.key }}" aria-label="Copy: {{ row.label }}">Copy</button></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if not setup.imap and not setup.caldav and not setup.carddav %}<p class="muted mt-2 text-sm" data-nothing-to-set-up>This mailbox may use none of IMAP, CalDAV or CardDAV here: turn them on in its settings first.</p>{% endif %}
+  </div></div>
+{% endblock %}

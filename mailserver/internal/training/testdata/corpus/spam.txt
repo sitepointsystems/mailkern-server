@@ -1,0 +1,41 @@
+# Our own spam corpus for the learning filter's tests (docs/MAILSERVER.md, M6: never real users' mail).
+# S: a subject, F: a sender, B: a sentence of a body. corpus_test.go draws messages from these with a seeded
+# generator. Every name and domain is made up; the domains are example ones.
+S: Congratulations, you are our lucky winner
+S: Claim your unclaimed prize before midnight
+S: URGENT: your account bonus is waiting
+S: Exclusive casino offer just for you
+S: Lowest pharmacy prices guaranteed
+S: You have been selected for a cash reward
+S: Final notice: inheritance transfer pending
+S: Double your bitcoin in seven days
+S: Limited time: 90% discount on luxury watches
+S: Refinance now and save thousands
+S: Your lottery ticket has won the jackpot
+S: Act now, this offer expires today
+F: rewards@prize-center.example.net
+F: claims@lucky-winner.example.net
+F: offers@casino-palace.example.net
+F: pharmacy@cheap-meds.example.net
+F: finance@quick-loans.example.net
+F: notice@transfer-office.example.net
+B: You have been chosen as the lucky winner of our international lottery jackpot.
+B: To claim your unclaimed prize, reply with your full name and bank details.
+B: This is a limited time offer and it expires at midnight tonight.
+B: Click the link below to receive your guaranteed cash bonus instantly.
+B: Visit https://www.prize-center.example.net/claim to collect your reward.
+B: Our pharmacy offers the lowest prices with no prescription needed.
+B: Buy cheap meds online with discreet worldwide shipping.
+B: Double your bitcoin investment in seven days, guaranteed returns.
+B: Send a small processing fee to release the inheritance transfer.
+B: Act now: refinance your mortgage at the lowest rate ever offered.
+B: Luxury replica watches at a 90 percent discount, while stock lasts.
+B: Join the exclusive casino and get free spins and a deposit bonus.
+B: You are pre-approved for an instant loan with no credit check.
+B: Earn thousands of dollars a week working from home, no experience needed.
+B: Unsubscribe is not required, you will not receive this offer again.
+B: Dear beneficiary, the transfer of the funds awaits your confirmation.
+B: Congratulations! Your email address won the annual sweepstakes draw.
+B: Hurry, only three winners remain unclaimed in your region.
+B: Enter the promo code WINNER to unlock the jackpot multiplier.
+B: Order today at https://cheap-meds.example.net/order and save more.

@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"version\":1,\"id\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"trace_id\":\"tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.1\",\"session_trace_id\":\"tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"received_at\":\"2026-12-05T12:00:00.123456789Z\",\"remote_ip\":\"192.0.2.1\",\"helo\":\"client.example.org\",\"tls\":false,\"mail_from\":\"sender@example.org\",\"recipients\":[\"known@example.com\"],\"body\":\"8BITMIME\",\"size\":42,\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"verdict\":\"accept\"}")

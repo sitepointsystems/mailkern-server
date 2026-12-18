@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("Subject: =?utf-8?Q?a=0D=0AX-Injected:_1?= =?windows-1252?Q?=80=81?=\r\nFrom: =?utf-8?B?YQ0KYg==?= <a@example.com>\r\n\r\n")

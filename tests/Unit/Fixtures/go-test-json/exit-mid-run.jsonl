@@ -1,0 +1,28 @@
+{"Time":"2026-12-05T10:47:15.858068994Z","Action":"start","Package":"example.com/exit/a"}
+{"Time":"2026-12-05T10:47:15.861514031Z","Action":"run","Package":"example.com/exit/a","Test":"TestBefore"}
+{"Time":"2026-12-05T10:47:15.861608035Z","Action":"output","Package":"example.com/exit/a","Test":"TestBefore","Output":"=== RUN   TestBefore\n","OutputType":"frame"}
+{"Time":"2026-12-05T10:47:15.861636836Z","Action":"output","Package":"example.com/exit/a","Test":"TestBefore","Output":"--- PASS: TestBefore (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-05T10:47:15.861640536Z","Action":"pass","Package":"example.com/exit/a","Test":"TestBefore","Elapsed":0}
+{"Time":"2026-12-05T10:47:15.861647737Z","Action":"run","Package":"example.com/exit/a","Test":"TestExits"}
+{"Time":"2026-12-05T10:47:15.861649237Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"=== RUN   TestExits\n","OutputType":"frame"}
+{"Time":"2026-12-05T10:47:15.861651537Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"--- FAIL: TestExits (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-05T10:47:15.863813223Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"panic: unexpected call to os.Exit(0) during test [recovered, repanicked]\n"}
+{"Time":"2026-12-05T10:47:15.863870625Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\n"}
+{"Time":"2026-12-05T10:47:15.863878926Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"goroutine 20 [running]:\n"}
+{"Time":"2026-12-05T10:47:15.863883926Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"testing.tRunner.func1.2({0x6b5450, 0x564210})\n"}
+{"Time":"2026-12-05T10:47:15.863886826Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2125 +0x232\n"}
+{"Time":"2026-12-05T10:47:15.863889026Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"testing.tRunner.func1()\n"}
+{"Time":"2026-12-05T10:47:15.863892526Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2128 +0x329\n"}
+{"Time":"2026-12-05T10:47:15.863894926Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"panic({0x6b5450?, 0x564210?})\n"}
+{"Time":"2026-12-05T10:47:15.863897227Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\t/usr/local/go/src/runtime/panic.go:859 +0x125\n"}
+{"Time":"2026-12-05T10:47:15.863899827Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"os.Exit(0x0)\n"}
+{"Time":"2026-12-05T10:47:15.863909127Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\t/usr/local/go/src/os/proc.go:67 +0x51\n"}
+{"Time":"2026-12-05T10:47:15.863912527Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"example.com/exit/a.TestExits(0x735b46dc488?)\n"}
+{"Time":"2026-12-05T10:47:15.863915327Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\t/src/a/a_test.go:11 +0x15\n"}
+{"Time":"2026-12-05T10:47:15.863917827Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"testing.tRunner(0x735b46dc488, 0x6d5d60)\n"}
+{"Time":"2026-12-05T10:47:15.863920527Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2195 +0xea\n"}
+{"Time":"2026-12-05T10:47:15.863923428Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-05T10:47:15.863926028Z","Action":"output","Package":"example.com/exit/a","Test":"TestExits","Output":"\t/usr/local/go/src/testing/testing.go:2260 +0x4d4\n"}
+{"Time":"2026-12-05T10:47:15.864452949Z","Action":"fail","Package":"example.com/exit/a","Test":"TestExits","Elapsed":0}
+{"Time":"2026-12-05T10:47:15.86448525Z","Action":"output","Package":"example.com/exit/a","Output":"FAIL\texample.com/exit/a\t0.006s\n","OutputType":"frame"}
+{"Time":"2026-12-05T10:47:15.86449625Z","Action":"fail","Package":"example.com/exit/a","Elapsed":0.006}

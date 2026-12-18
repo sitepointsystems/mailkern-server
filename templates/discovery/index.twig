@@ -1,0 +1,87 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# eDiscovery (M8.4, #469): the case, the mailboxes, the conditions; the hits a page at a time; the export of the same
+   query as a ZIP. Owners only; every search and export is in the audit log. #}
+{% macro carry(values, chosen, cursor) %}
+  {% for f in ['case', 'text', 'from', 'to', 'subject', 'after', 'before', 'held'] %}<input type="hidden" name="{{ f }}" value="{{ values[f] }}">{% endfor %}
+  {% for id, i in chosen %}<input type="hidden" name="mailboxes[]" value="{{ id }}">{% endfor %}
+  {% if cursor %}<input type="hidden" name="cursor" value="{{ cursor }}">{% endif %}
+{% endmacro %}
+{% block content %}
+  {% import _self as d %}
+  {{ include('resource/_tenant.twig') }}
+  {{ ui.page_header('eDiscovery', 'Search the mail of every mailbox of this tenant for a case, what litigation holds kept included, and export it. Each search and export is in the audit log with its case.', null, null) }}
+
+  <div class="card mb-4 max-w-3xl"><div class="card-body">
+    {% if errors[''] is defined %}<div class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</div>{% endif %}
+    <form method="post" action="{{ base }}" novalidate data-discovery-form>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      {{ ui.field({name: 'case', label: 'Case', type: 'text', max: 255, required: true, help: 'The case or matter reference this search is for. It goes into the audit log.'}, values, errors) }}
+      <div class="field" data-field="mailboxes">
+        <label for="f-mailboxes">Mailboxes</label>
+        <select id="f-mailboxes" name="mailboxes[]" multiple size="6">
+          {% for c in choices %}<option value="{{ c.id }}" {{ chosen[c.id] is defined ? 'selected' : '' }}>{{ c.label }}</option>{% endfor %}
+        </select>
+        <p class="muted mt-1 text-xs">Choose none to search all of them, deleted mailboxes included while their mail is kept.</p>
+        <p class="field-error" id="e-mailboxes" data-error-for="mailboxes" {{ errors.mailboxes ?? false ? '' : 'hidden' }}>{{ errors.mailboxes ?? '' }}</p>
+      </div>
+      {{ ui.field({name: 'text', label: 'Words anywhere', type: 'text', max: 1000, help: 'In the text, the subject or the addresses. Words match as the start of a word; put a phrase in "quotes".'}, values, errors) }}
+      <div class="grid gap-x-4 sm:grid-cols-3">
+        {{ ui.field({name: 'from', label: 'From', type: 'text', max: 1000}, values, errors) }}
+        {{ ui.field({name: 'to', label: 'To, Cc or Bcc', type: 'text', max: 1000}, values, errors) }}
+        {{ ui.field({name: 'subject', label: 'Subject', type: 'text', max: 1000}, values, errors) }}
+      </div>
+      <div class="grid gap-x-4 sm:grid-cols-3">
+        {{ ui.field({name: 'after', label: 'Came in on or after', type: 'date'}, values, errors) }}
+        {{ ui.field({name: 'before', label: 'Came in before', type: 'date'}, values, errors) }}
+        {{ ui.field({name: 'held', label: 'What litigation holds kept', type: 'select', options: {'include': 'Search it too', 'only': 'Search only that', 'exclude': 'Leave it out'}}, values, errors) }}
+      </div>
+      <div class="mt-4 flex gap-2">
+        <button class="btn-primary" data-search>Search</button>
+      </div>
+    </form>
+  </div></div>
+
+  {% if found %}
+    <div class="card mb-4" data-discovery-results><div class="card-body">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-base font-semibold">Found for {{ found.case }}</h2>
+        <form method="post" action="{{ base }}/export" data-discovery-export>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          {{ d.carry(values, chosen, values.cursor) }}
+          <button class="btn-secondary btn-sm">Export as ZIP</button>
+        </form>
+      </div>
+      <p class="muted mb-3 text-xs" data-discovery-counts>{{ found.mailboxes }} mailboxes; {{ found.examined }} messages looked at in this step{% if found.unreadable > 0 %}, {{ found.unreadable }} could not be read{% endif %}. The ZIP holds up to 200 messages from where this page started; its manifest.json says where the next part starts.</p>
+      {% if found.data is empty %}
+        {{ ui.empty_state(found.next_cursor ? 'Nothing in this step. Go on to search the rest.' : 'No message meets the search.') }}
+      {% else %}
+        <div class="sm:overflow-x-auto">
+          <table class="table" data-hits>
+            <thead><tr><th scope="col">Mailbox</th><th scope="col">Where</th><th scope="col">From</th><th scope="col">Subject</th><th scope="col">Came in</th></tr></thead>
+            <tbody>
+            {% for h in found.data %}
+              <tr data-hit="{{ h.ref }}" data-area="{{ h.area }}">
+                <td>{{ h.mailbox_address }}</td>
+                <td>{{ h.folder }}{% if h.area == 'held' %} <span class="badge" title="Removed {{ h.removed_at }}, kept by a litigation hold">Kept by hold</span>{% endif %}</td>
+                <td class="break-all">{{ h.from }}</td>
+                <td>{{ h.subject }}{% if h.has_attachment %} <span class="muted text-xs">(attachment)</span>{% endif %}</td>
+                <td class="whitespace-nowrap"><time datetime="{{ h.received_at }}">{{ h.received_at }}</time></td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if found.next_cursor %}
+        <form method="post" action="{{ base }}" class="mt-4" data-discovery-next>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          {{ d.carry(values, chosen, found.next_cursor) }}
+          <button class="btn-secondary">Next</button>
+        </form>
+      {% endif %}
+    </div></div>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,18 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{# Cancel an import of mail into a mailbox (M8.5 slice I4): says what happens before it does. #}
+<div class="card-body" data-confirm="cancel-import">
+  {% if error %}
+    <h2>Cancel the import</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Cancel the import from {{ source_labels[import.source] ?? import.source }}?</h2>
+    <p class="muted mt-2">Nothing more comes over, and Mailkern drops its sign-in{{ import.source == 'imap' ? ' and the password' : '' }} at once. The {{ import.progress.messages|number_format }} {{ import.progress.messages == 1 ? 'message' : 'messages' }} that came over stay in the mailbox, and nothing is deleted at the source. A new import later brings only what is not here yet.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex flex-wrap justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Keep it</button>
+      <button class="btn-danger">Cancel import</button>
+    </form>
+  {% endif %}
+</div>

@@ -1,0 +1,271 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the form has an Aliases field that says they only receive",
+      "ok": true,
+      "detail": {
+        "help": " Aliases Other addresses whose mail lands in this mailbox, one per line; at most 20, each in one of this tenant's mail domains. They receive only: logins and sending use the mailbox's own address. Within a minute the mail server knows a change. "
+      }
+    },
+    {
+      "name": "desktop: the row shows the address, both aliases in lower case, the quota and the protocols",
+      "ok": true,
+      "detail": {
+        "text": "one@mailboxes-proof-desktop.example hello@mailboxes-proof-desktop.examplesales@mailboxes-proof-desktop.example Active 512 MiB 500 an hour · 2,000 a day imapsmtp 7 Dec 2026, 10:13 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the row menu offers Edit, App passwords and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "App passwords",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the edit form holds the aliases, one a line",
+      "ok": true,
+      "detail": {
+        "aliases": "hello@mailboxes-proof-desktop.example\nsales@mailboxes-proof-desktop.example"
+      }
+    },
+    {
+      "name": "desktop: a refused alias is named on the Aliases field",
+      "ok": true,
+      "detail": {
+        "error": "elsewhere.example.org is not one of this tenant's mail domains."
+      }
+    },
+    {
+      "name": "desktop: the saved row shows the new aliases, 1 GiB and POP3",
+      "ok": true,
+      "detail": {
+        "text": "one@mailboxes-proof-desktop.example hello@mailboxes-proof-desktop.exampleinfo@mailboxes-proof-desktop.example Active 1024 MiB 500 an hour · 2,000 a day imappop3smtp 7 Dec 2026, 10:13 UTC ⋮"
+      }
+    },
+    {
+      "name": "desktop: the App passwords page of the mailbox opens, empty",
+      "ok": true,
+      "detail": {
+        "heading": "App passwords",
+        "of": "one@mailboxes-proof-desktop.example"
+      }
+    },
+    {
+      "name": "desktop: the empty page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the new app password is shown once, in five groups of four",
+      "ok": true,
+      "detail": {
+        "modalText": " Copy the app password This is the only time the app password \"Phone\" is shown. Type it into that device's mail app as the password, with the mailbox's address as the user name. Mailkern keeps only a "
+      }
+    },
+    {
+      "name": "desktop: the password modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "desktop: reloaded, the page no longer has the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the row names it and says it was never used",
+      "ok": true,
+      "detail": {
+        "text": "Phone Never 7 Dec 2026, 10:13 UTCby operator@example.com ⋮"
+      }
+    },
+    {
+      "name": "desktop: its row menu offers Revoke",
+      "ok": true,
+      "detail": {
+        "revokeItems": [
+          "Revoke"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the modal asks before revoking and says what happens",
+      "ok": true,
+      "detail": {
+        "revokeText": " Revoke the app password \"Phone\"? Within five minutes the mail server refuses it, and the device or app that uses it can no longer log in. Its mail stays in the mailbox. The mailbox's own password and"
+      }
+    },
+    {
+      "name": "desktop: the revoke modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "desktop: revoked: the toast says so and the list is empty again",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "App password revoked. Within five minutes the mail server refuses it; the device has to be given a new one."
+        ]
+      }
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the form has an Aliases field that says they only receive",
+      "ok": true,
+      "detail": {
+        "help": " Aliases Other addresses whose mail lands in this mailbox, one per line; at most 20, each in one of this tenant's mail domains. They receive only: logins and sending use the mailbox's own address. Within a minute the mail server knows a change. "
+      }
+    },
+    {
+      "name": "phone: the row shows the address, both aliases in lower case, the quota and the protocols",
+      "ok": true,
+      "detail": {
+        "text": "one@mailboxes-proof-phone.example hello@mailboxes-proof-phone.examplesales@mailboxes-proof-phone.example Active 512 MiB 500 an hour · 2,000 a day imapsmtp 7 Dec 2026, 10:13 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the row menu offers Edit, App passwords and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "App passwords",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the edit form holds the aliases, one a line",
+      "ok": true,
+      "detail": {
+        "aliases": "hello@mailboxes-proof-phone.example\nsales@mailboxes-proof-phone.example"
+      }
+    },
+    {
+      "name": "phone: a refused alias is named on the Aliases field",
+      "ok": true,
+      "detail": {
+        "error": "elsewhere.example.org is not one of this tenant's mail domains."
+      }
+    },
+    {
+      "name": "phone: the saved row shows the new aliases, 1 GiB and POP3",
+      "ok": true,
+      "detail": {
+        "text": "one@mailboxes-proof-phone.example hello@mailboxes-proof-phone.exampleinfo@mailboxes-proof-phone.example Active 1024 MiB 500 an hour · 2,000 a day imappop3smtp 7 Dec 2026, 10:13 UTC ⋮"
+      }
+    },
+    {
+      "name": "phone: the App passwords page of the mailbox opens, empty",
+      "ok": true,
+      "detail": {
+        "heading": "App passwords",
+        "of": "one@mailboxes-proof-phone.example"
+      }
+    },
+    {
+      "name": "phone: the empty page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the new app password is shown once, in five groups of four",
+      "ok": true,
+      "detail": {
+        "modalText": " Copy the app password This is the only time the app password \"Phone\" is shown. Type it into that device's mail app as the password, with the mailbox's address as the user name. Mailkern keeps only a "
+      }
+    },
+    {
+      "name": "phone: the password modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "vw": 390
+      }
+    },
+    {
+      "name": "phone: reloaded, the page no longer has the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the row names it and says it was never used",
+      "ok": true,
+      "detail": {
+        "text": "Phone Never 7 Dec 2026, 10:13 UTCby operator@example.com ⋮"
+      }
+    },
+    {
+      "name": "phone: its row menu offers Revoke",
+      "ok": true,
+      "detail": {
+        "revokeItems": [
+          "Revoke"
+        ]
+      }
+    },
+    {
+      "name": "phone: the modal asks before revoking and says what happens",
+      "ok": true,
+      "detail": {
+        "revokeText": " Revoke the app password \"Phone\"? Within five minutes the mail server refuses it, and the device or app that uses it can no longer log in. Its mail stays in the mailbox. The mailbox's own password and"
+      }
+    },
+    {
+      "name": "phone: the revoke modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "vw": 390
+      }
+    },
+    {
+      "name": "phone: revoked: the toast says so and the list is empty again",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "App password revoked. Within five minutes the mail server refuses it; the device has to be given a new one."
+        ]
+      }
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 SitePoint Systems ApS -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The placeholder of the web client (work item #688): served until a release of the client is built in. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Mailkern webmail</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/placeholder-17dfd18e.css">
+  <script type="module" src="/assets/placeholder-fc832250.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Mailkern webmail</h1>
+    <p class="lead">The web client is not installed on this server yet. This page proves its route: it is served from the mail host, beside JMAP, and shows the JMAP session of the mailbox you sign in with.</p>
+
+    <section id="loading" aria-live="polite">Loading…</section>
+
+    <section id="signin" hidden>
+      <h2>Sign in to your mailbox</h2>
+      <form id="signin-form" autocomplete="on">
+        <label for="address">Email address</label>
+        <input id="address" name="username" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button id="signin-button" type="submit">Sign in</button>
+        <p id="signin-error" class="error" role="alert"></p>
+      </form>
+      <p>Use the mailbox's own password. An app password does not sign in here.</p>
+    </section>
+
+    <section id="session" hidden>
+      <h2>Your JMAP session</h2>
+      <p id="route-ok" class="ok">The route works: this page and JMAP share one origin.</p>
+      <ul id="warnings" class="warnings" role="alert" hidden></ul>
+      <dl>
+        <dt>Signed in as</dt><dd id="who"></dd>
+        <dt>Session ends at the latest</dt><dd id="ends"></dd>
+        <dt>JMAP user name</dt><dd id="username"></dd>
+        <dt>JMAP API</dt><dd id="api"></dd>
+        <dt>Accounts</dt><dd><ul id="accounts"></ul></dd>
+        <dt>Capabilities</dt><dd><ul id="capabilities"></ul></dd>
+        <dt>State</dt><dd id="state"></dd>
+      </dl>
+      <details>
+        <summary>The whole session</summary>
+        <pre id="raw"></pre>
+      </details>
+      <div class="actions">
+        <button id="signout" type="button">Sign out</button>
+        <a href="/jmap/account">Your password and app passwords</a>
+      </div>
+    </section>
+
+    <section id="failure" hidden role="alert">
+      <h2>Something is wrong</h2>
+      <p id="failure-text" class="error"></p>
+      <button id="retry" type="button">Try again</button>
+    </section>
+
+    <noscript>
+      <section>This page needs JavaScript. Your password and app passwords can be managed without it at <a href="/jmap/account">/jmap/account</a>.</section>
+    </noscript>
+  </main>
+</body>
+</html>

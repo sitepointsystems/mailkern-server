@@ -1,0 +1,11 @@
+From: Bank <notice@bank.example>
+To: one@example.com
+Subject: mailkern verify now
+Date: Sat, 05 Dec 2026 10:00:00 +0000
+Message-ID: <phish.1@bank.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>p { color: red } .x { display: none }</style><script>var x = "a long script that is not visible text at all, not even a little";</script></head>
+<body><!-- a comment that is not shown either, however long it is --><p>Verify:</p>
+<a href="https://login.attacker.example/bank">https://www.bank.example/login</a></body></html>

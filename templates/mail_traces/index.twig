@@ -1,0 +1,72 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# Mail traces (M5.4): the tenant's received messages, newest first, searched by address, Message-ID, outcome and time. Read-only. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  {{ ui.page_header('Mail traces', 'What the mail server did with each message it received for ' ~ parent.name ~ ' while its traces are kept (30 days unless set longer): who sent it, to whom, the checks, the spam verdict and where it went. Open one to see its timeline.', null, null) }}
+
+  <form method="get" action="{{ base }}" class="mb-3 flex flex-wrap items-end gap-2" role="search" aria-label="Open a trace" data-open-trace>
+    <div class="field mb-0">
+      <label for="f-trace">Open a trace by its id</label>
+      <input id="f-trace" type="text" name="trace" value="{{ form.trace }}" maxlength="40" spellcheck="false" placeholder="tr_…" class="w-80 max-w-full"{% if errors.trace is defined %} aria-invalid="true" aria-describedby="e-trace"{% endif %}>
+    </div>
+    <button class="btn-secondary">Open</button>
+    {% if errors.trace is defined %}<p class="field-error w-full" id="e-trace" data-error-for="trace">{{ errors.trace }}</p>{% endif %}
+  </form>
+  <p class="muted mb-4 text-xs">The id is in the mail server's reply to the sender (for example "250 2.0.0 queued as tr_….1") and in a bounce.</p>
+
+  <form method="get" action="{{ base }}" class="card mb-4" role="search" aria-label="Search mail traces" data-search>
+    <div class="card-body grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+      {% for f in [
+        {name: 'recipient', label: 'To', type: 'email', max: 254, help: 'One of this tenant\'s addresses, exactly.'},
+        {name: 'sender', label: 'From (envelope sender)', type: 'email', max: 254, help: 'Exactly as it was sent: the address bounces go to.'},
+        {name: 'message_id', label: 'Message-ID', type: 'text', max: 255, help: 'Without the angle brackets.'},
+      ] %}{{ ui.field(f, form, errors) }}{% endfor %}
+      {{ ui.field({name: 'outcome', label: 'Outcome', type: 'select', options: {'': 'Any outcome'}|merge(filter_outcomes)}, form, errors) }}
+      {{ ui.field({name: 'since', label: 'First event from (UTC)', type: 'datetime'}, form, errors) }}
+      {{ ui.field({name: 'until', label: 'Until (UTC)', type: 'datetime'}, form, errors) }}
+      {% if errors[''] is defined or errors.cursor is defined or errors.limit is defined %}
+        <p class="alert-error sm:col-span-2 lg:col-span-3" role="alert" data-form-error>{{ errors[''] ?? errors.cursor ?? errors.limit }}</p>
+      {% endif %}
+      <div class="flex gap-2 sm:col-span-2 lg:col-span-3">
+        <button class="btn-primary">Search</button>
+        {% if searched %}<a class="btn-ghost" href="{{ base }}" data-clear>Clear</a>{% endif %}
+      </div>
+    </div>
+  </form>
+
+  {% if errors is not empty %}
+    {# nothing searched: the form says what to fix #}
+  {% elseif rows is empty %}
+    {% set mail_domains = (parent.tabs|filter(t => t.key == 'mail_domains')|first).href ?? null %}
+    {{ ui.empty_state(searched ? 'No message matches.' : 'No messages yet. Each message the mail server receives for this tenant\'s mail domains is traced here.', not searched and mail_domains ? {href: mail_domains, label: 'Open mail domains', primary: false} : null) }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="mail_traces">
+        {# On a phone, From and To fold under the time: three narrow address columns would break a letter a line. #}
+        <thead><tr><th scope="col">Received</th><th scope="col" class="hidden sm:table-cell">From</th><th scope="col" class="hidden sm:table-cell">To</th><th scope="col">Outcome</th><th scope="col" class="text-right">Score</th><th scope="col" class="hidden text-right sm:table-cell">Events</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          {% set from %}{% if row.sender %}{{ row.sender }}{% else %}<span class="muted">null sender</span>{% endif %}{% endset %}
+          {% set to %}{% for a in row.recipients %}{{ a }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">None accepted</span>{% endfor %}{% if row.more > 0 %} <span class="muted text-xs" data-more>and {{ row.more }} more</span>{% endif %}{% endset %}
+          <tr data-row="{{ row.trace_id }}">
+            <td><a class="whitespace-nowrap underline" href="{{ row.href }}" data-received>{{ row.first_at|date('j M Y, H:i:s', 'UTC') }}</a>
+              <div class="mt-1 break-words text-xs sm:hidden" data-folded><p>From {{ from }}</p><p>To {{ to }}</p></div></td>
+            <td class="hidden break-words sm:table-cell">{{ from }}</td>
+            <td class="hidden break-words sm:table-cell" data-recipients>{{ to }}</td>
+            <td>{% if row.outcome %}{{ ui.badge(row.outcome, outcomes[row.outcome] ?? row.outcome) }}{% else %}<span class="muted">Not yet</span>{% endif %}{% if row.virus ?? false %} <span data-virus-found>{{ ui.badge('virus', 'Virus') }}</span>{% endif %}</td>
+            <td class="text-right tabular-nums" data-score>{{ row.score ?? '—' }}</td>
+            <td class="hidden text-right tabular-nums sm:table-cell">{{ row.events }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  {% if next_href or first_href %}
+    <p class="mt-4 flex gap-2">
+      {% if first_href %}<a class="btn-ghost btn-sm" href="{{ first_href }}" data-first-page>First page</a>{% endif %}
+      {% if next_href %}<a class="btn-secondary btn-sm" href="{{ next_href }}" data-next-page>Next page</a>{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,3 @@
+go test fuzz v1
+string("multipart/signed (c); protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=----=_x; boundary=again;")
+bool(false)

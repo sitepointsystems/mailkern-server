@@ -1,0 +1,7 @@
+{# Add member for an address that already has an account: it is attached as it is, with nothing to hand
+   over and no detail about the account. data-refresh-list: the list gets the new row when this closes. #}
+<div class="card-body" data-member-added data-refresh-list>
+  <h2>Member added</h2>
+  <p class="muted mt-2">{{ email }} reaches this tenant now as {{ role }}. They sign in as they already do.</p>
+  <div class="mt-4 flex justify-end"><button type="button" class="btn-primary" data-modal-close>Close</button></div>
+</div>

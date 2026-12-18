@@ -1,0 +1,66 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The CSV import of suppressions: paste the text or choose a file (app.js reads it into the text box, so the
+   form posts text), a reason and note for rows without one, and after an import the report with every
+   skipped row and why. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Suppressions</a></p>
+  {{ ui.page_header(title, 'Suppress many addresses at once, from a CSV file another provider or a spreadsheet exported.', null, null) }}
+
+  {% if report %}
+    <div class="card mb-4" data-import-report><div class="card-body">
+      <h2 class="mb-3">What the import did</h2>
+      <dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+        <div><dt class="muted">Rows read</dt><dd data-report="rows">{{ report.rows }}</dd></div>
+        <div><dt class="muted">Added</dt><dd data-report="added">{{ report.added }}</dd></div>
+        <div><dt class="muted">Already suppressed</dt><dd data-report="already_suppressed">{{ report.already_suppressed }}</dd></div>
+        <div><dt class="muted">Skipped</dt><dd data-report="skipped">{{ report.skipped|length }}</dd></div>
+      </dl>
+      {% if report.skipped is not empty %}
+        <p class="muted mb-2 mt-4 text-sm">These rows were not imported. Correct them in the file and import it again: what is already suppressed stays as it is.</p>
+        <div class="sm:overflow-x-auto">
+          <table class="table max-sm:block" data-skipped>
+            <thead class="max-sm:hidden"><tr><th scope="col">Line</th><th scope="col">Value</th><th scope="col">Why</th></tr></thead>
+            <tbody class="max-sm:block">
+            {% for s in report.skipped %}
+              <tr class="max-sm:block max-sm:border-t max-sm:py-2" data-skipped-row="{{ s.code }}">
+                <td class="max-sm:block max-sm:border-0 max-sm:py-1"><span class="muted text-xs sm:hidden">Line </span>{{ s.line }}</td>
+                <td class="max-sm:block max-sm:border-0 max-sm:py-1"><code class="text-xs break-all">{{ s.value }}</code></td>
+                <td class="max-sm:block max-sm:border-0 max-sm:py-1">{{ s.message }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      <p class="mt-4"><a class="btn-secondary" href="{{ base }}">Back to suppressions</a></p>
+    </div></div>
+  {% endif %}
+
+  <div class="card max-w-2xl"><div class="card-body">
+    {% if errors[''] is defined %}<div class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</div>{% endif %}
+    <form method="post" action="{{ base }}/import" novalidate data-validate data-import-form>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <div class="field" data-field="file">
+        <label for="f-file">CSV file</label>
+        <input id="f-file" type="file" accept=".csv,text/csv,text/plain" data-file-into="#f-csv">
+        <p class="muted mt-1 text-xs">The file is read in your browser into the box below; you can also paste the text there.</p>
+      </div>
+      <div class="field" data-field="csv">
+        <label for="f-csv">CSV text</label>
+        <textarea id="f-csv" name="csv" rows="10" required spellcheck="false" class="font-mono text-xs"
+          placeholder="email,reason,note&#10;name@example.com,hard_bounced,From the old provider"
+          {% if errors.csv ?? false %}aria-invalid="true" aria-describedby="e-csv"{% endif %}>{{ values.csv }}</textarea>
+        <p class="muted mt-1 text-xs">A header row with the columns email, reason and note (any order, other columns are ignored), or one address per line. Commas or semicolons. At most 10,000 rows and 2 MB.</p>
+        <p class="field-error" id="e-csv" data-error-for="csv" {{ errors.csv ?? false ? '' : 'hidden' }}>{{ errors.csv ?? '' }}</p>
+      </div>
+      {{ ui.field({name: 'reason', label: 'Reason for rows without one', type: 'select', options: reasons}, values, errors) }}
+      {{ ui.field({name: 'note', label: 'Note for rows without one', type: 'text', max: 500, help: 'Optional, for example where the list came from.'}, values, errors) }}
+      <div class="mt-6 flex gap-2">
+        <button class="btn-primary">Import</button>
+        <a href="{{ base }}" class="btn-secondary">Cancel</a>
+      </div>
+    </form>
+  </div></div>
+{% endblock %}

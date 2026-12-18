@@ -1,0 +1,16 @@
+{# Cancel a queued message: it is not sent, and that cannot be undone (send it again instead). #}
+<div class="card-body" data-confirm="cancel">
+  {% if error %}
+    <h2>Cancel sending</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Cancel the message to {{ to }}?</h2>
+    <p class="muted mt-2">"{{ subject }}" will not be sent to {{ to }}. This cannot be undone: to send it later, send it again. Other recipients of the same submission are not affected.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Keep it</button>
+      <button class="btn-danger">Cancel sending</button>
+    </form>
+  {% endif %}
+</div>

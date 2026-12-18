@@ -1,0 +1,1476 @@
+openapi: 3.1.0
+info:
+  title: Mailkern internal API for the mail server
+  version: 1.0.0
+  description: |
+    The control-plane contract of docs/MAILSERVER.md, section 1: what mk-mail asks the PHP side. It is not part of the
+    public API (openapi/mailkern.yaml) and has no MCP tools.
+
+    - Where: only on the internal port (MAILSERVER_INTERNAL_PORT, 8081), which only the container network reaches. On
+      the public port every /internal/ path answers 404 as if it did not exist.
+    - Authentication: `Authorization: Bearer` with the service token, MAILSERVER_SERVICE_TOKEN (at least 32
+      characters), compared in constant time. Without a token set the internal API is off and answers 404.
+    - Every answer has `Cache-Control: no-store`. mk-mail caches the answers in memory only, for the times section 1
+      gives.
+    - The answers name a mailbox's and tenant's store ids: the UUIDs of their directories in mk-mail's store.
+
+    This is part 1 (work item #416): the login check, the recipient and domain lookups; the DKIM keys (#428); the
+    outbound call (#429), with the mailbox's send limits and pause (#432); and the delivery reports for mailbox
+    senders (#431); the mail trace's events (#415); a mailbox owner's browser sessions (#687, /internal/v1/web-sessions);
+    the import engine's progress reports (#896, /internal/v1/mailbox-imports).
+    The change feed, usage and erasure calls come with the slices that need them.
+servers:
+  - url: http://web:8081
+paths:
+  /internal/v1/auth:
+    post:
+      operationId: internalAuth
+      summary: Check a mail client's login
+      description: |
+        A mailbox's address and password, for a protocol. 401 for any wrong address or password, the same answer and
+        the same cost either way. Only with the right password: 403 when the tenant is suspended, the mailbox paused,
+        or the protocol not allowed. mk-mail caches only successes, as an HMAC of the username and the password.
+
+        For `smtp` only (M2.8, the logins Haraka took): the password may be an API key, with any username. A live key
+        with `smtp:send` is answered with a `KeyLogin` (its id, its tenant and the domains it may send from); a live key
+        without the scope is 403 `missing_scope`; anything else goes on to the mailbox check. mk-mail never caches a
+        key's login.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password, protocol]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 254 }
+                password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+                protocol: { type: string, pattern: "^[a-z][a-z0-9]{0,31}$", description: "imap, pop3, smtp, jmap, caldav, or a protocol one of the extensions declares (GET /internal/v1/extensions)" }
+                remote_ip: { type: string, maxLength: 45 }
+      responses:
+        '200':
+          description: The login is right.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/Mailbox' }
+                  - { $ref: '#/components/schemas/KeyLogin' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/recipients/{address}:
+    get:
+      operationId: internalRecipient
+      summary: Look up a recipient
+      description: |
+        Is the address a mailbox here? 200 with the mailbox. 404 with code `unknown_recipient` when the domain is
+        local but has no such mailbox (SMTP 550 5.1.1), `not_local` when the domain is not ours or does not take
+        inbound mail. `accepts_mail` false (a suspended tenant): mk-mail answers 451 so the sender retries.
+      x-mailkern-access: service
+      parameters:
+        - name: address
+          in: path
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 254 }
+      responses:
+        '200':
+          description: A mailbox.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Mailbox' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/tenants/{tenant}/directory:
+    get:
+      operationId: internalDirectory
+      summary: Search a tenant's directory
+      description: |
+        Work item #780: the address book a mail server extension lets a phone search (a global address list).
+        The mailboxes of this tenant, and only this tenant, whose address or one of its aliases
+        holds `q` in any case: live mail domains only, deleted mailboxes left out, sorted by address, at most `limit`
+        (default 20, at most 100). An unknown or deleted tenant has an empty list. Nothing here is logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: tenant, in: path, required: true, schema: { type: string, maxLength: 40 } }
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 256 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200':
+          description: The mailboxes found.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Directory' }
+  /internal/v1/stores/{store_tenant}/principals:
+    get:
+      operationId: internalPrincipals
+      summary: The principals of sharing in one tenant's mail store
+      description: |
+        M8.2b (work item #941): who exists for shared mailboxes and delegation (mk-mail's internal/acl). The tenant is
+        named by its mail store id, the directory its mail is kept under, because that is what mk-mail's store knows.
+        Every live mailbox of that tenant, and of no other, in a live mail domain, sorted by address: the shared ones
+        with their live members, and the others, which are the mailboxes that can log in. mk-mail keeps the answer for
+        60 seconds, so a change of members or a deleted mailbox takes effect within that time. 404 `unknown_store` when
+        no live tenant has the store; 409 `too_many_principals` past 10,000 mailboxes, and mk-mail then shares nothing
+        in the tenant. Nothing here is logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' } }
+      responses:
+        '200':
+          description: The tenant's principals.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Principals' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /internal/v1/stores/{store_tenant}/retention:
+    get:
+      operationId: internalRetention
+      summary: The retention policy and litigation holds of one tenant's mail store
+      description: |
+        M8.3 (work item #468): what mk-mail's internal/retention applies to the tenant's mailboxes. The days are the
+        ones that apply, the tenant's own settings, its parent's or Mailkern's defaults (`mail_trash_days`,
+        `mail_junk_days` and `mail_days` of the tenant's retention). `hold` puts every mailbox on hold;
+        `held_mailboxes` names the others on hold by their store ids. Past 10,000 held mailboxes the answer is `hold`
+        true. mk-mail asks every minute; while it has no fresh answer, or for a store no live tenant has (404
+        `unknown_store`), it keeps everything as if on hold and removes nothing by age. Nothing here is logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' } }
+      responses:
+        '200':
+          description: The tenant's policy and holds.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Retention' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/domains/{domain}:
+    get:
+      operationId: internalDomain
+      summary: Look up a mail domain
+      description: 200 when the domain takes inbound mail here; 404 `not_local` otherwise.
+      x-mailkern-access: service
+      parameters:
+        - name: domain
+          in: path
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 253 }
+      responses:
+        '200':
+          description: A local mail domain.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/dkim-keys/{domain}:
+    get:
+      operationId: internalDkimKeys
+      summary: The keys to sign a domain's mail with
+      description: |
+        M2.2 (work item #428). The private DKIM keys of a live mail domain, inbound on or off: per algorithm the
+        newest key whose DNS record the last check found, so every signature has a published key. No key is an answer
+        too (`keys` empty): the domain's mail is then not signed. 404 `not_local` when the domain is not a live mail
+        domain here. mk-mail keeps the keys in memory only, for 15 minutes (60 while this API does not answer), and
+        never writes or logs them.
+      x-mailkern-access: service
+      parameters:
+        - name: domain
+          in: path
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 253 }
+      responses:
+        '200':
+          description: The signing keys.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DkimKeys' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/outbound:
+    post:
+      operationId: internalOutbound
+      summary: Send a submitted message to recipients on other domains
+      description: |
+        M2.3 (work item #429; docs/MAILSERVER.md section 5, "Relay"). mk-mail posts a message a mailbox submitted on 587
+        or 465, already DKIM-signed, with the recipients that are not on this server. It goes into the existing sending
+        path, the same as `smtp.submit`: the tenant's verified sending domain of the sender's domain and that domain's
+        own SES connection (decision D7), one stored body and one message per recipient, suppressions, the ledger,
+        webhooks and the SMTP usage count. mk-mail answers the client 250 only after this answered 201.
+
+        The body is the message itself (`message/rfc822`, at most 10 MiB, 7-bit or UTF-8, CRLF line ends); the envelope
+        is in the headers. `Mailkern-Trace-Id` is the message's trace id and the idempotency key: a call repeated after
+        a timeout stores the message once. The message is never logged.
+
+        Refusals: 403 `sender_not_allowed` (the mailbox is gone, paused, may not use SMTP, or its tenant is suspended)
+        and `sender_not_owned` (the envelope sender is neither the mailbox nor one of its live aliases, M5.2b); 409 when the tenant may not send; 413; 415;
+        422 when the message or the domain cannot be sent (no verified sending domain, the From header on another
+        domain, too many recipients, not 7-bit or UTF-8). mk-mail maps 4xx refusals to SMTP 5xx and anything else to
+        451, so the client tries again.
+
+        The mailbox's send limits and pause (M2.6, work item #432): 403 `sending_paused` while the mailbox is paused
+        for sending (SMTP 550 5.7.1), and also for the submission that pauses it; 429 `send_limit` when the recipients
+        do not fit in its hourly or daily limit (SMTP 452 4.5.3, so the client tries again later). The detail says
+        which, in words. A repeated call with the same trace id is not counted again.
+      x-mailkern-access: service
+      parameters:
+        - { name: Mailkern-Account, in: header, required: false, schema: { type: string, maxLength: 254 }, description: 'The address of the mailbox that logged in. Exactly one of this and Mailkern-Api-Key.' }
+        - { name: Mailkern-Api-Key, in: header, required: false, schema: { type: string, maxLength: 64 }, description: 'M2.8: the public id of the API key that logged in. It must still be live and hold smtp:send (403 sender_not_allowed otherwise); the message then goes through smtp.submit''s path, which checks the sender''s domain against the tenant''s sending domains and the key''s.' }
+        - { name: Mailkern-Mail-From, in: header, required: true, schema: { type: string, maxLength: 254 }, description: 'MAIL FROM: the mailbox''s own address or one of its live aliases (M5.2b; the message is then sent from the alias''s domain), or for a key an address on a domain it may use.' }
+        - { name: Mailkern-Sent-As, in: header, required: false, schema: { type: string, maxLength: 254 }, description: 'M8.2d: the message is sent as or on behalf of another mailbox, whose address this is, equal to Mailkern-Mail-From. mk-mail checked the right (a shared mailbox''s member, or "p" on the mailbox''s Inbox); here it must be a live mailbox of the sender''s own tenant other than the sender, taking mail. It is then sent from that address with the sender''s limits and recorded as the sender''s. Otherwise 403 sender_not_owned, as for an address the mailbox does not own.' }
+        - { name: Mailkern-Rcpt-To, in: header, required: true, schema: { type: string, maxLength: 13000 }, description: 'The recipients on other domains, separated by commas, at most 50.' }
+        - { name: Mailkern-Trace-Id, in: header, required: true, schema: { type: string, pattern: '^tr_[A-Z2-7]{26}\.[1-9][0-9]{0,6}$' }, description: The message's trace id. }
+      requestBody:
+        required: true
+        content:
+          message/rfc822:
+            schema: { type: string, maxLength: 10485760 }
+      responses:
+        '201':
+          description: Stored for sending; each recipient queued or suppressed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Outbound' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /internal/v1/reports:
+    get:
+      operationId: internalReports
+      summary: The delivery reports waiting for mailbox senders
+      description: |
+        M2.5 (work item #431; docs/MAILSERVER.md section 5, "Bounces and feedback"). A message a mailbox sent that
+        hard-bounced, was rejected or failed has a `failed` report; one still delayed 24 hours after it was sent has a
+        `delayed` report. mk-mail asks for them every 30 seconds, puts each into the mailbox's Inbox as an RFC 3464
+        delivery status notification, and then confirms it with `…/done`; until then it is answered again. Oldest
+        first, at most `limit` (default 20, at most 50) and at most 56 KiB of answer. `headers` is the original
+        message's header section when it is still stored and at most 8 KiB, otherwise null.
+      x-mailkern-access: service
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50 } }
+      responses:
+        '200':
+          description: The waiting reports.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reports' }
+  /internal/v1/reports/{id}/done:
+    post:
+      operationId: internalReportDone
+      summary: Confirm a delivery report is in the Inbox
+      description: |
+        M2.5. mk-mail confirms a report once its notification is in the inbound spool. A second confirmation is 204 too;
+        404 `not_found` for an unknown id.
+      x-mailkern-access: service
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 40 } }
+      responses:
+        '204': { description: Confirmed. }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/trace-events:
+    post:
+      operationId: internalTraceEvents
+      summary: A batch of mail trace events
+      description: |
+        M1.13 (work item #415; docs/MAILSERVER.md, section 3, "Storage path"). mk-mail's shipper posts the events of its
+        trace journal, a closed segment at a time, in batches of at most 500 events and 1 MiB, and removes the segment
+        once every batch was answered 200. Each event is kept once by `(trace_id, seq)`, so a batch posted again adds
+        nothing. An event that is not valid (an unknown name or field, a bad trace id, address or time, data that is no
+        object or over 16 KiB) is skipped and counted in `skipped`, never the batch. The events are the lines mk-mail
+        writes (mailserver/internal/trace), as they are: `address` and `tenant` only when the event has one.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TraceEvents' }
+      responses:
+        '200':
+          description: The batch is kept.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TraceEventsResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/inbound-reports:
+    post:
+      operationId: internalInboundReports
+      summary: A DMARC or TLS report read from delivered mail
+      description: |
+        M6.5 (work item #455; docs/MAILSERVER.md section 7). mk-mail reads the DMARC aggregate reports (RFC 9990) and
+        SMTP TLS reports (RFC 8460) that arrive as mail in a mailbox, within the limits of mailserver/internal/reportin,
+        and posts each copy's summary from its queue, at most 512 KiB. The mailbox is named by its store ids; `blob` is
+        the stored copy. Kept once per tenant, kind, reporting organisation and report id, and only when the report is
+        about one of the tenant's own live domains: otherwise 200 with `kept` false and the reason (`unknown_mailbox`,
+        `not_own_domain`, `repeat`), so mk-mail removes it from its queue either way. A body out of its form is 422 and
+        is not sent again.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InboundReport' }
+      responses:
+        '200':
+          description: Answered; kept or not.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InboundReportResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions:
+    post:
+      operationId: internalWebSignIn
+      summary: Sign a mailbox owner in for the web client
+      description: |
+        Work item #687 (docs/MAILSERVER.md section 7, "Browser sign-in"). mk-mail's sign-in on the mail host passes the
+        address and the password on. Only the mailbox's own password counts, never an app password. 401 for any wrong
+        address or password; only with the right password 403 when the tenant is suspended, the mailbox paused or JMAP
+        not allowed, as for `internalAuth` with `jmap`. 201 gives a new session: the token is in this answer only (the
+        control plane keeps its SHA-256), and mk-mail puts it in the browser's HttpOnly cookie. A 21st session of the
+        mailbox ends its oldest.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 254 }
+                password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+                remote_ip: { type: string, maxLength: 45 }
+      responses:
+        '201':
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebSignIn' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/check:
+    post:
+      operationId: internalWebSessionCheck
+      summary: The live session of a browser's token and its mailbox
+      description: |
+        #687. mk-mail checks a cookie's token and caches the answer for at most 60 seconds. 401 when the session is
+        unknown or ended (12 hours idle, 14 days old, signed out, the password changed, the mailbox deleted); 403 with
+        the login's codes while the mailbox may not log in (the session stays).
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebToken' }
+      responses:
+        '200':
+          description: The session is live.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebSession' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/sign-out:
+    post:
+      operationId: internalWebSignOut
+      summary: End a browser session
+      description: '#687. 204 whether or not the session was live, so signing out twice is no error.'
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebToken' }
+      responses:
+        '204': { description: Signed out. }
+        '400': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/password:
+    post:
+      operationId: internalWebPassword
+      summary: The mailbox owner changes the password
+      description: |
+        #687. The current password is asked again: 422 with `/current_password` `wrong` when it is not the mailbox's own
+        password (mk-mail counts that as a failed login). The new one meets the rules of every mailbox password (422 on
+        `/new_password`). Every other browser session of the mailbox ends; this one stays, and so do the app passwords.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, current_password, new_password]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                current_password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+                new_password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+      responses:
+        '200':
+          description: Changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [web_sessions_ended]
+                properties:
+                  web_sessions_ended: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/app-passwords/list:
+    post:
+      operationId: internalWebAppPasswords
+      summary: The app passwords of the session's mailbox
+      description: '#687. Newest first; never a password, its hash or its selector.'
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebToken' }
+      responses:
+        '200':
+          description: The list.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [app_passwords]
+                properties:
+                  app_passwords: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/WebAppPassword' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/app-passwords/create:
+    post:
+      operationId: internalWebAppPasswordCreate
+      summary: Make an app password for the session's mailbox
+      description: |
+        #687. As `mailbox_app_passwords.create` in the public API: a name of 1 to 100 characters, at most 10 a mailbox
+        (409 `limit_reached`). The password is in this answer only.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, name]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                name: { type: string, minLength: 1, maxLength: 400 }
+      responses:
+        '201':
+          description: Made.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [app_password, password]
+                properties:
+                  app_password: { $ref: '#/components/schemas/WebAppPassword' }
+                  password: { type: string, minLength: 24, maxLength: 24 }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/app-passwords/revoke:
+    post:
+      operationId: internalWebAppPasswordRevoke
+      summary: Revoke an app password of the session's mailbox
+      description: '#687. 404 `not_found` for an id that is not one of this mailbox''s app passwords.'
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, id]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                id: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        '204': { description: Revoked. }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/mailbox-imports:
+    get:
+      operationId: internalImportQueue
+      summary: The imports the engine is to run
+      description: |
+        M8.5 slice I3 (work item #897; docs/MAILSERVER.md section 7). mk-mail's import runner asks every 30 seconds for
+        the imports to run: queued ones, and running ones (picked up again after mk-mail restarts), that hold a
+        refresh token, in a mailbox and tenant that are not deleted; oldest first, at most 100. Each names its source,
+        the store ids of its mailbox, and the source account the sign-in named (null when it named none), which with
+        the source is the engine's origin, so an import repeated for the same account stores nothing twice. An import
+        over IMAP (slice I5, #899) always has its account, `<host>[:<port>]/<user name>`, which tells mk-mail where to
+        connect. No secret is in the answer.
+
+        `app` is the app registered in Microsoft Entra that a Microsoft 365 import signed in with (#1094): mk-mail
+        refreshes its token with that one. Null or left out: the mail server's own app (`MK_MAIL_M365_CLIENT_ID`).
+        An app without a tenant is asked at `organizations`, never at the mail server's own tenant. An app that is
+        not one ends its import as failed (`source_unavailable`). Never set over IMAP.
+
+        `brings` is what the import brings (#1147): always `mail`, and `contacts` for a Microsoft 365 import that
+        brings the account's contacts into its address books too (its sign-in must hold `Contacts.Read`). Null or left
+        out: the mail only. mk-mail understands it from #1147 S1 on; the control plane sends it from S4 on. `archive`
+        is a Microsoft 365 import that reads the Online Archive too (#1116, #1117; a Microsoft preview, its sign-in
+        asked `User.Read.All`): the control plane sends `["mail", "archive"]` only for an import whose owner ticked it,
+        and nothing for any other.
+      x-mailkern-access: service
+      responses:
+        '200':
+          description: The imports to run.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportQueue' }
+  /internal/v1/mailbox-imports/{id}/token:
+    post:
+      operationId: internalImportToken
+      summary: An import's refresh token, for the run about to start
+      description: |
+        M8.5 slice I3 (work item #897). The import's refresh token, opened, for mk-mail's engine to trade for access
+        tokens during one run; over IMAP (slice I5) the password supplied for the import, to log in with. It keeps it
+        in memory only and asks again at the next run. Only while the import is
+        queued or running: 404 `no_token` for one that is paused, has ended or holds none; 404 `not_found` for an
+        unknown import. Answered with `Cache-Control: no-store`; never audited or logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 40 } }
+      responses:
+        '200':
+          description: The token.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [refresh_token]
+                properties:
+                  refresh_token: { type: string, minLength: 1, maxLength: 16384, writeOnly: true }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/mailbox-imports/{id}/progress:
+    post:
+      operationId: internalImportProgress
+      summary: The import engine reports an import's progress
+      description: |
+        M8.5 slice I2 (work item #896; docs/MAILSERVER.md section 7). mk-mail's import engine (mailserver/internal/migrate)
+        reports an import's counts and state while it runs, and when it pauses or ends: `running`; `paused` with
+        `reason` `quota_full` (the mailbox is full); `finished`; `failed` with its reason (`ledger_damaged`,
+        `too_many_folders`, ...). The counts are over every run of the import, as the engine's ledger holds them.
+
+        A queued or running import takes both, and a finished or failed one ends there, its refresh token dropped at
+        once. A paused import takes the counts only (a person paused it while the engine was at work); an ended one
+        takes nothing. The answer is the import's state now, and `go_on`, which is true only while it runs: the engine
+        stops at once on false. `last_error` is the engine's own short description, never content of a message, a
+        folder's name or an address. 404 `not_found` for an unknown import.
+      x-mailkern-access: service
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 40 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImportProgress' }
+      responses:
+        '200':
+          description: The import's state now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportProgressAnswer' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/linked-accounts/capability:
+    get:
+      operationId: internalLinkedAccountsCapability
+      summary: What a mailbox's JMAP session offers for its linked accounts
+      description: |
+        Work item #1060 (mailkern-client's docs/LINKED-ACCOUNTS.md). mk-mail's JMAP server asks for the capability
+        `urn:mailkern:params:jmap:linkedaccounts` it puts on a mailbox's own session and caches it. 404 `unavailable`
+        when this installation has no mail server to test an account with: then the session offers no linked accounts.
+      x-mailkern-access: service
+      responses:
+        '200':
+          description: The capability, as the primary account's accountCapabilities carry it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LinkedAccountsCapability' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/linked-accounts/jmap:
+    post:
+      operationId: internalLinkedAccountsCall
+      summary: A linked accounts method of a mailbox's own JMAP session
+      description: |
+        Work item #1060 (and #1036 for `/signIn` and `/signInStatus`, Google sign-in with the person's own OAuth
+        client, whose client secret is write only like the password). mk-mail's JMAP server hands on one call of
+        `LinkedAccount/get`, `/set`, `/check`, `/signIn` or `/signInStatus` by the
+        mailbox that signed in (its address and store ids, which must name the same live mailbox of kind user, not
+        paused, in an active tenant, with JMAP on; anything else is 403 `may_not_link`). The answer is the method's
+        response arguments (`response`) or its method error (`error`), with SetErrors inside the response as the
+        contract names them. The arguments may hold a password; it is in no answer, log line or audit entry, and a
+        refusal of the body names only pointers and codes.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mailbox, method, arguments]
+              properties:
+                mailbox:
+                  type: object
+                  additionalProperties: false
+                  required: [address, store]
+                  properties:
+                    address: { type: string, minLength: 3, maxLength: 254 }
+                    store:
+                      type: object
+                      additionalProperties: false
+                      required: [tenant, mailbox]
+                      properties:
+                        tenant: { type: string, minLength: 36, maxLength: 36 }
+                        mailbox: { type: string, minLength: 36, maxLength: 36 }
+                method: { type: string, enum: [LinkedAccount/get, LinkedAccount/set, LinkedAccount/check, LinkedAccount/signIn, LinkedAccount/signInStatus] }
+                arguments: { type: object, writeOnly: true }
+      responses:
+        '200':
+          description: The method's answer, or its method error.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  response: { type: object }
+                  error:
+                    type: object
+                    required: [type]
+                    properties:
+                      type: { type: string }
+                      description: { type: string }
+                      properties: { type: array, items: { type: string } }
+                      retryAfter: { type: integer, minimum: 1 }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/linked-accounts/pull:
+    get:
+      operationId: internalLinkedAccountsPull
+      summary: The linked accounts mk-mail pulls and serves
+      description: |
+        Work item #1032 (slice L2 of the live linked accounts; docs/MAILSERVER.md section 7). mk-mail's pull asks every
+        30 seconds for every linked account of a mailbox that is not deleted, of kind user, in an active tenant: active
+        ones it pulls, paused ones it only serves over the owner's JMAP session. Each names the store ids of its mailbox
+        and its own store mailbox, the linked address, the IMAP server and login, how it signs in, the window
+        (`history_months`, null for all of the mail), its state and version (a change of the account starts the pull
+        again), and the quota: the allowance that the copies of all the mailbox's linked accounts share, paused ones
+        included (10 GiB, never more than the mailbox's own quota; #1199). Oldest first, at most 10000. No secret is
+        in the answer.
+      x-mailkern-access: service
+      responses:
+        '200':
+          description: The linked accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [linked_accounts]
+                properties:
+                  linked_accounts:
+                    type: array
+                    maxItems: 10000
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, tenant_store_id, mailbox_store_id, store_id, address, imap, smtp, display_name, username, auth, history_months, state, version, quota]
+                      properties:
+                        id: { type: string, maxLength: 40 }
+                        tenant_store_id: { type: string, minLength: 36, maxLength: 36 }
+                        mailbox_store_id: { type: string, minLength: 36, maxLength: 36 }
+                        store_id: { type: string, minLength: 36, maxLength: 36 }
+                        address: { type: string, maxLength: 254 }
+                        imap:
+                          type: object
+                          additionalProperties: false
+                          required: [host, port]
+                          properties:
+                            host: { type: string, maxLength: 253 }
+                            port: { type: integer, minimum: 1, maximum: 65535 }
+                        smtp:
+                          type: object
+                          additionalProperties: false
+                          required: [host, port, security]
+                          description: Where mail is sent through as the linked address (#1033)
+                          properties:
+                            host: { type: string, maxLength: 253 }
+                            port: { type: integer, minimum: 1, maximum: 65535 }
+                            security: { type: string, enum: [tls, starttls] }
+                        display_name: { type: [string, "null"], maxLength: 256 }
+                        username: { type: string, maxLength: 254 }
+                        auth: { type: string, enum: [password, oauth] }
+                        history_months: { type: [integer, 'null'], minimum: 1, maximum: 600 }
+                        state: { type: string, enum: [active, paused] }
+                        version: { type: integer, minimum: 1 }
+                        quota:
+                          type: object
+                          additionalProperties: false
+                          required: [bytes, messages]
+                          properties:
+                            bytes: { type: integer, minimum: 0, description: 0 is no limit }
+                            messages: { type: integer, minimum: 0, description: 0 is no limit }
+  /internal/v1/linked-accounts/{id}/secret:
+    post:
+      operationId: internalLinkedAccountSecret
+      summary: An active linked account's password or access token, for the sign-in about to happen
+      description: |
+        An account that signs in with Google (`auth: oauth`, #1036) is answered with `access_token` in place of
+        `password`, good for at least another minute, for SASL XOAUTH2. When Google no longer takes its sign-in the
+        account is paused with `sign_in_again` and the answer is 404 `no_secret`; 503 `google_unavailable` when Google
+        cannot be reached (ask again later).
+
+        Work item #1032. The account's password, opened, for mk-mail's pull to sign in to the account's IMAP server
+        with; it keeps it in memory for that connection only and asks again at the next sign-in. Only while the
+        account is active and its mailbox live: 404 `no_secret` for one that is paused, keeps no password or whose
+        sealed password does not open; 404 `not_found` for an unknown account. Answered with `Cache-Control: no-store`;
+        never audited. Each answer that hands a secret over is logged at info with the account's id and the kind of
+        secret, never the secret, the address or the login, and counted per account and hour: the 31st in an hour logs
+        a warning (#1067). Neither slows nor refuses the call.
+      x-mailkern-access: service
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 40 } }
+      responses:
+        '200':
+          description: The password or the access token, one of the two.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+                  access_token: { type: string, minLength: 1, maxLength: 4096, writeOnly: true }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /internal/v1/domain-icons/tenants:
+    get:
+      operationId: internalDomainIconTenants
+      summary: The tenants whose domain icons mk-mail looks up now
+      description: |
+        Work item #1480 (slice S2 of the domain icons from logo.dev). mk-mail's lookups ask every 15 minutes for the
+        tenants to run for: live and active (and their managing tenant), with the setting on, a key logo.dev has not
+        refused and a mail store. No key is in the answer: mk-mail asks for it with the key call when it runs a tenant.
+        Each names its source (`api`, logo.dev's API with the secret key; `cdn_test`, img.logo.dev with a publishable
+        key, a test only), the monthly cap of that source (credits for the API, CDN requests for `cdn_test`; null for
+        up to what logo.dev allows) and what was spent of it this month (UTC), a pause still running and why, and the
+        tenant's own mail domains, which are never looked up. Oldest tenant first, at most 5000.
+      x-mailkern-access: service
+      responses:
+        '200':
+          description: The tenants.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [tenants]
+                properties:
+                  tenants:
+                    type: array
+                    maxItems: 5000
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [tenant, tenant_store_id, source, monthly_cap, spent_this_month, paused_until, paused_reason, own_domains]
+                      properties:
+                        tenant: { type: string, maxLength: 40 }
+                        tenant_store_id: { type: string, maxLength: 64 }
+                        source: { type: string, enum: [api, cdn_test] }
+                        monthly_cap: { type: [integer, 'null'], minimum: 1 }
+                        spent_this_month: { type: integer, minimum: 0 }
+                        paused_until: { type: [string, 'null'], format: date-time }
+                        paused_reason: { type: [string, 'null'], enum: [credits, cap, rate, backoff, null] }
+                        own_domains:
+                          type: array
+                          maxItems: 2000
+                          items: { type: string, maxLength: 253 }
+  /internal/v1/domain-icons/{tenant}/status:
+    post:
+      operationId: internalDomainIconStatus
+      summary: What a run of the domain icon lookups found
+      description: |
+        Work item #1480. After each run for a tenant, mk-mail reports the icons it holds for the tenant
+        (`icons_found`), the domains logo.dev has no logo for (`domains_without_logo`), what the run spent (`spent`:
+        API credits, or CDN requests for `cdn_test`; added to this month's count), a pause and its reason (`credits`:
+        logo.dev's credits are used up until they renew; `cap`: the tenant's monthly cap; `rate`: logo.dev's rate
+        limit; `backoff`: logo.dev or the network failing), whether logo.dev refused the key (401 or 403: the key is
+        marked refused, and the tenant is not listed again until an owner replaces it), and for the API what the free
+        `GET /v2/account` answered. The setting's version does not move. 204; 404 `not_found` for a tenant without the
+        setting.
+      x-mailkern-access: service
+      parameters:
+        - { name: tenant, in: path, required: true, schema: { type: string, maxLength: 40 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [icons_found, domains_without_logo, spent, key_refused, paused_until, paused_reason]
+              properties:
+                icons_found: { type: integer, minimum: 0, maximum: 100000000 }
+                domains_without_logo: { type: integer, minimum: 0, maximum: 100000000 }
+                spent: { type: integer, minimum: 0, maximum: 1000000 }
+                key_refused: { type: boolean }
+                paused_until: { type: [string, 'null'], format: date-time }
+                paused_reason: { type: [string, 'null'], enum: [credits, cap, rate, backoff, null] }
+                account:
+                  type: [object, 'null']
+                  additionalProperties: false
+                  required: [credits_remaining, monthly_allowance, renews_at]
+                  properties:
+                    credits_remaining: { type: [integer, 'null'], minimum: -1000000000, maximum: 1000000000 }
+                    monthly_allowance: { type: [integer, 'null'], minimum: 0, maximum: 1000000000 }
+                    renews_at: { type: [string, 'null'], format: date-time }
+      responses:
+        '204': { description: Kept. }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/domain-icons/{tenant}/key:
+    post:
+      operationId: internalDomainIconKey
+      summary: A tenant's logo.dev secret key, for the domain icon lookups about to run
+      description: |
+        Work item #1425 (slice S1 of the domain icons from logo.dev). The tenant's own logo.dev secret key, opened, for
+        mk-mail's lookups (S2) to send as `Authorization: Bearer` to api.logo.dev; mk-mail keeps it in memory for that
+        run only and asks again at the next. Only while the tenant is live and active and its setting is on, with a
+        key logo.dev has not refused: 404 `no_key` otherwise, for an unknown tenant too, and for a sealed key that does
+        not open. Answered with `Cache-Control: no-store`; never audited. Each answer that hands the key over is
+        logged at info with the tenant's public id, never the key, and counted per tenant and hour: the 13th in an
+        hour logs a warning. Neither slows nor refuses the call. This is the only place the key is opened.
+      x-mailkern-access: service
+      parameters:
+        - { name: tenant, in: path, required: true, schema: { type: string, maxLength: 40 } }
+      responses:
+        '200':
+          description: The key.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [key]
+                properties:
+                  key: { type: string, minLength: 1, maxLength: 300, writeOnly: true }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/linked-accounts/{id}/pause:
+    post:
+      operationId: internalLinkedAccountPause
+      summary: The pull pauses a linked account that cannot go on
+      description: |
+        Work item #1032. mk-mail's pull cannot go on with an account until a person acts, and pauses it with the
+        reason: `sign_in_refused` (sign in again: a new password; for an account that signs in with Google, Google is
+        asked first, and a sign-in that has ended there is `sign_in_again` instead), `certificate_refused`, `tls_unavailable`,
+        `address_refused`, `quota_full` (make room, then resume), `ledger_damaged`, `too_many_folders` or
+        `source_unavailable`. An active account is paused (state_reason the reason, audited as
+        `mailbox.linked_account_paused` by the system); a paused one stays as it is. The answer is the account's state
+        now. 404 `not_found` for an unknown account.
+      x-mailkern-access: service
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 40 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [sign_in_refused, certificate_refused, tls_unavailable, address_refused, quota_full, ledger_damaged, too_many_folders, source_unavailable]
+      responses:
+        '200':
+          description: The account's state now.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [state, state_reason]
+                properties:
+                  state: { type: string, enum: [active, paused] }
+                  state_reason: { type: [string, 'null'], maxLength: 64 }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+components:
+  responses:
+    Problem:
+      description: A refusal (RFC 9457).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        errors: { type: array }
+    LinkedAccountsCapability:
+      type: object
+      additionalProperties: false
+      required: [maxLinkedAccounts, authMethods, presets]
+      properties:
+        maxLinkedAccounts: { type: integer, minimum: 1, maximum: 100 }
+        authMethods: { type: array, items: { type: string, enum: [password, oauth] } }
+        presets:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, password, imap, smtp]
+            properties:
+              id: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
+              name: { type: string, minLength: 1, maxLength: 100 }
+              password: { type: string, maxLength: 1000 }
+              imap:
+                type: object
+                additionalProperties: false
+                required: [host, port]
+                properties:
+                  host: { type: string, maxLength: 253 }
+                  port: { type: integer, minimum: 1, maximum: 65535 }
+              smtp:
+                type: object
+                additionalProperties: false
+                required: [host, port, security]
+                properties:
+                  host: { type: string, maxLength: 253 }
+                  port: { type: integer, minimum: 1, maximum: 65535 }
+                  security: { type: string, enum: [tls, starttls] }
+        oauth:
+          description: |
+            Work item #1036. Present where Google sign-in is offered: this installation has an HTTPS address for it
+            (MAILSERVER_OAUTH_BASE_URL, else PUBLIC_URL), and authMethods then lists oauth. google says what the person registers in their own OAuth
+            client (redirectUri, exactly), the scope asked for, how long a sign-in may take, and the step-by-step guide.
+          type: object
+          additionalProperties: false
+          required: [google]
+          properties:
+            google:
+              type: object
+              additionalProperties: false
+              required: [preset, redirectUri, scope, calendarScopes, signInMinutes, guide]
+              properties:
+                preset: { type: string, enum: [gmail] }
+                redirectUri: { type: string, maxLength: 300 }
+                scope: { type: string, enum: ['https://mail.google.com/'], description: "Gmail's scope, which every sign-in asks for" }
+                calendarScopes:
+                  type: array
+                  description: |
+                    #1418 S1: the scopes a sign-in adds when it brings the account's calendars too (LinkedAccount/signIn
+                    with calendar true): the events of the calendars the person owns, and the list of their calendars.
+                  maxItems: 10
+                  items: { type: string, maxLength: 256 }
+                signInMinutes: { type: integer, minimum: 1, maximum: 60 }
+                guide:
+                  type: object
+                  additionalProperties: false
+                  required: [steps, workspace, notes, calendar]
+                  properties:
+                    steps: { type: array, maxItems: 20, items: { type: string, maxLength: 1000 } }
+                    workspace: { type: array, maxItems: 20, items: { type: string, maxLength: 1000 } }
+                    notes: { type: array, maxItems: 20, items: { type: string, maxLength: 1000 } }
+                    calendar:
+                      description: "#1418 S1: what the person does as well, in the same project, for the calendar: the Calendar API and its two scopes"
+                      type: array
+                      maxItems: 20
+                      items: { type: string, maxLength: 1000 }
+    ImportProgress:
+      type: object
+      additionalProperties: false
+      required: [state, folders_total, folders_done, messages, bytes, errors]
+      properties:
+        state: { type: string, enum: [running, paused, finished, failed] }
+        reason: { type: [string, 'null'], pattern: '^[a-z][a-z_]{0,63}$' }
+        folders_total: { type: integer, minimum: 0, maximum: 1000000 }
+        folders_done: { type: integer, minimum: 0, maximum: 1000000 }
+        messages: { type: integer, minimum: 0, maximum: 1000000000000 }
+        bytes: { type: integer, minimum: 0, maximum: 1000000000000000 }
+        errors: { type: integer, minimum: 0, maximum: 1000000000 }
+        last_error: { type: [string, 'null'], maxLength: 255 }
+        contacts:
+          description: |
+            Sent only for an import that brings contacts (#1147): the contacts in the address books, and those left
+            out because they could not be converted or are too large, over every run, from the import's ledger.
+          type: object
+          additionalProperties: false
+          required: [imported, left_out]
+          properties:
+            imported: { type: integer, minimum: 0, maximum: 1000000000 }
+            left_out: { type: integer, minimum: 0, maximum: 1000000000 }
+        archive_messages:
+          description: |
+            #1117: the messages, of those in `messages`, that came from the Online Archive, over every run, from the
+            import's ledger. Sent only once one did, which only an import queued with `archive` brings; left out, the
+            control plane keeps what it has.
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+    ImportQueue:
+      type: object
+      additionalProperties: false
+      required: [imports]
+      properties:
+        imports:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, source, tenant_store_id, mailbox_store_id, account]
+            properties:
+              id: { type: string, maxLength: 40 }
+              source: { type: string, enum: [microsoft_365, imap] }
+              tenant_store_id: { type: string, minLength: 36, maxLength: 36 }
+              mailbox_store_id: { type: string, minLength: 36, maxLength: 36 }
+              account: { type: [string, 'null'], maxLength: 254 }
+              app:
+                type: [object, 'null']
+                additionalProperties: false
+                required: [client_id]
+                properties:
+                  client_id: { type: string, minLength: 36, maxLength: 36 }
+                  tenant: { type: [string, 'null'], maxLength: 253 }
+              brings:
+                type: [array, 'null']
+                minItems: 1
+                uniqueItems: true
+                items: { type: string, enum: [mail, contacts, archive] }
+    ImportProgressAnswer:
+      type: object
+      additionalProperties: false
+      required: [state, state_reason, go_on]
+      properties:
+        state: { type: string, enum: [waiting_for_sign_in, queued, running, paused, finished, cancelled, failed] }
+        state_reason: { type: [string, 'null'], maxLength: 64 }
+        go_on: { type: boolean }
+    TraceEvents:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            description: |
+              One line of mk-mail's trace journal: `trace_id` (tr_… or tr_….n), `seq` (1 to 4294967295), `at` (RFC 3339,
+              UTC), `event` (one of section 3's names), `tenant` and `address` when it has them (printable, without
+              spaces, quotes or angle brackets; at most 64 and 320 characters) and `data`, an object of at most 16 KiB.
+              Checked one by one in the control plane; one that is not valid is skipped, so the schema asks only for an
+              object here.
+    InboundReport:
+      type: object
+      additionalProperties: false
+      required: [tenant, mailbox, blob, received_at, report]
+      properties:
+        tenant: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+        mailbox: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+        blob: { type: string, minLength: 1, maxLength: 128 }
+        trace_id: { type: string, maxLength: 40 }
+        received_at: { type: string, maxLength: 40 }
+        report:
+          type: object
+          additionalProperties: false
+          required: [kind, org, report_id, domain, begin, end, policy, messages, passed, failed, records, skipped, rows, rows_dropped]
+          properties:
+            kind: { type: string, enum: [dmarc, tlsrpt] }
+            org: { type: string, minLength: 1, maxLength: 255 }
+            report_id: { type: string, minLength: 1, maxLength: 255 }
+            domain: { type: string, minLength: 3, maxLength: 253 }
+            begin: { type: string, maxLength: 40 }
+            end: { type: string, maxLength: 40 }
+            policy: { type: string, maxLength: 64 }
+            messages: { type: integer, minimum: 0 }
+            passed: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            records: { type: integer, minimum: 0, maximum: 50000 }
+            skipped: { type: integer, minimum: 0, maximum: 50000 }
+            rows_dropped: { type: integer, minimum: 0, maximum: 50000 }
+            rows:
+              type: array
+              maxItems: 500
+              items:
+                type: object
+                additionalProperties: false
+                required: [count]
+                properties:
+                  count: { type: integer, minimum: 0 }
+                  source_ip: { type: string, maxLength: 45 }
+                  disposition: { type: string, maxLength: 32 }
+                  dkim: { type: string, maxLength: 32 }
+                  spf: { type: string, maxLength: 32 }
+                  header_from: { type: string, maxLength: 253 }
+                  result: { type: string, maxLength: 32 }
+                  receiving_mx: { type: string, maxLength: 253 }
+                  receiving_ip: { type: string, maxLength: 45 }
+    InboundReportResult:
+      type: object
+      additionalProperties: false
+      required: [kept, reason]
+      properties:
+        kept: { type: boolean }
+        reason: { type: [string, 'null'], maxLength: 64, description: 'unknown_mailbox, not_own_domain or repeat when not kept' }
+    TraceEventsResult:
+      type: object
+      additionalProperties: false
+      required: [accepted, skipped]
+      properties:
+        accepted: { type: integer, minimum: 0, maximum: 500 }
+        skipped: { type: integer, minimum: 0, maximum: 500 }
+    WebToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+    WebSessionInfo:
+      type: object
+      additionalProperties: false
+      required: [id, expires_at, idle_seconds]
+      properties:
+        id: { type: string, maxLength: 40 }
+        expires_at: { type: string, format: date-time }
+        idle_seconds: { type: integer, minimum: 1 }
+    WebSession:
+      type: object
+      additionalProperties: false
+      required: [session, mailbox]
+      properties:
+        session: { $ref: '#/components/schemas/WebSessionInfo' }
+        mailbox: { $ref: '#/components/schemas/Mailbox' }
+    WebSignIn:
+      type: object
+      additionalProperties: false
+      required: [token, session, mailbox]
+      properties:
+        token: { type: string, pattern: '^mks_[0-9a-f]{64}$' }
+        session: { $ref: '#/components/schemas/WebSessionInfo' }
+        mailbox: { $ref: '#/components/schemas/Mailbox' }
+    WebAppPassword:
+      type: object
+      additionalProperties: false
+      required: [id, name, last_used_at, created_at]
+      properties:
+        id: { type: string, maxLength: 40 }
+        name: { type: string, minLength: 1, maxLength: 400 }
+        last_used_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    KeyLogin:
+      type: object
+      description: |
+        M2.8: an API key with smtp:send that logged in on submission. `domains` are the live sending domains a key
+        restricted to domains may send from (lower case; empty when none is left); null when it may send from any of its
+        tenant's. mk-mail checks the envelope sender's domain against them at MAIL FROM; the outbound call checks again.
+        `virus_policy` (V4) is the tenant's, as in a mailbox's answer: its `outbound` and `unscanned` decide whether
+        what the key sends is scanned and what a message gets that could not be. mk-mail reads an answer without it
+        (a control plane before it) as not scanned.
+      additionalProperties: false
+      required: [api_key_id, tenant_id, domains, virus_policy]
+      properties:
+        api_key_id: { type: string, pattern: '^key_[0-9A-Z]{26}$' }
+        tenant_id: { type: string, pattern: '^tnt_[0-9A-Z]{26}$' }
+        domains:
+          type: [array, 'null']
+          maxItems: 1000
+          items: { type: string, minLength: 1, maxLength: 253 }
+        virus_policy: { $ref: '#/components/schemas/VirusPolicy' }
+    VirusPolicy:
+      type: object
+      additionalProperties: false
+      required: [scan, action, unscanned, outbound]
+      description: |
+        The tenant's virus policy (docs/VIRUS-SCANNING.md, section 3). For mail received on port 25: whether it is
+        scanned, what an infected message gets, and what one gets that could not be scanned (defer answers 451). For
+        mail its mailboxes and API keys send on submission and JMAP (V4): whether it is scanned (outbound); an infected
+        one is refused (554) and one that could not be scanned gets unscanned's choice. mk-mail reads an answer without
+        the field (a control plane before it) as scanning off, and one without outbound (before V4) as sent mail not
+        scanned. Deploy mk-mail before the control plane: an older mk-mail refuses the unknown outbound field.
+      properties:
+        scan: { type: string, enum: ["on", "off"] }
+        action: { type: string, enum: [reject, quarantine] }
+        unscanned: { type: string, enum: [defer, accept] }
+        outbound: { type: string, enum: ["on", "off"] }
+    SenderList:
+      type: object
+      additionalProperties: false
+      required: [allow, block]
+      properties:
+        allow: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/SenderEntry' } }
+        block: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/SenderEntry' } }
+    SenderEntry:
+      type: string
+      minLength: 3
+      maxLength: 254
+      pattern: '^[a-z0-9.@!#$%&''*+=?^_`{|}~-]+$'
+      description: "An address or a domain in lower case: letters, digits and the address characters . @ ! # $ % & ' * + = ? ^ _ ` { | } ~ -"
+    StoreIds:
+      type: object
+      additionalProperties: false
+      required: [tenant, mailbox]
+      properties:
+        tenant: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+        mailbox: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+    Mailbox:
+      type: object
+      additionalProperties: false
+      required: [address, tenant_id, mailbox_id, store, quota, protocols, state, accepts_mail, spam_policy, virus_policy, sender_rules, aliases]
+      properties:
+        aliases:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: |
+            M5.2b: the mailbox's aliases in a live mail domain, lower case and sorted: the other addresses it may give
+            as the envelope sender on submission, and its JMAP identities besides its own address. The outbound call
+            checks again. mk-mail reads an answer without the field (a control plane before it) as none.
+          items: { type: string, minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+        sender_rules:
+          type: object
+          additionalProperties: false
+          required: [mailbox, tenant]
+          description: |
+            M1.11 part 3: the allow and block lists of the mailbox and of its tenant, each entry an address or a domain
+            (with its subdomains) in lower case, at most 200 in all. The mailbox's decide first; on one level a block
+            wins. An allowed sender still meets GTUBE and DMARC p=reject.
+          properties:
+            mailbox: { $ref: '#/components/schemas/SenderList' }
+            tenant: { $ref: '#/components/schemas/SenderList' }
+        spam_policy:
+          type: object
+          additionalProperties: false
+          required: [tag, quarantine, reject]
+          description: "The tenant's spam thresholds (M1.11 part 2), in tenths of a point (50 is 5.0); null for an outcome that is off. Those that are on rise."
+          properties:
+            tag: { type: [integer, "null"], minimum: 1, maximum: 9999 }
+            quarantine: { type: [integer, "null"], minimum: 1, maximum: 9999 }
+            reject: { type: [integer, "null"], minimum: 1, maximum: 9999 }
+        virus_policy: { $ref: '#/components/schemas/VirusPolicy' }
+        address: { type: string, maxLength: 254 }
+        tenant_id: { type: string }
+        mailbox_id: { type: string }
+        store: { $ref: '#/components/schemas/StoreIds' }
+        quota:
+          type: object
+          additionalProperties: false
+          required: [bytes, messages]
+          description: 0 is no limit.
+          properties:
+            bytes: { type: integer, minimum: 0, maximum: 1099511627776 }
+            messages: { type: integer, minimum: 0, maximum: 10000000 }
+        protocols:
+          type: array
+          uniqueItems: true
+          items: { type: string, pattern: "^[a-z][a-z0-9]{0,31}$" }
+          description: The core protocols (imap, pop3, smtp, jmap, caldav) and those of the extensions (GET /internal/v1/extensions)
+        state: { type: string, enum: [active, paused] }
+        accepts_mail: { type: boolean }
+    Directory:
+      type: object
+      additionalProperties: false
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [address, aliases]
+            properties:
+              address: { type: string, minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+              aliases:
+                type: array
+                maxItems: 20
+                uniqueItems: true
+                items: { type: string, minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+    Principals:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, principals]
+      properties:
+        tenant_id: { type: string, pattern: '^tnt_[0-9A-Z]{26}$' }
+        principals:
+          type: array
+          maxItems: 10000
+          description: Every live mailbox of the tenant in a live mail domain, sorted by address.
+          items:
+            type: object
+            additionalProperties: false
+            required: [address, mailbox, shared, members]
+            properties:
+              address: { type: string, minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+              mailbox: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', description: "The mailbox's store id" }
+              shared: { type: boolean, description: "A shared mailbox, which never logs in; the others are the mailboxes that can log in" }
+              members:
+                type: array
+                maxItems: 1000
+                uniqueItems: true
+                description: A shared mailbox's live members, sorted; empty for the others.
+                items: { type: string, minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+    Retention:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, trash_days, junk_days, mail_days, hold, held_mailboxes]
+      properties:
+        tenant_id: { type: string, pattern: '^tnt_[0-9A-Z]{26}$' }
+        trash_days: { type: integer, minimum: 1, maximum: 3650, description: "A message in a Trash folder goes this many days after it came into it" }
+        junk_days: { type: integer, minimum: 1, maximum: 3650, description: "The same for a Junk folder" }
+        mail_days: { type: integer, minimum: 0, maximum: 36500, description: "A message in any folder goes this many days after its date; 0: kept for good" }
+        hold: { type: boolean, description: "Every mailbox of the tenant is on litigation hold" }
+        held_mailboxes:
+          type: array
+          maxItems: 10000
+          uniqueItems: true
+          description: The store ids of the mailboxes on hold, deleted ones included, sorted; empty when hold is true.
+          items: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+    Domain:
+      type: object
+      additionalProperties: false
+      required: [domain, mail_domain_id, tenant_id, tenant_store_id, accepts_mail]
+      properties:
+        domain: { type: string, maxLength: 253 }
+        mail_domain_id: { type: string }
+        tenant_id: { type: string }
+        tenant_store_id: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+        accepts_mail: { type: boolean }
+    DkimKeys:
+      type: object
+      additionalProperties: false
+      required: [domain, keys]
+      properties:
+        domain: { type: string, maxLength: 253 }
+        keys:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [selector, algorithm, private_key]
+            properties:
+              selector: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$' }
+              algorithm: { type: string, enum: [rsa-sha256, ed25519-sha256] }
+              private_key: { type: string, description: 'PKCS #8 DER in base64.', maxLength: 8192 }
+    Outbound:
+      type: object
+      additionalProperties: false
+      required: [submission_id, created, recipients]
+      properties:
+        submission_id: { type: string, maxLength: 64 }
+        created: { type: boolean, description: false when this trace id was stored before (a repeated call) }
+        recipients:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [to, state]
+            properties:
+              to: { type: string, maxLength: 254 }
+              state: { type: string, enum: [queued, suppressed] }
+    Reports:
+      type: object
+      additionalProperties: false
+      required: [reports]
+      properties:
+        reports:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, kind, mailbox, recipient, status, diagnostic, occurred_at, message, headers]
+            properties:
+              id: { type: string, maxLength: 40 }
+              kind: { type: string, enum: [failed, delayed] }
+              mailbox: { type: string, maxLength: 254, description: The mailbox that sent the message; the report goes into its Inbox. }
+              recipient: { type: string, maxLength: 254 }
+              status: { type: string, pattern: '^[245]\.[0-9]{1,3}\.[0-9]{1,3}$', description: 'RFC 3463: 5.x.x for failed, 4.x.x for delayed.' }
+              diagnostic: { type: [string, 'null'], maxLength: 1000, description: What the receiving side or the sending service said. }
+              occurred_at: { type: string, format: date-time }
+              message:
+                type: object
+                additionalProperties: false
+                required: [id, message_id, subject, sent_at]
+                properties:
+                  id: { type: string, maxLength: 40 }
+                  message_id: { type: string, maxLength: 255 }
+                  subject: { type: string }
+                  sent_at: { type: string, format: date-time }
+              headers: { type: [string, 'null'], maxLength: 8192 }

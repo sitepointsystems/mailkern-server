@@ -1,0 +1,20 @@
+{# "Check now" from a row menu: says what the check does in the tenant's AWS account before it runs. #}
+<div class="card-body" data-confirm="check">
+  {% if error %}
+    <h2>Check the connection</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Check "{{ name }}" now?</h2>
+    {% if has_key %}
+      <p class="muted mt-2">Mailkern asks AWS, with this connection's key, whose key it is and what the SES account's quota and sandbox state are. The first time the key works it also creates the configuration set and SNS topic for bounce and complaint feedback in your AWS account. Nothing is sent.</p>
+    {% else %}
+      <p class="muted mt-2">This connection has no access key yet, so there is nothing to ask AWS. Add the key with Edit.</p>
+    {% endif %}
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-primary">Check now</button>
+    </form>
+  {% endif %}
+</div>

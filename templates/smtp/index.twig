@@ -1,0 +1,91 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# SMTP submission (slice 11): how a mail client or an app signs in, and the tenant's keys that may. Read-only. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  {{ ui.page_header('SMTP', 'Send from a mail client, a device or an app that speaks SMTP. Every message goes through the same rules as the API: a verified sending domain, suppressions, the daily limit.', create_href, 'Create an SMTP key') }}
+
+  {# What a person pastes into a mail program (work item #707): every value from this installation's settings, and a
+     way in that it does not serve says so instead of being left out. #}
+  <div class="card mb-4" data-smtp-settings><div class="card-body">
+    <h2 class="mb-3 text-base font-semibold">Settings for your mail program</h2>
+    {% if client.host is null %}
+      <p class="alert-warn" data-smtp-no-host>This installation has no mail server name set up yet, so mail programs cannot connect to it.</p>
+    {% else %}
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        <span class="muted text-xs">Server</span>
+        <code id="smtp-host" class="text-sm" data-smtp-host>{{ client.host }}</code>
+        <button type="button" class="btn-secondary btn-sm" data-copy="#smtp-host" aria-label="Copy the server name">Copy</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table" data-smtp-ports>
+          <thead><tr><th scope="col">For</th><th scope="col">Port</th><th scope="col">Security</th></tr></thead>
+          <tbody>
+            {% for p in client.ports %}
+              <tr data-port="{{ p.key }}" data-state="{{ p.state }}">
+                <td>{{ p.label }}</td>
+                {% if p.state == 'on' %}
+                  <td><span class="inline-flex items-center gap-2"><code id="smtp-port-{{ p.key }}" data-port-number>{{ p.port }}</code><button type="button" class="btn-ghost btn-sm" data-copy="#smtp-port-{{ p.key }}" aria-label="Copy the {{ p.label }} port">Copy</button></span></td>
+                  <td>{{ p.security }}</td>
+                {% elseif p.state == 'unpublished' %}
+                  <td colspan="2" class="muted" data-port-note>Runs on this server, but this installation does not publish its port ({{ p.standard_port }}, {{ p.security }}), so mail programs cannot reach it.</td>
+                {% else %}
+                  <td colspan="2" class="muted" data-port-note>Not offered by this installation ({{ p.standard_port }}, {{ p.security }}).</td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+            {% for d in client.dav %}
+              <tr data-port="{{ d.key }}" data-state="{{ d.state }}">
+                <td>{{ d.label }}</td>
+                {% if d.state == 'on' %}
+                  <td colspan="2"><span class="inline-flex flex-wrap items-center gap-2"><code id="smtp-url-{{ d.key }}" class="break-all" data-dav-url>{{ d.url }}</code><button type="button" class="btn-ghost btn-sm" data-copy="#smtp-url-{{ d.key }}" aria-label="Copy the {{ d.label }} address">Copy</button></span></td>
+                {% else %}
+                  <td colspan="2" class="muted" data-port-note>Not offered by this installation.</td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+      <h3 class="mt-4 text-sm font-semibold">User name and password</h3>
+      <ul class="mt-1 list-disc space-y-1 pl-5 text-sm" data-smtp-user>
+        <li>A mailbox: its full address as the user name (for example <code>name@your-domain</code>), and its password or one of its app passwords. Reading mail and calendars work only this way.</li>
+        <li data-smtp-password>Sending only, from an app or a device: any user name, for example <code>apikey</code>, and an API key of {{ parent.name }} with “{{ scope_label }}” as the password.</li>
+      </ul>
+    <ul class="muted mt-4 list-disc space-y-1 pl-5 text-sm">
+      <li>The envelope sender (MAIL FROM) must be on a verified sending domain of this tenant, and the From header on the same domain. A key limited to some domains sends only from those.</li>
+      <li>At most 50 recipients and 10 MB per message. Each recipient becomes one message; Bcc recipients are delivered and their header is removed.</li>
+      <li>The server answers 250 only once Mailkern has stored the message. When Mailkern cannot store it now (the daily limit, a paused tenant, an outage) the answer is a temporary failure and your client tries again later.</li>
+    </ul>
+  </div></div>
+
+  <div class="card mb-4" data-smtp-keys>
+    <div class="card-body pb-0"><h2 class="text-base font-semibold">Keys that can sign in</h2>
+      <p class="muted mt-1 text-sm">Live API keys of {{ parent.name }} with “{{ scope_label }}”. Deleting a key on the <a class="underline" href="{{ keys_href }}">API keys</a> tab stops it at once.</p></div>
+    {% if keys is empty %}
+      <div class="card-body text-center" data-empty><p class="muted">No key can sign in by SMTP yet.{% if create_href %} <a class="underline" href="{{ create_href }}">Create an SMTP key</a>: its secret is the password.{% endif %}</p></div>
+    {% else %}
+      <div class="overflow-x-auto">
+        <table class="table" data-resource="smtp_keys">
+          <thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Sending domains</th><th scope="col">Expires</th><th scope="col">Last used</th></tr></thead>
+          <tbody>
+            {% for key in keys %}
+              <tr data-row="{{ key.id }}">
+                <td><a class="underline" href="{{ keys_href }}/{{ key.id|url_encode }}">{{ key.name }}</a></td>
+                <td><code class="text-xs">{{ key.prefix }}…</code></td>
+                <td>{{ key.domains is null ? 'Every verified domain' : (key.domains is empty ? 'None' : key.domains|length ~ ' ticked') }}</td>
+                <td class="whitespace-nowrap">{{ key.expires_at ? key.expires_at|when : 'Never' }}</td>
+                <td class="whitespace-nowrap">{{ key.last_used_at ? key.last_used_at|when : 'Not yet' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+
+  {% if smtp_messages %}
+    <p class="muted text-sm" data-smtp-messages="{{ smtp_messages.count }}">{{ smtp_messages.count|number_format }} {{ smtp_messages.count == 1 ? 'message' : 'messages' }} taken over SMTP since {{ smtp_messages.from }} (<a class="underline" href="{{ smtp_messages.href }}">usage</a>). They are on the <a class="underline" href="{{ messages_href }}">Messages</a> tab with the others.</p>
+  {% endif %}
+{% endblock %}

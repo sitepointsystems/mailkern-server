@@ -1,0 +1,1110 @@
+{
+  "rows": 1,
+  "failed": 0,
+  "results": [
+    {
+      "name": "tenants 1 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "tenants 1 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 275,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 454,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "tenants 1 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 275,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 454,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "tenants 1 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "tenants 1 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 85,
+        "client": 85
+      }
+    },
+    {
+      "name": "tenants 1 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "tenants 1 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "users 1 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "users 1 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 275,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 390,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "users 1 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 275,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 390,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "users 1 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "users 1 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 85,
+        "client": 85
+      }
+    },
+    {
+      "name": "users 1 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "users 1 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "api-keys 1 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "api-keys 1 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 374,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 457,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "api-keys 1 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 374,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 457,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "api-keys 1 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "api-keys 1 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 85,
+        "client": 85
+      }
+    },
+    {
+      "name": "api-keys 1 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "api-keys 1 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "members 1 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "members 1 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 374,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 457,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "members 1 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 374,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 457,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "members 1 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "members 1 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 85,
+        "client": 85
+      }
+    },
+    {
+      "name": "members 1 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "members 1 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "sessions 1 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "sessions 1 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 245,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 287,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "sessions 1 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 245,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 287,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "sessions 1 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "sessions 1 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 85,
+        "client": 85
+      }
+    },
+    {
+      "name": "sessions 1 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "sessions 1 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "user-sessions 1 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "user-sessions 1 rows desktop: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 273,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 315,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "user-sessions 1 rows desktop: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 273,
+        "left": 1113,
+        "right": 1321,
+        "bottom": 315,
+        "vw": 1366,
+        "vh": 900,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 1366
+      }
+    },
+    {
+      "name": "user-sessions 1 rows desktop: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "user-sessions 1 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 85,
+        "client": 85
+      }
+    },
+    {
+      "name": "user-sessions 1 rows desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 1366,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "user-sessions 1 rows desktop: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "audit-log 1 rows desktop: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "audit-log 1 rows desktop: read-only list has no row menu",
+      "ok": true,
+      "detail": {
+        "rows": 5
+      }
+    },
+    {
+      "name": "audit-log 1 rows desktop: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 237,
+        "client": 237
+      }
+    },
+    {
+      "name": "behaviour desktop: click opens one menu, aria-expanded set",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: ArrowDown moves to the second item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "API keys",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: End moves to the last item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "Delete",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: ArrowDown wraps to the first item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour desktop: Escape closes and gives the focus back to the button",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: a click outside closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5PPE26M45TVENHJSPBRBP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:42 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 24c7c972d1f3c17d\n  \n\n    \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: scrolling the page closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5PPE26M45TVENHJSPBRBP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:42 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 24c7c972d1f3c17d\n  \n\n    \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: resizing closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5PPE26M45TVENHJSPBRBP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:42 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request 24c7c972d1f3c17d\n  \n\n    \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: Tab closes it and gives the focus back",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour desktop: Delete opens the in-app modal, no browser dialog",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "tenants 1 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "tenants 1 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 311,
+        "left": 165,
+        "right": 373,
+        "bottom": 490,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "tenants 1 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 311,
+        "left": 165,
+        "right": 373,
+        "bottom": 490,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 85,
+        "cardClient": 85,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "tenants 1 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "tenants 1 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 85,
+        "client": 85
+      }
+    },
+    {
+      "name": "tenants 1 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "tenants 1 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "users 1 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "users 1 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 311,
+        "left": 165,
+        "right": 373,
+        "bottom": 426,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 93,
+        "cardClient": 93,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "users 1 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 311,
+        "left": 165,
+        "right": 373,
+        "bottom": 426,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 93,
+        "cardClient": 93,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "users 1 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "users 1 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 93,
+        "client": 93
+      }
+    },
+    {
+      "name": "users 1 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "users 1 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "api-keys 1 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "api-keys 1 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 494,
+        "left": 165,
+        "right": 373,
+        "bottom": 577,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 111,
+        "cardClient": 111,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "api-keys 1 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 494,
+        "left": 165,
+        "right": 373,
+        "bottom": 577,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 111,
+        "cardClient": 111,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "api-keys 1 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "api-keys 1 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 111,
+        "client": 111
+      }
+    },
+    {
+      "name": "api-keys 1 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "api-keys 1 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "members 1 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "members 1 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 478,
+        "left": 165,
+        "right": 373,
+        "bottom": 561,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 93,
+        "cardClient": 93,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "members 1 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 478,
+        "left": 165,
+        "right": 373,
+        "bottom": 561,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 93,
+        "cardClient": 93,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "members 1 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "members 1 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 93,
+        "client": 93
+      }
+    },
+    {
+      "name": "members 1 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "members 1 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "sessions 1 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "sessions 1 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 275,
+        "left": 165,
+        "right": 373,
+        "bottom": 317,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 146,
+        "cardClient": 146,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "sessions 1 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 275,
+        "left": 165,
+        "right": 373,
+        "bottom": 317,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 146,
+        "cardClient": 146,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "sessions 1 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "sessions 1 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 146,
+        "client": 146
+      }
+    },
+    {
+      "name": "sessions 1 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "sessions 1 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "user-sessions 1 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "user-sessions 1 rows phone: menu fully inside the window",
+      "ok": true,
+      "detail": {
+        "top": 339,
+        "left": 165,
+        "right": 373,
+        "bottom": 381,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 146,
+        "cardClient": 146,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "user-sessions 1 rows phone: menu is what the browser shows (not clipped or covered)",
+      "ok": true,
+      "detail": {
+        "top": 339,
+        "left": 165,
+        "right": 373,
+        "bottom": 381,
+        "vw": 390,
+        "vh": 844,
+        "placement": "below",
+        "hitInside": true,
+        "cardScroll": 146,
+        "cardClient": 146,
+        "clipping": [],
+        "focused": true,
+        "pageWidth": 390
+      }
+    },
+    {
+      "name": "user-sessions 1 rows phone: no clipping box around the menu",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "user-sessions 1 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 146,
+        "client": 146
+      }
+    },
+    {
+      "name": "user-sessions 1 rows phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {
+        "pageWidth": 390,
+        "vw": 390
+      }
+    },
+    {
+      "name": "user-sessions 1 rows phone: focus moved into the menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "audit-log 1 rows phone: page loads",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "audit-log 1 rows phone: read-only list has no row menu",
+      "ok": true,
+      "detail": {
+        "rows": 5
+      }
+    },
+    {
+      "name": "audit-log 1 rows phone: card has no vertical scrollbar",
+      "ok": true,
+      "detail": {
+        "scroll": 237,
+        "client": 237
+      }
+    },
+    {
+      "name": "behaviour phone: click opens one menu, aria-expanded set",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: ArrowDown moves to the second item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "API keys",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: End moves to the last item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "Delete",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: ArrowDown wraps to the first item",
+      "ok": true,
+      "detail": {
+        "open": [
+          "km-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ],
+        "focus": "Edit",
+        "expanded": [
+          "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP"
+        ]
+      }
+    },
+    {
+      "name": "behaviour phone: Escape closes and gives the focus back to the button",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: a click outside closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5PPE26M45TVENHJSPBRBP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:42 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request cbc010e9ed3c1dba\n  \n\n    \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: scrolling the page closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5PPE26M45TVENHJSPBRBP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:42 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request cbc010e9ed3c1dba\n  \n\n    \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: resizing closes it",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "Mailkern\n\n    \n    \n              Tenants\n              Users\n              Audit log\n              Your profile\n              Sessions\n          \n    Platform operator\n  \n    \n    \n      \n                Menu      \n      \n                  \n            Olivia Operator ▾\n            \n              Your profile\n              Sessions\n              Sign out\n            \n          \n              \n    \n    \n                  \n    \n      Tenants\n          \n    Create tenant  \n\n\n  \n    \n      Active\n      Deleted\n    \n    \n            \n      Search\n    \n  \n\n      \n      \n        \n          NameIdStatusCreated                    Actions\n        \n        \n                  \n                                        \n                                  Acme                              \n                                        \n                tnt_01M8Y5PPE26M45TVENHJSPBRBP\n                              \n                                        \n                    Active\n\n                              \n                                        \n                3 Dec 2026, 14:42 UTC\n                              \n                                    \n                \n    ⋮\n  \n            \n          \n                \n      \n    \n          \n    Mailkern · request cbc010e9ed3c1dba\n  \n\n    \n    EditAPI keysMembersAudit log        Delete",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: Tab closes it and gives the focus back",
+      "ok": true,
+      "detail": {
+        "open": [],
+        "focus": "kb-tnt_01M8Y5PPE26M45TVENHJSPBRBP",
+        "expanded": []
+      }
+    },
+    {
+      "name": "behaviour phone: Delete opens the in-app modal, no browser dialog",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

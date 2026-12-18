@@ -1,0 +1,2 @@
+go test fuzz v1
+string("RCPT TO:<known@example.com>\r\nDATA\n\x00\t\x7f")

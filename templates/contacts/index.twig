@@ -1,0 +1,89 @@
+{% extends 'layout.twig' %}
+{# A mailbox's contacts (M7.7): one address book, searched, 50 a page. Kept by the mailbox's own programs; the owners may import a .vcf file (M8.6). #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ mailbox_href }}">{{ mailbox.address }}</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1>Contacts</h1>
+      <p class="muted mt-1">Of <span class="break-all" data-mailbox>{{ mailbox.address }}</span>, as its programs keep them.</p>
+    </div>
+    <a class="btn-secondary btn-sm" href="{{ calendar_href }}" data-calendar-link>Calendar</a>
+  </div>
+
+  {% if problem %}
+    <div class="card mb-4"><div class="card-body"><p class="text-sm" data-problem>{{ problem }}</p></div></div>
+  {% elseif books is empty %}
+    <div class="card mb-4"><div class="card-body"><p class="muted text-sm" data-no-books>This mailbox has no address book yet. A contacts program makes one when it first connects.</p></div></div>
+  {% else %}
+    <form method="get" action="{{ base }}" class="mb-4 flex flex-wrap items-end gap-2" data-search>
+      {% if books|length > 1 %}
+        <label class="text-sm">Address book
+          <select name="book" class="input">
+            {% for b in books %}<option value="{{ b.id }}"{% if b.id == chosen.id %} selected{% endif %}>{{ b.display_name ?: b.name }}</option>{% endfor %}
+          </select>
+        </label>
+      {% else %}
+        <input type="hidden" name="book" value="{{ chosen.id }}">
+      {% endif %}
+      <label class="text-sm">Search <input type="search" name="q" class="input" value="{{ q }}" maxlength="200" placeholder="Name, e-mail or number"></label>
+      <button class="btn-secondary btn-sm">Search</button>
+    </form>
+
+    <div class="card mb-4"><div class="card-body">
+      <h2 class="mb-1" data-book-name>{{ chosen.display_name ?: chosen.name }}</h2>
+      <p class="muted mb-3 text-xs" data-total>{{ total|number_format }} contact{{ total == 1 ? '' : 's' }}{% if q %} found{% endif %}{% if truncated %}; the address book is larger than is searched at once, so some may be missing{% endif %}</p>
+      {% if rows is empty %}
+        <p class="muted text-sm" data-no-contacts>{{ q ? 'No contact matches.' : 'No contacts in this address book.' }}</p>
+      {% else %}
+        <div class="overflow-x-auto">
+          <table class="table" data-contacts>
+            <thead><tr><th scope="col">Name</th><th scope="col">E-mail</th><th scope="col">Telephone</th></tr></thead>
+            <tbody>
+            {% for c in rows %}
+              <tr data-contact="{{ c.id }}">
+                <td><a class="underline break-words" href="{{ c.href }}">{{ c.name ?: (c.organization ?: 'No name') }}</a>{% if c.organization and c.name %}<div class="muted text-xs break-words">{{ c.organization }}</div>{% endif %}</td>
+                <td class="break-all text-sm">{{ c.emails|join(', ') ?: '—' }}</td>
+                <td class="text-sm">{{ c.phones|join(', ') ?: '—' }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if first_href or next_href %}
+        <div class="mt-3 flex gap-2" data-pages>
+          {% if first_href %}<a class="btn-secondary btn-sm" href="{{ first_href }}" data-first>First page</a>{% endif %}
+          {% if next_href %}<a class="btn-secondary btn-sm" href="{{ next_href }}" data-next>Next page</a>{% endif %}
+        </div>
+      {% endif %}
+    </div></div>
+  {% endif %}
+  {% if import_action and not problem %}
+    <div class="card mb-4" data-import><div class="card-body">
+      <h2 class="mb-1">Import a contacts file</h2>
+      <p class="muted mb-3 text-xs">A .vcf file as a contacts program exports it (vCard 3.0 or 4.0), up to 10 MB. Contacts the address book has already are left as they are, unless you replace them, so importing the same file twice adds nothing.</p>
+      <form method="post" action="{{ import_action }}" enctype="multipart/form-data" class="grid gap-3 sm:max-w-xl" data-import-form>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <div class="field">
+          <label for="f-vcf">File</label>
+          <input type="file" class="block w-full max-w-full text-sm" id="f-vcf" name="file" accept=".vcf,text/vcard,text/x-vcard" required>
+        </div>
+        <div class="field">
+          <label for="f-into">Into</label>
+          <select id="f-into" name="into" class="input">
+            {% for b in books %}<option value="{{ b.id }}"{% if chosen and b.id == chosen.id %} selected{% endif %}>{{ b.display_name ?: b.name }}</option>{% endfor %}
+            <option value="new"{% if books is empty %} selected{% endif %}>A new address book</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="f-book-name">Name of a new address book</label>
+          <input type="text" id="f-book-name" name="name" class="input" maxlength="200" placeholder="Imported" aria-describedby="h-book-name">
+          <p class="muted mt-1 text-xs" id="h-book-name">Only for a new address book.</p>
+        </div>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="replace" value="1"> Replace contacts the address book has already with the file's</label>
+        <div><button class="btn-primary btn-sm" data-import-submit>Import</button></div>
+      </form>
+    </div></div>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,142 @@
+package controlplane
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/scan"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spam"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
+)
+
+// Directory is the control plane in the place of the mailbox file: the SMTP server's recipient check, the
+// delivery's map from a recipient to its mailbox, and the store's quota source. It is safe for concurrent use.
+//
+// At RCPT (docs/MAILSERVER.md, section 1, "When the control plane is down"):
+//   - a mailbox gets 250, or 451 while its tenant is suspended;
+//   - an unknown address in a local domain 550 5.1.1, another domain "not local";
+//   - a control plane that does not answer 451 4.3.0, never a 550, unless the mailbox was seen in the last hour.
+//
+// The bare <Postmaster> gets 451 4.3.0 until aliases name a postmaster (the aliases slice); postmaster@ a domain is
+// looked up like any address.
+type Directory struct {
+	client *Client
+
+	mu     sync.Mutex
+	quotas map[store.Mailbox]store.Quota
+}
+
+// NewDirectory wraps the client.
+func NewDirectory(c *Client) *Directory {
+	return &Directory{client: c, quotas: map[store.Mailbox]store.Quota{}}
+}
+
+// Client is the underlying client, for logins.
+func (d *Directory) Client() *Client { return d.client }
+
+func (d *Directory) recipient(ctx context.Context, address string) (Mailbox, error) {
+	m, err := d.client.Recipient(ctx, address)
+	if err == nil {
+		d.mu.Lock()
+		if len(d.quotas) >= MaxEntries {
+			clear(d.quotas) // filled again by the next lookups; a quota is always looked up before it is needed
+		}
+		d.quotas[m.Store] = m.Quota
+		d.mu.Unlock()
+	}
+	return m, err
+}
+
+// Lookup is the SMTP server's recipient check.
+func (d *Directory) Lookup(ctx context.Context, p smtpd.Path) smtpd.RecipientVerdict {
+	switch {
+	case p.Postmaster:
+		return smtpd.RecipientTempFail
+	case p.Literal:
+		return smtpd.RecipientNotLocal
+	}
+	m, err := d.recipient(ctx, strings.ToLower(p.Local+"@"+p.Domain))
+	switch {
+	case err == nil && m.AcceptsMail:
+		return smtpd.RecipientAccept
+	case err == nil:
+		return smtpd.RecipientTempFail
+	case errors.Is(err, ErrNotLocal):
+		return smtpd.RecipientNotLocal
+	case errors.Is(err, ErrUnknownRecipient):
+		return smtpd.RecipientUnknown
+	}
+	return smtpd.RecipientTempFail
+}
+
+// SpamPolicy is the recipient's tenant's spam policy (M1.11 part 2), from the same cached answer as Lookup's; false
+// when the recipient cannot be looked up now, and the server then uses its default thresholds.
+func (d *Directory) SpamPolicy(ctx context.Context, p smtpd.Path) (spam.Thresholds, bool) {
+	if p.Postmaster || p.Literal {
+		return spam.Thresholds{}, false
+	}
+	m, err := d.recipient(ctx, strings.ToLower(p.Local+"@"+p.Domain))
+	if err != nil {
+		return spam.Thresholds{}, false
+	}
+	return m.Spam, true
+}
+
+// VirusPolicy is the recipient's tenant's virus policy (V3), from the same cached answer as Lookup's; false when the
+// recipient cannot be looked up now, and the server then uses the platform's default.
+func (d *Directory) VirusPolicy(ctx context.Context, p smtpd.Path) (scan.Policy, bool) {
+	if p.Postmaster || p.Literal {
+		return scan.Policy{}, false
+	}
+	m, err := d.recipient(ctx, strings.ToLower(p.Local+"@"+p.Domain))
+	if err != nil {
+		return scan.Policy{}, false
+	}
+	return m.Virus, true
+}
+
+// SenderVirusPolicy is the policy for the mail a mailbox sends (V4), its tenant's, from the same cached answer as
+// Lookup's: for the senders through Submit whose account does not carry it. False when the mailbox cannot be looked
+// up now, and the server then uses the platform's default.
+func (d *Directory) SenderVirusPolicy(ctx context.Context, address string) (scan.Sender, bool) {
+	m, err := d.recipient(ctx, strings.ToLower(address))
+	if err != nil {
+		return scan.Sender{}, false
+	}
+	return m.VirusSent, true
+}
+
+// SenderLists are the recipient's mailbox's and tenant's allow and block lists (M1.11 part 3), from the same cached
+// answer as Lookup's; false when the recipient cannot be looked up now, and the server then applies none.
+func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, bool) {
+	if p.Postmaster || p.Literal {
+		return spam.Lists{}, false
+	}
+	m, err := d.recipient(ctx, strings.ToLower(p.Local+"@"+p.Domain))
+	if err != nil {
+		return spam.Lists{}, false
+	}
+	return m.Lists, true
+}
+
+// Resolve maps a spool recipient to its mailbox. A recipient that cannot be resolved now (unknown, or the control
+// plane down) waits in the spool and is tried again.
+func (d *Directory) Resolve(recipient string) (store.Mailbox, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
+	defer cancel()
+	m, err := d.recipient(ctx, recipient)
+	if err != nil || !m.AcceptsMail {
+		return store.Mailbox{}, false
+	}
+	return m.Store, true
+}
+
+// Quota is the store's quota source: the quota from the mailbox's last answer, none before the first.
+func (d *Directory) Quota(mb store.Mailbox) store.Quota {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.quotas[mb]
+}

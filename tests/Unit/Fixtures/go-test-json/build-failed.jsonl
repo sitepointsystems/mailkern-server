@@ -1,0 +1,6 @@
+{"ImportPath":"example.com/build/a [example.com/build/a.test]","Action":"build-output","Output":"# example.com/build/a [example.com/build/a.test]\n"}
+{"ImportPath":"example.com/build/a [example.com/build/a.test]","Action":"build-output","Output":"a/a_test.go:6:14: cannot use \"not an int\" (untyped string constant) as int value in variable declaration\n"}
+{"ImportPath":"example.com/build/a [example.com/build/a.test]","Action":"build-fail"}
+{"Time":"2026-12-05T10:47:03.721243208Z","Action":"start","Package":"example.com/build/a"}
+{"Time":"2026-12-05T10:47:03.721358112Z","Action":"output","Package":"example.com/build/a","Output":"FAIL\texample.com/build/a [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-05T10:47:03.721389913Z","Action":"fail","Package":"example.com/build/a","Elapsed":0,"FailedBuild":"example.com/build/a [example.com/build/a.test]"}

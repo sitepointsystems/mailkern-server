@@ -1,0 +1,10 @@
+{
+  "domain": "mail.example.com",
+  "keys": [
+    {
+      "selector": "mailkern-202612e",
+      "algorithm": "ed25519-sha256",
+      "private_key": "MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g"
+    }
+  ]
+}

@@ -1,0 +1,232 @@
+#!/usr/bin/env php
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+/*
+ * Writes THIRD-PARTY-LICENSES.md from what the repository itself records.
+ *
+ *   php bin/third-party-licenses            write the file
+ *   php bin/third-party-licenses --check    fail when the file is out of date
+ *
+ * Reads composer.lock, package-lock.json, mailserver/go.mod, the Dockerfiles, the compose files and the package
+ * list of the PHP runtime image (docs/licensing/php-image-packages.txt; the file says how to make it again).
+ * It needs no network, no Docker and no vendor/ directory. An image or a package without a recorded licence is
+ * flagged and the exit code is 1.
+ */
+
+const OUTPUT = 'THIRD-PARTY-LICENSES.md';
+const PACKAGE_LIST = 'docs/licensing/php-image-packages.txt';
+
+// Licences whose code may be part of an AGPL-3.0-only work.
+const COMBINABLE = [
+    '0BSD', 'AGPL-3.0-only', 'AGPL-3.0-or-later', 'Apache-2.0', 'BlueOak-1.0.0', 'BSD-2-Clause', 'BSD-3-Clause',
+    'bzip2-1.0.6', 'CC0-1.0', 'curl', 'GPL-2.0-or-later', 'GPL-3.0-only', 'GPL-3.0-or-later', 'IJG', 'ISC', 'LGPL-2.1-only',
+    'LGPL-2.1-or-later', 'LGPL-3.0-only', 'LGPL-3.0-or-later', 'Libpng', 'MIT', 'MPL-2.0', 'PSF-2.0', 'Public-Domain',
+    'blessing', 'X11', 'Zlib',
+];
+// Copyleft: allowed under the AGPL, but code under these inside Mailkern would bind the commercial licence too.
+const COPYLEFT = '/^(A?GPL|LGPL|MPL)-/';
+// Terms that forbid competing use or offering the software as a service.
+const NO_COMPETING = '/\b(BUSL|BSL-1\.1|SSPL|RSALv2|FSL|Elastic|PolyForm|Commons-Clause)/i';
+
+// Every image named in a Dockerfile or compose file: [licence, how Mailkern uses it, note or ''].
+const IMAGES = [
+    'composer' => ['MIT', 'build stage only (installs the PHP dependencies)', ''],
+    'node' => ['MIT', 'build stage only (builds the stylesheet)', ''],
+    'php' => ['PHP-3.01', 'runtime of the web, worker and scheduler containers', 'The PHP licence is not GPL-compatible in the FSF\'s view. Mailkern\'s scripts run on the interpreter and ship no PHP source of it, so this is recorded as a question for the lawyer, not as a known conflict. The image\'s PHP is also linked with GNU readline (GPL-3.0-or-later), as the official image is published.'],
+    'golang' => ['BSD-3-Clause', 'builds mk-mail and mk-admin; the Go standard library is linked into both', 'The BSD notice of Go must go with a distributed binary.'],
+    'mariadb' => ['GPL-2.0-only', 'the database, a separate program reached over its network protocol', 'GPL-2.0-only code cannot be combined into an AGPL work. Mailkern contains none of the server and uses no MariaDB client library (PHP\'s mysqlnd is built into PHP).'],
+    'redis' => ['RSALv2 OR SSPL-1.0 OR AGPL-3.0-only', 'rate limits and wake-ups, a separate program reached over its network protocol', 'Two of the three choices (RSALv2, SSPL) forbid or burden offering Redis as a service. Take it under AGPL-3.0-only, the third choice of Redis 8.'],
+    'axllent/mailpit' => ['MIT', 'local development only (captures test mail)', ''],
+    'nginx' => ['BSD-2-Clause', 'serves the web client\'s static files (the webmail container), a separate program', 'Its Alpine base holds busybox (GPL-2.0-only) as a separate program beside nginx (aggregation): whoever distributes the image must meet its licence (offer the source).'],
+];
+
+// Third-party code that is in no lock file: [name, licence, where it ends up].
+const OTHER = [
+    ['phpredis (PECL redis, version not pinned)', 'PHP-3.01', 'PHP extension compiled into the runtime image'],
+    ['pdo_mysql and pcntl (PHP\'s own extensions)', 'PHP-3.01', 'compiled into the runtime image'],
+    ['CA certificate bundle (Alpine ca-certificates)', 'MPL-2.0 AND MIT', 'copied into the mk-mail image'],
+    ['Tailwind CSS base styles', 'MIT', 'part of the built stylesheet, public/assets/app.css'],
+];
+
+$root = dirname(__DIR__);
+
+function read(string $root, string $file): string
+{
+    $text = @file_get_contents("$root/$file");
+    if ($text === false) {
+        fwrite(STDERR, "third-party-licenses: cannot read $file" . PHP_EOL);
+        exit(2);
+    }
+    return str_replace("\r\n", "\n", $text);
+}
+
+/** True when one of the OR choices has only combinable AND parts. */
+function combinable(string $licence): bool
+{
+    foreach (preg_split('/\s+OR\s+/', trim($licence, '()')) ?: [] as $choice) {
+        $parts = preg_split('/\s+AND\s+/', trim($choice, '()')) ?: [];
+        if (array_diff($parts, COMBINABLE) === []) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** The flag for a library that is part of Mailkern (linked, bundled or run in its process), or ''. */
+function flagLibrary(string $licence): string
+{
+    if ($licence === '') {
+        return 'NO LICENCE';
+    }
+    if (preg_match(NO_COMPETING, $licence) === 1) {
+        return 'NO-COMPETING-USE CLAUSE';
+    }
+    return combinable($licence) ? '' : 'NOT COMBINABLE OR UNKNOWN';
+}
+
+/** @param list<list<string>> $rows */
+function table(array $head, array $rows): string
+{
+    $out = '| ' . implode(' | ', $head) . " |\n|" . str_repeat('---|', count($head)) . "\n";
+    foreach ($rows as $row) {
+        $out .= '| ' . implode(' | ', $row) . " |\n";
+    }
+    return $out;
+}
+
+$libraries = [];
+$flags = [];
+$copyleft = [];
+
+$lock = json_decode(read($root, 'composer.lock'), true, 64, JSON_THROW_ON_ERROR);
+$composer = [];
+foreach (['packages' => 'shipped', 'packages-dev' => 'tests only'] as $key => $use) {
+    foreach ($lock[$key] as $p) {
+        $composer[$p['name']] = [$p['name'], $p['version'], implode(' OR ', $p['license'] ?? []), $use];
+    }
+}
+ksort($composer);
+
+$npm = [];
+foreach (json_decode(read($root, 'package-lock.json'), true, 64, JSON_THROW_ON_ERROR)['packages'] as $path => $p) {
+    if ($path === '') {
+        continue;
+    }
+    $name = substr($path, strrpos($path, 'node_modules/') + strlen('node_modules/'));
+    $npm["$name {$p['version']}"] = [$name, $p['version'], (string) ($p['license'] ?? ''), ($p['dev'] ?? false) ? 'build only' : 'shipped'];
+}
+ksort($npm);
+
+foreach (['Composer' => $composer, 'npm' => $npm] as $kind => $set) {
+    foreach ($set as [$name, $version, $licence, $use]) {
+        $flag = flagLibrary($licence);
+        if ($flag !== '') {
+            $flags[] = "$kind `$name` $version: $flag (" . ($licence === '' ? 'none declared' : $licence) . ", $use)";
+        }
+        if (preg_match(COPYLEFT, $licence) === 1) {
+            $copyleft["$licence, $use"][] = "`$name`";
+        }
+    }
+}
+
+$goMod = read($root, 'mailserver/go.mod');
+if (preg_match('/^\s*require\b/m', $goMod) === 1) {
+    $flags[] = 'Go: mailserver/go.mod requires a module; this script lists none yet and has to be extended';
+}
+
+$named = [];
+foreach (['Dockerfile', 'mailserver/Dockerfile', 'webmail/Dockerfile', 'docker-compose.yml', 'compose.local.yml'] as $file) {
+    preg_match_all('/^(?:FROM\s+(\S+)|\s+image:\s*(\S+))/m', read($root, $file), $m, PREG_SET_ORDER);
+    foreach ($m as $hit) {
+        $reference = ($hit[1] ?? '') !== '' ? $hit[1] : $hit[2];
+        $name = preg_replace('/[:@].*$/', '', $reference);
+        // A stage of the same Dockerfile (FROM runtime AS app) has no tag; "scratch" is empty.
+        if ($name === $reference) {
+            continue;
+        }
+        $named[$name][preg_replace('/@.*$/', '', $reference)] = true;
+    }
+}
+ksort($named);
+$images = [];
+foreach ($named as $name => $tags) {
+    if (!isset(IMAGES[$name])) {
+        $flags[] = "Image `$name`: NO LICENCE recorded in bin/third-party-licenses";
+        continue;
+    }
+    [$licence, $use, $note] = IMAGES[$name];
+    $images[] = ['`' . implode('`, `', array_keys($tags)) . '`', $licence, $use, $note];
+}
+
+$system = [];
+foreach (explode("\n", read($root, PACKAGE_LIST)) as $line) {
+    if ($line === '' || $line[0] === '#') {
+        continue;
+    }
+    if (preg_match('/^(\S+?)-(\d[^-\s]*-r\d+) \S+ \{[^}]*\} \((.*)\) \[installed\]$/', $line, $m) !== 1) {
+        $flags[] = "System package line not understood: `$line`";
+        continue;
+    }
+    $note = '';
+    if (!combinable($m[3])) {
+        $note = preg_match(NO_COMPETING, $m[3]) === 1 ? 'no-competing-use clause' : 'not combinable: separate program, not part of Mailkern';
+    }
+    $system[$m[1]] = [$m[1], $m[2], $m[3], $note];
+}
+ksort($system);
+
+$doc = <<<'MD'
+# Third-party licences
+
+Made by `php bin/third-party-licenses` from the lock files, the Dockerfiles and the compose files. Do not edit it by
+hand. It is an inventory, not legal advice.
+
+Mailkern itself is AGPL-3.0-only with a commercial licence available ([LICENSING.md](LICENSING.md)).
+
+## Flags
+
+
+MD;
+$doc .= $flags === []
+    ? "No library that is part of Mailkern (Composer, npm, Go) is without a licence, has a licence that cannot be combined with AGPL-3.0, or forbids competing use.\n"
+    : '- ' . implode("\n- ", $flags) . "\n";
+$doc .= "\nTo read before publishing or signing:\n\n";
+foreach (IMAGES as $name => [$licence, , $note]) {
+    if ($note !== '' && isset($named[$name])) {
+        $doc .= "- **$name** ($licence): $note\n";
+    }
+}
+$separate = array_keys(array_filter($system, static fn (array $row): bool => $row[3] !== ''));
+$doc .= '- **Alpine system packages** under terms that cannot be combined with AGPL-3.0, shipped in the PHP image as separate programs beside Mailkern (aggregation): '
+    . implode(', ', $separate) . ". Whoever distributes the image must meet their licences (for the GPL, offer the source).\n";
+foreach ($copyleft as $kind => $names) {
+    $doc .= "- **Copyleft libraries** ($kind): " . implode(', ', $names) . ". Not shipped inside Mailkern, so the commercial licence is not affected.\n";
+}
+
+$doc .= "\n## PHP packages (composer.lock)\n\n" . table(['Package', 'Version', 'Licence', 'Use'], array_values($composer));
+$doc .= "\n## npm packages (package-lock.json)\n\n" . table(['Package', 'Version', 'Licence', 'Use'], array_values($npm));
+$doc .= "\n## Go modules (mailserver/go.mod)\n\nNone: the mail server uses the Go standard library only (BSD-3-Clause, see the golang image below).\n";
+$doc .= "\n## Container images\n\n" . table(['Image', 'Licence of its main program', 'Use', 'Note'], $images);
+$doc .= "\n## Code and data outside the lock files\n\n" . table(['Name', 'Licence', 'Where'], OTHER);
+$doc .= "\nNo font files, icon sets or images by others are in the repository: the style names the font Inter and falls back to the system's when it is not installed.\n";
+$doc .= "\n## System packages of the PHP runtime image\n\n" . table(['Package', 'Version', 'Licence', 'Note'], array_values($system));
+
+if (in_array('--check', $argv, true)) {
+    $current = str_replace("\r\n", "\n", (string) @file_get_contents("$root/" . OUTPUT));
+    if ($current !== $doc) {
+        fwrite(STDERR, OUTPUT . ' is out of date: run php bin/third-party-licenses' . PHP_EOL);
+        exit(1);
+    }
+} else {
+    file_put_contents("$root/" . OUTPUT, $doc);
+    echo 'Wrote ' . OUTPUT . ': ' . count($composer) . ' PHP, ' . count($npm) . ' npm, ' . count($images) . ' images, ' . count($system) . ' system packages' . PHP_EOL;
+}
+foreach ($flags as $flag) {
+    fwrite(STDERR, "FLAG $flag" . PHP_EOL);
+}
+exit($flags === [] ? 0 : 1);

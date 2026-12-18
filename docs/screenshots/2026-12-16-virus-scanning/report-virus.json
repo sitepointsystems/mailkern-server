@@ -1,0 +1,270 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the Spam tab opens",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "desktop: the scanner works",
+      "ok": true,
+      "detail": "Working ClamAV 1.5.5, signatures 28196 of 13 Dec 2026. The signatures are more than two days old, so the newest viruses may not be found. The platform's operators have been shown this too."
+    },
+    {
+      "name": "desktop: the stale signatures are said",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the counts of the last 7 days",
+      "ok": true,
+      "detail": [
+        "scanned for viruses 3",
+        "viruses found 2",
+        "not scanned for viruses 0"
+      ]
+    },
+    {
+      "name": "desktop: the page fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the modal says what each choice does while the scanner is away",
+      "ok": true,
+      "detail": "While the scanner is away Make the sender try again laterThe sender's server is told to retry (451) and keeps the message, usually for days: received mail arrives late, none is lost. Sent mail stays in the mail program's outbox and is sent once the scanner is back. Deliver it unscannedMail arrives on time, with the field X-Mailkern-Virus: unscanned. Sent mail goes out unscanned. A virus that comes in then is not caught."
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: saving says so",
+      "ok": true,
+      "detail": [
+        "Virus scanning settings saved. The mail server applies them to new mail within a minute.×"
+      ]
+    },
+    {
+      "name": "desktop: the card shows the new choice",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the virus hold says Virus and its name",
+      "ok": true,
+      "detail": "Virus: Mailkern.Test.EICAR.UNOFFICIAL"
+    },
+    {
+      "name": "desktop: the badge is red",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: no \"Release and allow sender\" for it",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the quarantine fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the Virus tab lists it alone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the held page names the virus, engine and signatures",
+      "ok": true,
+      "detail": "FoundMailkern.Test.EICAR.UNOFFICIAL ScannerClamAV 1.5.5 Signatures28196"
+    },
+    {
+      "name": "desktop: no rules table for it",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the release modal names the virus",
+      "ok": true,
+      "detail": "The scanner found Mailkern.Test.EICAR.UNOFFICIAL in this message for one@virus-proof.example.com."
+    },
+    {
+      "name": "desktop: the box is required",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: not sent without the box",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: released, virus and all",
+      "ok": true,
+      "detail": [
+        "Released into the Inbox, virus and all. Its field X-Mailkern-Virus says what was found.×"
+      ]
+    },
+    {
+      "name": "desktop: the timeline has the scan",
+      "ok": true,
+      "detail": "infected, Mailkern.Test.EICAR.UNOFFICIAL (ClamAV 1.5.5, signatures 28196), 23 ms, held in quarantine"
+    },
+    {
+      "name": "desktop: the Virus scan card",
+      "ok": true,
+      "detail": "Virus scan Infected FoundMailkern.Test.EICAR.UNOFFICIAL ScannerClamAV 1.5.5, signatures 28196 Took23 ms What was doneHeld in quarantine"
+    },
+    {
+      "name": "desktop: the trace fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the search finds the virus hold with its badge",
+      "ok": true,
+      "detail": [
+        "Virus",
+        "Virus"
+      ]
+    },
+    {
+      "name": "desktop: the mailbox counts one sent virus",
+      "ok": true,
+      "detail": "1 message it sent was refused for a virus in the last 30 days. That usually means the mailbox's password or the computer that sends from it is compromised: check the computer, and change the password and app passwords. Nothing was sent. 16 Dec 2026, 09:30 UTC: Mailkern.Test.EICAR.UNOFFICIAL · trace"
+    },
+    {
+      "name": "desktop: it links to its trace",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the mailbox page fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: no browser dialog",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "desktop: no script error",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "phone: the Spam tab opens",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "phone: the scanner works",
+      "ok": true,
+      "detail": "Working ClamAV 1.5.5, signatures 28196 of 13 Dec 2026. The signatures are more than two days old, so the newest viruses may not be found. The platform's operators have been shown this too."
+    },
+    {
+      "name": "phone: the stale signatures are said",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the counts of the last 7 days",
+      "ok": true,
+      "detail": [
+        "scanned for viruses 3",
+        "viruses found 2",
+        "not scanned for viruses 0"
+      ]
+    },
+    {
+      "name": "phone: the page fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the modal says what each choice does while the scanner is away",
+      "ok": true,
+      "detail": "While the scanner is away Make the sender try again laterThe sender's server is told to retry (451) and keeps the message, usually for days: received mail arrives late, none is lost. Sent mail stays in the mail program's outbox and is sent once the scanner is back. Deliver it unscannedMail arrives on time, with the field X-Mailkern-Virus: unscanned. Sent mail goes out unscanned. A virus that comes in then is not caught."
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: saving says so",
+      "ok": true,
+      "detail": [
+        "Virus scanning settings saved. The mail server applies them to new mail within a minute.×"
+      ]
+    },
+    {
+      "name": "phone: the card shows the new choice",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the timeline has the scan",
+      "ok": true,
+      "detail": "infected, Mailkern.Test.EICAR.UNOFFICIAL (ClamAV 1.5.5, signatures 28196), 23 ms, held in quarantine"
+    },
+    {
+      "name": "phone: the Virus scan card",
+      "ok": true,
+      "detail": "Virus scan Infected FoundMailkern.Test.EICAR.UNOFFICIAL ScannerClamAV 1.5.5, signatures 28196 Took23 ms What was doneHeld in quarantine"
+    },
+    {
+      "name": "phone: the trace fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the search finds the virus hold with its badge",
+      "ok": true,
+      "detail": [
+        "Virus",
+        "Virus"
+      ]
+    },
+    {
+      "name": "phone: the mailbox counts one sent virus",
+      "ok": true,
+      "detail": "1 message it sent was refused for a virus in the last 30 days. That usually means the mailbox's password or the computer that sends from it is compromised: check the computer, and change the password and app passwords. Nothing was sent. 16 Dec 2026, 09:30 UTC: Mailkern.Test.EICAR.UNOFFICIAL · trace"
+    },
+    {
+      "name": "phone: it links to its trace",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the mailbox page fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: no browser dialog",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "phone: no script error",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "platform: the scanner tile warns",
+      "ok": true,
+      "detail": "bad"
+    },
+    {
+      "name": "platform: worth a look names the stale signatures",
+      "ok": true,
+      "detail": null
+    }
+  ]
+}

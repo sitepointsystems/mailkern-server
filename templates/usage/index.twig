@@ -1,0 +1,85 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# Usage (slice 10), read-only: one tenant's (today against its daily limit, the range's totals, one row per day)
+   or, for operators at /usage, every tenant's by day. Counted from the ledger; nothing here edits anything. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  {{ ui.page_header('Usage', parent
+    ? 'What ' ~ parent.name ~ ' used, by day (UTC). Counted from the message ledger: each message once, on the day it happened.'
+    : 'What every tenant used, by day (UTC). Counted from the message ledger: each message once, on the day it happened.', null, null) }}
+
+  {% if error %}<div class="alert-error mb-4" role="alert" data-range-error>{{ error }} Showing the last 30 days instead.</div>{% endif %}
+
+  {% if report.today %}
+    {% set t = report.today %}
+    {% set sent = t.messages_accepted + t.messages_in_flight %}
+    <div class="card mb-4" data-today><div class="card-body">
+      <h2 class="mb-2 text-base font-semibold">Today, {{ t.day }} (UTC)</h2>
+      <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div><dt class="muted text-xs">Sent</dt><dd class="text-lg" data-today-sent>{{ sent|number_format }}</dd>{% if t.messages_in_flight > 0 %}<dd class="muted text-xs">{{ t.messages_in_flight|number_format }} awaiting SES's answer</dd>{% endif %}</div>
+        <div><dt class="muted text-xs">Daily limit</dt><dd class="text-lg" data-today-limit>{{ t.daily_messages_limit is null ? 'None' : t.daily_messages_limit|number_format }}</dd>
+          {% if edit_limit_href %}<dd class="text-xs"><a class="underline" href="{{ edit_limit_href }}" data-edit-limit>Change the limit</a></dd>{% endif %}</div>
+        <div><dt class="muted text-xs">Left today</dt><dd class="text-lg" data-today-remaining>{{ t.remaining is null ? '—' : t.remaining|number_format }}</dd></div>
+        <div><dt class="muted text-xs">Waiting for the limit</dt><dd class="text-lg {{ t.held_by_limit > 0 ? 'text-bad-fg' : '' }}" data-today-held>{{ t.held_by_limit|number_format }}</dd>
+          {% if t.held_by_limit > 0 and held_href %}<dd class="text-xs"><a class="underline" href="{{ held_href }}">See the queued messages</a></dd>{% endif %}</div>
+      </dl>
+      {% if t.held_by_limit > 0 %}
+        <p class="alert-error mt-3 text-sm" role="status" data-held-reason>The daily limit is reached: {{ t.held_by_limit|number_format }} {{ t.held_by_limit == 1 ? 'message waits' : 'messages wait' }}, each with the reason shown. {{ t.held_by_limit == 1 ? 'It goes' : 'They go' }} out from 00:00 UTC, or sooner if the limit is raised. Nothing is dropped.</p>
+      {% endif %}
+    </div></div>
+  {% endif %}
+
+  <form method="get" action="{{ action }}" class="mb-4 flex flex-wrap items-end gap-2" data-range>
+    <div><label for="f-from" class="text-xs">From</label><input id="f-from" type="date" name="from" value="{{ report.from }}"></div>
+    <div><label for="f-to" class="text-xs">To</label><input id="f-to" type="date" name="to" value="{{ report.to }}"></div>
+    <button class="btn-secondary">Show</button>
+    <p class="muted w-full text-xs" data-retained-since="{{ report.retained_since }}">At most 366 days. Days are UTC. Daily counts are kept from {{ report.retained_since }}{{ parent ? '' : ' for every tenant' }}; older ones are deleted by retention.</p>
+  </form>
+  {% if report.partial %}
+    <div class="alert-info mb-4 text-sm" role="status" data-partial>Counts before {{ report.retained_since }} are no longer kept, so these totals cover {{ report.retained_since }} to {{ report.to }} only{% if report.to < report.retained_since %}: nothing in this range is kept{% endif %}.</div>
+  {% endif %}
+
+  <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" data-totals>
+    {% for metric in report.metrics %}
+      <div class="card card-body" data-total="{{ metric }}">
+        <p class="muted text-xs">{{ labels[metric] }}</p>
+        <p class="text-lg">{{ report.totals[metric]|number_format }}</p>
+        {% if metric == 'smtp_messages' and parent %}<p class="muted text-xs"><a class="underline" href="/tenants/{{ parent.id|url_encode }}/smtp">SMTP settings</a></p>{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if parent %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="usage">
+        <thead><tr><th scope="col">Day</th>{% for metric in report.metrics %}<th scope="col" class="text-right">{{ labels[metric] }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for d in days %}
+          <tr data-day="{{ d.day }}" class="{{ d.used ? '' : 'muted' }}">
+            <td class="whitespace-nowrap">{{ d.day }}</td>
+            {% for metric in report.metrics %}<td class="text-right tabular-nums" data-metric="{{ metric }}">{{ (d.counts[metric] ?? 0)|number_format }}</td>{% endfor %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elseif rows is empty %}
+    {{ ui.empty_state('No usage in these days. Choose other dates above to look elsewhere.') }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="usage">
+        <thead><tr><th scope="col">Day</th><th scope="col">Tenant</th>{% for metric in report.metrics %}<th scope="col" class="text-right">{{ labels[metric] }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr data-day="{{ row.day }}" data-tenant="{{ row.tenant_id }}">
+            <td class="whitespace-nowrap">{{ row.day }}</td>
+            <td><a class="underline" href="{{ row.href }}" title="{{ row.tenant_id }}" data-tenant-name>{% if row.tenant_name %}{{ row.tenant_name }}{% else %}<code class="text-xs">{{ row.tenant_id }}</code>{% endif %}</a></td>
+            {% for metric in report.metrics %}<td class="text-right tabular-nums" data-metric="{{ metric }}">{{ (row.counts[metric] ?? 0)|number_format }}</td>{% endfor %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if next_href %}<p class="mt-4"><a class="btn-secondary btn-sm" href="{{ next_href }}">Next page</a></p>{% endif %}
+  {% endif %}
+{% endblock %}

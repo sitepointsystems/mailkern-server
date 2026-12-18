@@ -1,0 +1,6 @@
+{
+  "api_key_id": "key_01KC0Q3W5Z9N7RB4XAV2D6HJTM",
+  "tenant_id": "tnt_01KC0Q3W5Z9N7RB4XAV2D6HJTN",
+  "domains": ["mail.example.com", "news.example.com"],
+  "virus_policy": {"scan": "off", "action": "reject", "unscanned": "accept", "outbound": "on"}
+}

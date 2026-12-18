@@ -1,0 +1,443 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "w1440: the mailbox's page links to Import mail",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Import mail opens",
+      "ok": true,
+      "detail": {
+        "url": "http://mailkern-proof-b9d1d2e0-web:8000/tenants/tnt_01M9NHR5M7M9FWW4B8ZZ02C90Y/mailboxes/mbx_01M9NHR8VH75VTAMB9S96GXA0Y/import"
+      }
+    },
+    {
+      "name": "w1440: two ways to start",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: says nothing is filtered, sent or deleted",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the start page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: an address is refused under the host",
+      "ok": true,
+      "detail": {
+        "hostError": "The host must be a domain name, such as imap.example.com (not an address: the certificate is checked against the name)."
+      }
+    },
+    {
+      "name": "w1440: what was typed stays, but the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the refused form fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a source not available here is said on top",
+      "ok": true,
+      "detail": {
+        "formError": "Importing over IMAP is not available on this installation: it has no mail server."
+      }
+    },
+    {
+      "name": "w1440: no import was made",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the code is shown",
+      "ok": true,
+      "detail": {
+        "code": "FAKE-0001"
+      }
+    },
+    {
+      "name": "w1440: where to enter it, in a new tab",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a copy button for the code",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: until when it works",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: no form while it waits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the code page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "the waiting page reloads itself",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the progress in numbers",
+      "ok": true,
+      "detail": {
+        "counts": [
+          "5 of 12",
+          "1,234",
+          "5 MiB",
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "w1440: a meter for the folders",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the last error, without content",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the account signed in",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the running page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: paused, with its toast",
+      "ok": true,
+      "detail": {
+        "toasts": [
+          "Import paused. Nothing more comes over until you resume it; what came over stays."
+        ]
+      }
+    },
+    {
+      "name": "w1440: a paused import offers Resume",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: resumed: queued again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Cancel import is in the ⋮ menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the cancel modal says what stays",
+      "ok": true,
+      "detail": {
+        "modal": "Cancel the import from Microsoft 365? Nothing more comes over, and Mailkern drops its sign-in at once. The 1,234 messages that came over stay in the mailbox, and nothing is deleted at the source. A new import later brings only what is not here yet. Keep it Cancel import"
+      }
+    },
+    {
+      "name": "w1440: the modal fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: cancelled: the report",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: after a cancel, Start again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: and the form again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a full mailbox is said, with what to do",
+      "ok": true,
+      "detail": {
+        "text": "Paused. The mailbox is full. Raise its quota or make room in it, then resume: the import goes on where it stopped."
+      }
+    },
+    {
+      "name": "w1440: the full page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the report",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the errors, without content",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: every import of the mailbox",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the report page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Catch up fills in the account",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: and asks for the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the mailbox's page links to Import mail",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: Import mail opens",
+      "ok": true,
+      "detail": {
+        "url": "http://mailkern-proof-b9d1d2e0-web:8000/tenants/tnt_01M9NHR5M7M9FWW4B8ZZ02C90Y/mailboxes/mbx_01M9NHRAKDE4XQBZSE60B7J8DJ/import"
+      }
+    },
+    {
+      "name": "w375: two ways to start",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: says nothing is filtered, sent or deleted",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the start page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: an address is refused under the host",
+      "ok": true,
+      "detail": {
+        "hostError": "The host must be a domain name, such as imap.example.com (not an address: the certificate is checked against the name)."
+      }
+    },
+    {
+      "name": "w375: what was typed stays, but the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the refused form fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: a source not available here is said on top",
+      "ok": true,
+      "detail": {
+        "formError": "Importing over IMAP is not available on this installation: it has no mail server."
+      }
+    },
+    {
+      "name": "w375: no import was made",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the code is shown",
+      "ok": true,
+      "detail": {
+        "code": "FAKE-0003"
+      }
+    },
+    {
+      "name": "w375: where to enter it, in a new tab",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: a copy button for the code",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: until when it works",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: no form while it waits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the code page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the progress in numbers",
+      "ok": true,
+      "detail": {
+        "counts": [
+          "5 of 12",
+          "1,234",
+          "5 MiB",
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "w375: a meter for the folders",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the last error, without content",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the account signed in",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the running page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: paused, with its toast",
+      "ok": true,
+      "detail": {
+        "toasts": [
+          "Import paused. Nothing more comes over until you resume it; what came over stays."
+        ]
+      }
+    },
+    {
+      "name": "w375: a paused import offers Resume",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: resumed: queued again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: Cancel import is in the ⋮ menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the cancel modal says what stays",
+      "ok": true,
+      "detail": {
+        "modal": "Cancel the import from Microsoft 365? Nothing more comes over, and Mailkern drops its sign-in at once. The 1,234 messages that came over stay in the mailbox, and nothing is deleted at the source. A new import later brings only what is not here yet. Keep it Cancel import"
+      }
+    },
+    {
+      "name": "w375: the modal fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: cancelled: the report",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: after a cancel, Start again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: and the form again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: a full mailbox is said, with what to do",
+      "ok": true,
+      "detail": {
+        "text": "Paused. The mailbox is full. Raise its quota or make room in it, then resume: the import goes on where it stopped."
+      }
+    },
+    {
+      "name": "w375: the full page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the report",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the errors, without content",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: every import of the mailbox",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: the report page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: Catch up fills in the account",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w375: and asks for the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

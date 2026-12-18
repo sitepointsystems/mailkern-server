@@ -1,0 +1,571 @@
+{
+  "failed": 0,
+  "measurements": {
+    "desktop": {
+      "scrolledTo": 240,
+      "referenceRow": "person13@example.com",
+      "before": {
+        "scrollY": 240,
+        "rowTop": 455.5,
+        "rowLeft": 273
+      },
+      "formOpen": {
+        "scrollY": 240,
+        "rowTop": 455.5,
+        "rowLeft": 273
+      },
+      "answer": {
+        "scrollY": 240,
+        "rowTop": 455.5,
+        "rowLeft": 273
+      },
+      "closed": {
+        "scrollY": 240,
+        "rowTop": 520.5,
+        "rowLeft": 273
+      },
+      "navigations": 0,
+      "newRow": {
+        "height": 65,
+        "aboveReference": true
+      }
+    },
+    "phone": {
+      "scrolledTo": 240,
+      "referenceRow": "person18@example.com",
+      "before": {
+        "scrollY": 240,
+        "rowTop": 415.5,
+        "rowLeft": 17
+      },
+      "formOpen": {
+        "scrollY": 240,
+        "rowTop": 415.5,
+        "rowLeft": 17
+      },
+      "answer": {
+        "scrollY": 240,
+        "rowTop": 415.5,
+        "rowLeft": 17
+      },
+      "closed": {
+        "scrollY": 240,
+        "rowTop": 516.5,
+        "rowLeft": 17
+      },
+      "navigations": 0,
+      "newRow": {
+        "height": 101,
+        "aboveReference": true
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "desktop: the list is scrolled before the modal opens",
+      "ok": true,
+      "detail": {
+        "scrollY": 240,
+        "rowTop": 455.5,
+        "rowLeft": 273
+      }
+    },
+    {
+      "name": "desktop: the form has an optional name field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the modal's title",
+      "ok": true,
+      "detail": {
+        "title": "Member added: give them this"
+      }
+    },
+    {
+      "name": "desktop: the e-mail box holds the address",
+      "ok": true,
+      "detail": {
+        "email": "mailkern-proof-desktop@example.com"
+      }
+    },
+    {
+      "name": "desktop: the password box holds a generated password (20 characters, no look-alikes)",
+      "ok": true,
+      "detail": {
+        "length": 24
+      }
+    },
+    {
+      "name": "desktop: the invitation text has the full sign-in address of this page",
+      "ok": true,
+      "detail": {
+        "invitation": "Sign in at http://mailkern-proof-f428f9d7-web:8000/sign-in with mailkern-proof-desktop@example.com and …. You will choose your own password the first time."
+      }
+    },
+    {
+      "name": "desktop: the modal says the password is shown once",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "top": 205.5,
+        "bottom": 694.5,
+        "vw": 1366,
+        "vh": 900
+      }
+    },
+    {
+      "name": "desktop: copying the email puts it on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "same": true
+      }
+    },
+    {
+      "name": "desktop: copying the password puts it on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "same": true
+      }
+    },
+    {
+      "name": "desktop: copying the invitation puts it on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "same": true
+      }
+    },
+    {
+      "name": "desktop: the list did not move while the form was open",
+      "ok": true,
+      "detail": {
+        "before": {
+          "scrollY": 240,
+          "rowTop": 455.5,
+          "rowLeft": 273
+        },
+        "formOpen": {
+          "scrollY": 240,
+          "rowTop": 455.5,
+          "rowLeft": 273
+        }
+      }
+    },
+    {
+      "name": "desktop: the list did not move with the answer",
+      "ok": true,
+      "detail": {
+        "before": {
+          "scrollY": 240,
+          "rowTop": 455.5,
+          "rowLeft": 273
+        },
+        "answer": {
+          "scrollY": 240,
+          "rowTop": 455.5,
+          "rowLeft": 273
+        }
+      }
+    },
+    {
+      "name": "desktop: the window kept its scroll position after closing",
+      "ok": true,
+      "detail": {
+        "before": {
+          "scrollY": 240,
+          "rowTop": 455.5,
+          "rowLeft": 273
+        },
+        "closed": {
+          "scrollY": 240,
+          "rowTop": 520.5,
+          "rowLeft": 273
+        }
+      }
+    },
+    {
+      "name": "desktop: after closing, the reference row moved only by the inserted row",
+      "ok": true,
+      "detail": {
+        "shift": 65,
+        "newRow": {
+          "height": 65,
+          "aboveReference": true
+        }
+      }
+    },
+    {
+      "name": "desktop: no page load from opening to closing",
+      "ok": true,
+      "detail": {
+        "navigations": 0
+      }
+    },
+    {
+      "name": "desktop: the new row says \"Invited, has not chosen a password\"",
+      "ok": true,
+      "detail": {
+        "note": "Invited, has not chosen a password"
+      }
+    },
+    {
+      "name": "desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the row offers \"New initial password\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "New initial password",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: \"New initial password\" shows a new password once",
+      "ok": true,
+      "detail": {
+        "title": "New initial password: give them this"
+      }
+    },
+    {
+      "name": "desktop: the replaced initial password is refused",
+      "ok": true,
+      "detail": {
+        "path": "/sign-in"
+      }
+    },
+    {
+      "name": "desktop: signing in with the initial password lands on \"Choose your password\"",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "desktop: nothing else is reachable before the change",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "desktop: the initial password cannot be chosen again",
+      "ok": true,
+      "detail": {
+        "error": "Choose a new password, not the one you were given."
+      }
+    },
+    {
+      "name": "desktop: the chosen password is saved and the person is in",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8ZX7V9VKZYZQGZMAYS1HZ5P/api-keys",
+        "welcome": "Your password is saved. Welcome to Mailkern.×"
+      }
+    },
+    {
+      "name": "desktop: the initial password is refused after the change",
+      "ok": true,
+      "detail": {
+        "path": "/sign-in"
+      }
+    },
+    {
+      "name": "desktop: the chosen password signs in, straight to the app",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8ZX7V9VKZYZQGZMAYS1HZ5P/api-keys"
+      }
+    },
+    {
+      "name": "desktop: after choosing a password the person is no longer invited",
+      "ok": true,
+      "detail": {
+        "after": false
+      }
+    },
+    {
+      "name": "desktop: the row no longer offers \"New initial password\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the list is scrolled before the modal opens",
+      "ok": true,
+      "detail": {
+        "scrollY": 240,
+        "rowTop": 415.5,
+        "rowLeft": 17
+      }
+    },
+    {
+      "name": "phone: the form has an optional name field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the modal's title",
+      "ok": true,
+      "detail": {
+        "title": "Member added: give them this"
+      }
+    },
+    {
+      "name": "phone: the e-mail box holds the address",
+      "ok": true,
+      "detail": {
+        "email": "mailkern-proof-phone@example.com"
+      }
+    },
+    {
+      "name": "phone: the password box holds a generated password (20 characters, no look-alikes)",
+      "ok": true,
+      "detail": {
+        "length": 24
+      }
+    },
+    {
+      "name": "phone: the invitation text has the full sign-in address of this page",
+      "ok": true,
+      "detail": {
+        "invitation": "Sign in at http://mailkern-proof-f428f9d7-web:8000/sign-in with mailkern-proof-phone@example.com and …. You will choose your own password the first time."
+      }
+    },
+    {
+      "name": "phone: the modal says the password is shown once",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "top": 129.5,
+        "bottom": 714.5,
+        "vw": 390,
+        "vh": 844
+      }
+    },
+    {
+      "name": "phone: copying the email puts it on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "same": true
+      }
+    },
+    {
+      "name": "phone: copying the password puts it on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "same": true
+      }
+    },
+    {
+      "name": "phone: copying the invitation puts it on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "same": true
+      }
+    },
+    {
+      "name": "phone: the list did not move while the form was open",
+      "ok": true,
+      "detail": {
+        "before": {
+          "scrollY": 240,
+          "rowTop": 415.5,
+          "rowLeft": 17
+        },
+        "formOpen": {
+          "scrollY": 240,
+          "rowTop": 415.5,
+          "rowLeft": 17
+        }
+      }
+    },
+    {
+      "name": "phone: the list did not move with the answer",
+      "ok": true,
+      "detail": {
+        "before": {
+          "scrollY": 240,
+          "rowTop": 415.5,
+          "rowLeft": 17
+        },
+        "answer": {
+          "scrollY": 240,
+          "rowTop": 415.5,
+          "rowLeft": 17
+        }
+      }
+    },
+    {
+      "name": "phone: the window kept its scroll position after closing",
+      "ok": true,
+      "detail": {
+        "before": {
+          "scrollY": 240,
+          "rowTop": 415.5,
+          "rowLeft": 17
+        },
+        "closed": {
+          "scrollY": 240,
+          "rowTop": 516.5,
+          "rowLeft": 17
+        }
+      }
+    },
+    {
+      "name": "phone: after closing, the reference row moved only by the inserted row",
+      "ok": true,
+      "detail": {
+        "shift": 101,
+        "newRow": {
+          "height": 101,
+          "aboveReference": true
+        }
+      }
+    },
+    {
+      "name": "phone: no page load from opening to closing",
+      "ok": true,
+      "detail": {
+        "navigations": 0
+      }
+    },
+    {
+      "name": "phone: the new row says \"Invited, has not chosen a password\"",
+      "ok": true,
+      "detail": {
+        "note": "Invited, has not chosen a password"
+      }
+    },
+    {
+      "name": "phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the row offers \"New initial password\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "New initial password",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: \"New initial password\" shows a new password once",
+      "ok": true,
+      "detail": {
+        "title": "New initial password: give them this"
+      }
+    },
+    {
+      "name": "phone: the replaced initial password is refused",
+      "ok": true,
+      "detail": {
+        "path": "/sign-in"
+      }
+    },
+    {
+      "name": "phone: signing in with the initial password lands on \"Choose your password\"",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "phone: nothing else is reachable before the change",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "phone: the initial password cannot be chosen again",
+      "ok": true,
+      "detail": {
+        "error": "Choose a new password, not the one you were given."
+      }
+    },
+    {
+      "name": "phone: the chosen password is saved and the person is in",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8ZX7V9VKZYZQGZMAYS1HZ5P/api-keys",
+        "welcome": "Your password is saved. Welcome to Mailkern.×"
+      }
+    },
+    {
+      "name": "phone: the initial password is refused after the change",
+      "ok": true,
+      "detail": {
+        "path": "/sign-in"
+      }
+    },
+    {
+      "name": "phone: the chosen password signs in, straight to the app",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8ZX7V9VKZYZQGZMAYS1HZ5P/api-keys"
+      }
+    },
+    {
+      "name": "phone: after choosing a password the person is no longer invited",
+      "ok": true,
+      "detail": {
+        "after": false
+      }
+    },
+    {
+      "name": "phone: the row no longer offers \"New initial password\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

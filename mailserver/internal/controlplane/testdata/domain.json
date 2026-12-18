@@ -1,0 +1,7 @@
+{
+  "domain": "mail.example.com",
+  "mail_domain_id": "mdm_01KBQ8ZJ1K3T6S9D8VV4X2M5Q9",
+  "tenant_id": "tnt_01KBQ8ZJ2M4V7T0E9XW5Y3N6RA",
+  "tenant_store_id": "11111111-1111-4111-8111-111111111111",
+  "accepts_mail": true
+}

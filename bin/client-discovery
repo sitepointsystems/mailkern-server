@@ -1,0 +1,99 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Walks the set-up of an address the way each mail, calendar and contacts client does (work item #728): DNS (MX,
+ * the SRV and TXT records), Thunderbird's autoconfig, Outlook's Autodiscover, the CalDAV and CardDAV lookups of
+ * iPhone, iPad, Mac and DAVx5, the mail host's /.well-known redirects and, given a one-time link from the mailbox's
+ * set-up page, the Apple profile download. No password is sent; a profile link is spent (its app password is made:
+ * revoke it after a test).
+ *
+ *   php bin/client-discovery fred@example.com
+ *   php bin/client-discovery fred@example.com --client-host=mail.example.net --profile-link=https://app.example.net/setup/profile/…
+ *   php bin/client-discovery fred@example.com --json
+ *   php bin/client-discovery fred@example.com --connect-to=127.0.0.1:8443 --insecure    a local stack: every HTTPS
+ *       request goes to that address (the URL's host is still sent), and its certificate is not checked
+ *
+ * Exit code: 0 no step failed; 1 a step failed (that client does not find the mailbox); 2 a wrong flag.
+ */
+
+use Mailkern\Domains\Dns\DnsGetRecordResolver;
+use Mailkern\MailServer\ClientSetup\DiscoveryWalk;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$args = array_slice($argv, 1);
+$address = null;
+$options = ['client-host' => null, 'profile-link' => null, 'connect-to' => null, 'json' => false, 'insecure' => false];
+foreach ($args as $arg) {
+    if (preg_match('/^--(client-host|profile-link|connect-to)=(.+)$/', $arg, $m) === 1) {
+        $options[$m[1]] = $m[2];
+    } elseif ($arg === '--json' || $arg === '--insecure') {
+        $options[substr($arg, 2)] = true;
+    } elseif ($address === null && preg_match('/^[^@\s]+@[a-z0-9.-]+\.[a-z]{2,}$/i', $arg) === 1) {
+        $address = strtolower($arg);
+    } else {
+        fwrite(STDERR, "client-discovery: unknown argument $arg\nUsage: php bin/client-discovery ADDRESS [--client-host=HOST] [--profile-link=URL] [--connect-to=HOST:PORT] [--insecure] [--json]\n");
+        exit(2);
+    }
+}
+if ($address === null) {
+    fwrite(STDERR, "Usage: php bin/client-discovery ADDRESS [--client-host=HOST] [--profile-link=URL] [--connect-to=HOST:PORT] [--insecure] [--json]\n");
+    exit(2);
+}
+
+$http = static function (string $method, string $url, array $headers, string $body) use ($options): ?array {
+    $handle = curl_init($url);
+    $responseHeaders = [];
+    $lines = [];
+    foreach ($headers as $name => $value) {
+        $lines[] = "$name: $value";
+    }
+    curl_setopt_array($handle, [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_POSTFIELDS => $body === '' ? null : $body,
+        CURLOPT_HTTPHEADER => $lines,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_USERAGENT => 'Mailkern client-discovery',
+        CURLOPT_SSL_VERIFYPEER => !$options['insecure'],
+        CURLOPT_SSL_VERIFYHOST => $options['insecure'] ? 0 : 2,
+        CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$responseHeaders): int {
+            if (str_contains($line, ':')) {
+                [$name, $value] = explode(':', $line, 2);
+                $responseHeaders[strtolower(trim($name))] = trim($value);
+            }
+            return strlen($line);
+        },
+    ]);
+    if ($options['connect-to'] !== null) {
+        curl_setopt($handle, CURLOPT_CONNECT_TO, ['::' . $options['connect-to']]);
+    }
+    $answer = curl_exec($handle);
+    if ($answer === false) {
+        return null;
+    }
+    return ['status' => (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE), 'headers' => $responseHeaders, 'body' => (string) $answer];
+};
+
+$steps = (new DiscoveryWalk(new DnsGetRecordResolver(), $http))->walk($address, $options['client-host'], $options['profile-link']);
+$failed = count(array_filter($steps, static fn (array $s): bool => $s['status'] === DiscoveryWalk::FAIL));
+if ($options['json']) {
+    echo json_encode(['address' => $address, 'failed' => $failed, 'steps' => $steps], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), "\n";
+} else {
+    $client = null;
+    foreach ($steps as $s) {
+        if ($s['client'] !== $client) {
+            $client = $s['client'];
+            echo "\n$client\n";
+        }
+        printf("  %-4s  %-38s %s\n        %s\n", strtoupper($s['status']), $s['step'], $s['target'], $s['detail']);
+    }
+    echo "\n", $failed === 0 ? 'No step failed.' : "$failed steps failed.", "\n";
+}
+exit($failed === 0 ? 0 : 1);

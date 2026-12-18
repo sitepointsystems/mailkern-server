@@ -1,0 +1,21 @@
+#!/bin/sh
+# The repository's pre-push hook: fast checks only (docs/MAILSERVER.md, section 7). Turn it on once per clone:
+#
+#   git config core.hooksPath .githooks
+#
+# It runs bin/pre-push, which checks the Go packages the push changes (gofmt -l, go vet). It blocks a push only
+# on a failure it found. Whatever it could not check (no PHP, no Go, the checks crashed) it says so and lets the
+# push go. The full suites are `php bin/test` and `php bin/test --go`; the merge gate runs them, the hook never.
+
+if ! command -v php >/dev/null 2>&1; then
+    echo "Pre-push checks skipped: php not installed"
+    exit 0
+fi
+
+php bin/pre-push
+status=$?
+if [ "$status" -gt 1 ]; then
+    echo "Pre-push checks could not run (exit $status); the push is not blocked"
+    exit 0
+fi
+exit "$status"

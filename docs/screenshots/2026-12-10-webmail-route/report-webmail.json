@@ -1,0 +1,237 @@
+{
+  "base": "https://localhost:8443",
+  "results": [
+    {
+      "name": "w1280: the page loads from the mail host",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "w1280: signed out, the sign-in form shows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: a wrong password is refused on the page",
+      "ok": true,
+      "detail": "The address or the password is wrong."
+    },
+    {
+      "name": "w1280: signed in, the JMAP session shows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: it is the signed-in mailbox's",
+      "ok": true,
+      "detail": "demo1@example.com"
+    },
+    {
+      "name": "w1280: the route is one origin",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: core and mail capabilities",
+      "ok": true,
+      "detail": [
+        "https://mailkern.com/jmap/notes",
+        "urn:ietf:params:jmap:calendars",
+        "urn:ietf:params:jmap:contacts",
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ]
+    },
+    {
+      "name": "w1280: one account at least",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: the JMAP API is on this origin",
+      "ok": true,
+      "detail": "https://localhost:8443/jmap/api"
+    },
+    {
+      "name": "w1280: the session cookie is __Host-, Secure, HttpOnly, SameSite=Strict, path /",
+      "ok": true,
+      "detail": {
+        "secure": true,
+        "httpOnly": true,
+        "sameSite": "Strict",
+        "path": "/"
+      }
+    },
+    {
+      "name": "w1280: script cannot read the cookie",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: a reload keeps the session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: the page itself breaks no policy",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "w1280: an injected inline script is blocked",
+      "ok": true,
+      "detail": [
+        "script-src-elem inline"
+      ]
+    },
+    {
+      "name": "w1280: a sandboxed message frame is allowed",
+      "ok": true,
+      "detail": [
+        "script-src-elem inline"
+      ]
+    },
+    {
+      "name": "w1280: sign-out shows the sign-in form",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: the session has ended",
+      "ok": true,
+      "detail": 401
+    },
+    {
+      "name": "w1280: the cookie is gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w1280: no unexpected console error",
+      "ok": true,
+      "detail": [
+        "Failed to load resource: the server responded with a status of 401 ()",
+        "Failed to load resource: the server responded with a status of 401 ()",
+        "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-UwYTgd2DL2VSvb2lK6wO/b4I03bZjGCTyEkh5D7kH3c='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ]
+    },
+    {
+      "name": "w390: the page loads from the mail host",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "w390: signed out, the sign-in form shows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: a wrong password is refused on the page",
+      "ok": true,
+      "detail": "The address or the password is wrong."
+    },
+    {
+      "name": "w390: signed in, the JMAP session shows",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: it is the signed-in mailbox's",
+      "ok": true,
+      "detail": "demo1@example.com"
+    },
+    {
+      "name": "w390: the route is one origin",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: core and mail capabilities",
+      "ok": true,
+      "detail": [
+        "https://mailkern.com/jmap/notes",
+        "urn:ietf:params:jmap:calendars",
+        "urn:ietf:params:jmap:contacts",
+        "urn:ietf:params:jmap:core",
+        "urn:ietf:params:jmap:mail",
+        "urn:ietf:params:jmap:submission"
+      ]
+    },
+    {
+      "name": "w390: one account at least",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: the JMAP API is on this origin",
+      "ok": true,
+      "detail": "https://localhost:8443/jmap/api"
+    },
+    {
+      "name": "w390: the session cookie is __Host-, Secure, HttpOnly, SameSite=Strict, path /",
+      "ok": true,
+      "detail": {
+        "secure": true,
+        "httpOnly": true,
+        "sameSite": "Strict",
+        "path": "/"
+      }
+    },
+    {
+      "name": "w390: script cannot read the cookie",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: a reload keeps the session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: the page itself breaks no policy",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "w390: an injected inline script is blocked",
+      "ok": true,
+      "detail": [
+        "script-src-elem inline"
+      ]
+    },
+    {
+      "name": "w390: a sandboxed message frame is allowed",
+      "ok": true,
+      "detail": [
+        "script-src-elem inline"
+      ]
+    },
+    {
+      "name": "w390: sign-out shows the sign-in form",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: the session has ended",
+      "ok": true,
+      "detail": 401
+    },
+    {
+      "name": "w390: the cookie is gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "w390: no unexpected console error",
+      "ok": true,
+      "detail": [
+        "Failed to load resource: the server responded with a status of 401 ()",
+        "Failed to load resource: the server responded with a status of 401 ()",
+        "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-UwYTgd2DL2VSvb2lK6wO/b4I03bZjGCTyEkh5D7kH3c='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+        "Failed to load resource: the server responded with a status of 401 ()"
+      ]
+    }
+  ]
+}

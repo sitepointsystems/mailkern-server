@@ -1,0 +1,17 @@
+{# "View as" (work item #334): what it does and what stays off, before the browser becomes the user's. The form
+   posts as a normal form (not data-modal-form): the whole page changes to the user's. #}
+<div class="card-body" data-confirm="view-as">
+  {% if error %}
+    <h2>View as</h2>
+    <p class="alert-error mt-3" role="alert">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>View as "{{ email }}"?</h2>
+    <p class="muted mt-2">This browser shows Mailkern as {{ email }} sees it, and you can act as them, for {{ minutes }} minutes at most. A banner on every page brings you back to your own account. Their password, e-mail address, profile, sessions and API keys stay theirs, and no message can be sent in their name. Start and end are in the audit log, and everything you do is recorded as you acting as them.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-primary" data-view-as-start>View as them</button>
+    </form>
+  {% endif %}
+</div>

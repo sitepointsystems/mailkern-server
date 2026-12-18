@@ -1,0 +1,26 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Runs the scheduler until SIGTERM, or for an hour, after which the container's restart policy starts
+ * a fresh process. Only one scheduler is active at a time (a database lock); others wait in standby.
+ */
+
+use Mailkern\Kernel\Services;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+if (count($argv) > 1) {
+    fwrite(STDERR, "scheduler: takes no arguments\n");
+    exit(2);
+}
+
+try {
+    Services::fromEnvironment()->scheduler()->run();
+    exit(0);
+} catch (\Throwable $e) {
+    fwrite(STDERR, 'scheduler: ' . $e::class . ': ' . $e->getMessage() . "\n");
+    exit(1);
+}

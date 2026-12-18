@@ -1,0 +1,71 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One event of a mailbox's calendar (M7.7): when and where, who organizes it and who comes, and the mailbox's answer when it is invited. All of it is what the organizer wrote: shown as text, never as links. #}
+{% macro person(p) %}<span class="break-all">{% if p.name %}{{ p.name }} &lt;{{ p.address }}&gt;{% else %}{{ p.address }}{% endif %}</span>{% endmacro %}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ mailbox_href }}">{{ mailbox.address }}</a> · <a class="underline" href="{{ calendar_href }}">Calendar</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="break-words{{ event.summary ? '' : ' muted' }}{{ event.status == 'cancelled' ? ' line-through' : '' }}" data-summary>{{ event.summary ?: 'No title' }}</h1>
+      <p class="muted mt-1" data-when>{{ when }}</p>
+    </div>
+    <div>
+      {% if event.status == 'cancelled' %}{{ ui.badge('none', 'Cancelled') }}
+      {% elseif event.role == 'organizer' %}{{ ui.badge('delivered', 'Organized by this mailbox') }}
+      {% elseif event.role == 'attendee' and event.partstat %}<span data-partstat="{{ event.partstat }}">{{ ui.badge(event.partstat == 'accepted' ? 'delivered' : (event.partstat == 'declined' ? 'rejected' : 'quarantine'), partstats[event.partstat] ?? event.partstat) }}</span>{% endif %}
+    </div>
+  </div>
+
+  {% if event.unverified_organizer %}
+    <div class="card mb-4"><div class="card-body"><p class="text-sm" data-unverified>The invitation came by mail, and its sender could not be shown to be the organizer it names. Answer only if you expected it.</p></div></div>
+  {% endif %}
+
+  {% if can_answer and event.status != 'cancelled' %}
+    <div class="mb-4" data-answer-box>
+      <p class="muted mb-2 text-sm">Answer for the mailbox. The organizer gets the answer, as a calendar program would send it.</p>
+      <div class="flex flex-wrap gap-2">
+        {% for value, label in answers %}
+          <form method="post" action="{{ answer_action }}" data-answer="{{ value }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+            <input type="hidden" name="answer" value="{{ value }}">
+            {% if event.version %}<input type="hidden" name="version" value="{{ event.version }}">{% endif %}
+            <input type="hidden" name="back" value="event">
+            <button class="{{ event.partstat == value ? 'btn-primary' : 'btn-secondary' }} btn-sm">{{ label }}</button>
+          </form>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="card mb-4"><div class="card-body">
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-details>
+      <div><dt class="muted">When</dt><dd>{{ when }}{% if event.timezone %} <span class="muted text-xs">(written in {{ event.timezone }})</span>{% endif %}</dd></div>
+      <div><dt class="muted">Where</dt><dd class="break-words" data-location>{{ event.location ?: '—' }}</dd></div>
+      {% if event.recurrence %}<div class="sm:col-span-2"><dt class="muted">Repeats</dt><dd><code class="text-xs break-all" data-recurrence>{{ event.recurrence }}</code>{% if event.overrides > 0 %} <span class="muted text-xs">with {{ event.overrides }} changed occurrence{{ event.overrides == 1 ? '' : 's' }}</span>{% endif %}</dd></div>{% endif %}
+      <div><dt class="muted">Organizer</dt><dd data-organizer>{% if event.organizer %}{{ _self.person(event.organizer) }}{% if event.organizer.self %} <span class="muted text-xs">(this mailbox)</span>{% endif %}{% else %}—{% endif %}</dd></div>
+      <div><dt class="muted">Updated</dt><dd>{{ event.updated_at ? event.updated_at|when : '—' }}</dd></div>
+    </dl>
+    {% if event.description %}
+      <h3 class="mb-2 mt-4 text-sm font-semibold">Description</h3>
+      <p class="whitespace-pre-wrap break-words text-sm" data-description>{{ event.description }}</p>
+    {% endif %}
+  </div></div>
+
+  {% if event.attendees is not empty %}
+    <div class="card mb-4"><div class="card-body">
+      <h2 class="mb-3">Attendees</h2>
+      <div class="overflow-x-auto">
+        <table class="table" data-attendees>
+          <thead><tr><th scope="col">Attendee</th><th scope="col">Answer</th><th scope="col">Role</th></tr></thead>
+          <tbody>
+          {% for a in event.attendees %}
+            <tr data-attendee="{{ a.address }}"><td>{{ _self.person(a) }}{% if a.self %} <span class="muted text-xs">(this mailbox)</span>{% endif %}</td><td>{{ a.partstat ? (partstats[a.partstat] ?? a.partstat) : '—' }}</td><td class="muted text-xs">{{ a.role ? a.role|lower|replace({'_': ' ', '-': ' '}) : '—' }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if event.more_attendees > 0 %}<p class="muted mt-2 text-xs">And {{ event.more_attendees|number_format }} more.</p>{% endif %}
+    </div></div>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,58 @@
+{# Pause or resume a mailbox, pause or resume its sending, revoke all its app passwords (M5.3), from a row menu or the mailbox's page: says what happens before it does. #}
+<div class="card-body" data-confirm="{{ kind }}">
+  {% if error %}
+    <h2>{{ kind == 'state' ? 'Pause or resume the mailbox' : (kind == 'sending' ? 'Sending' : 'Revoke all app passwords') }}</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% elseif kind == 'state' %}
+    {% if pause %}
+      <h2>Pause the mailbox "{{ name }}"?</h2>
+      <p class="muted mt-2">Within five minutes it can no longer log in: not with its password and not with an app password, over any protocol. Mail for it still arrives and waits. You can resume it at any time.</p>
+    {% else %}
+      <h2>Resume the mailbox "{{ name }}"?</h2>
+      <p class="muted mt-2">It logs in again with its password and its app passwords. Whether it may send is set apart (Pause sending).</p>
+    {% endif %}
+    <form method="post" action="{{ action }}" class="mt-4">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <input type="hidden" name="_version" value="{{ version }}">
+      <input type="hidden" name="_back" value="{{ back }}">
+      <input type="hidden" name="state" value="{{ pause ? 'paused' : 'active' }}">
+      {% if pause and app_password_count > 0 %}
+        <label class="flex items-center gap-2 font-normal" data-revoke-too><input type="checkbox" name="revoke_app_passwords" value="1"> Also revoke its {{ app_password_count == 1 ? 'app password' : app_password_count ~ ' app passwords' }} (they do not come back on resume)</label>
+      {% endif %}
+      <div class="mt-4 flex justify-end gap-2">
+        <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+        <button class="{{ pause ? 'btn-danger' : 'btn-primary' }}">{{ pause ? 'Pause mailbox' : 'Resume mailbox' }}</button>
+      </div>
+    </form>
+  {% elseif kind == 'sending' %}
+    {% if pause %}
+      <h2>Pause sending for "{{ name }}"?</h2>
+      <p class="muted mt-2">From now on it sends nothing to other domains; a mail client that tries is told the mailbox is paused for sending. It still logs in, reads its mail and receives. The pause says it was you.</p>
+    {% else %}
+      <h2>Resume sending for "{{ name }}"?</h2>
+      <p class="muted mt-2">{% if reason %}{{ reason starts with "paused by " ? "It was " ~ reason : "It was paused because " ~ reason }}. {% endif %}Resumed, it sends again within its limits, and the two automatic pause rules start afresh. Make sure whatever caused the pause is dealt with first, for example by changing its password.</p>
+    {% endif %}
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <input type="hidden" name="_version" value="{{ version }}">
+      <input type="hidden" name="_back" value="{{ back }}">
+      <input type="hidden" name="sending" value="{{ pause ? 'pause' : 'resume' }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="{{ pause ? 'btn-danger' : 'btn-primary' }}">{{ pause ? 'Pause sending' : 'Resume sending' }}</button>
+    </form>
+  {% elseif app_password_count == 0 %}
+    <h2>Revoke all app passwords of "{{ name }}"?</h2>
+    <p class="muted mt-2">This mailbox has no app passwords. Its own password is changed on its Edit form.</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Revoke all {{ app_password_count }} app {{ app_password_count == 1 ? 'password' : 'passwords' }} of "{{ name }}"?</h2>
+    <p class="muted mt-2">Every device or app that logs in with one is cut off: within five minutes the mail server refuses them. The mailbox's own password keeps working; if it may be known to someone else, change it on the Edit form too. This cannot be undone: each device needs a new app password.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <input type="hidden" name="_back" value="{{ back }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-danger">Revoke all</button>
+    </form>
+  {% endif %}
+</div>

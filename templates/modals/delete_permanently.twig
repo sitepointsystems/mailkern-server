@@ -1,0 +1,43 @@
+{# Permanent delete: shows the API's preview of what is lost, and works only when nothing blocks it and
+   the record's name is typed. #}
+<div class="card-body" data-confirm="delete-permanently">
+  {% if error %}
+    <h2>Delete {{ def.singular }} permanently</h2>
+    <p class="alert-error mt-3" data-preview-error>{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    {% set name = preview.resource.name %}
+    <h2>Delete {{ def.singular }} "{{ name }}" permanently?</h2>
+    <p class="muted mt-2">This cannot be undone.</p>
+    {% if preview.will_delete is not empty %}
+      <h3 class="mt-4 text-sm font-semibold">Will be deleted with it</h3>
+      <ul class="mt-1 list-disc pl-5 text-sm" data-will-delete>
+        {% for e in preview.will_delete %}<li><strong>{{ e.count }}</strong> · {{ e.description }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+    {% if preview.will_detach is not empty %}
+      <h3 class="mt-4 text-sm font-semibold">Will keep a label instead of a link</h3>
+      <ul class="mt-1 list-disc pl-5 text-sm" data-will-detach>
+        {% for e in preview.will_detach %}<li><strong>{{ e.count }}</strong> · {{ e.description }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+    {% if preview.blocked_by is not empty %}
+      <div class="alert-error mt-4" data-blocked>
+        <p class="font-semibold">This cannot be deleted yet:</p>
+        <ul class="mt-1 list-disc pl-5">{% for e in preview.blocked_by %}<li>{{ e.count }} · {{ e.description }}</li>{% endfor %}</ul>
+      </div>
+      <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+    {% else %}
+      <form method="post" action="{{ action }}" class="mt-4" data-type-to-confirm>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <input type="hidden" name="confirm_token" value="{{ preview.confirm_token }}">
+        <label for="confirm-name">Type <strong>{{ name }}</strong> to confirm</label>
+        <input id="confirm-name" type="text" name="confirm_name" autocomplete="off" data-confirm-match="{{ name }}">
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+          <button class="btn-danger" data-confirm-submit disabled>Delete permanently</button>
+        </div>
+      </form>
+    {% endif %}
+  {% endif %}
+</div>

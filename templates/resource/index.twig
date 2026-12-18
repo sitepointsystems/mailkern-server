@@ -1,0 +1,112 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  {{ ui.page_header(def.title, parent and def.intro ? def.intro|format(parent.name) : null, state == 'active' and can.write ? base ~ '/new' : null, def.createButton(), header_links ?? [], def.createInModal ? base ~ '/new?modal=1' : null) }}
+
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <nav class="segmented" aria-label="Show">
+      <a href="{{ base }}" class="btn-sm {{ state == 'active' ? 'btn-secondary font-semibold' : 'btn-ghost' }}" {{ state == 'active' ? 'aria-current="page"' : '' }} data-tab="active">Active</a>
+      <a href="{{ base }}?state=deleted" class="btn-sm {{ state == 'deleted' ? 'btn-secondary font-semibold' : 'btn-ghost' }}" {{ state == 'deleted' ? 'aria-current="page"' : '' }} data-tab="deleted">Deleted</a>
+      {% if def.allTab %}<a href="{{ base }}?state=all" class="btn-sm {{ state == 'all' ? 'btn-secondary font-semibold' : 'btn-ghost' }}" {{ state == 'all' ? 'aria-current="page"' : '' }} data-tab="all">All</a>{% endif %}
+    </nav>
+    <form method="get" action="{{ base }}" class="search-bar" role="search">
+      {% if state != 'active' %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
+      {% for f in def.filters %}
+        {% if f.options is null %}
+          {% if filters[f.name] is defined %}<input type="hidden" name="{{ f.name }}" value="{{ filters[f.name] }}">{% endif %}
+        {% else %}
+          <select name="{{ f.name }}" aria-label="{{ f.label }}" data-filter="{{ f.name }}">
+            <option value="">Any {{ f.label|lower }}</option>
+            {% for option, label in f.options %}<option value="{{ option }}" {{ (filters[f.name] ?? '') == option ? 'selected' : '' }}>{{ label }}</option>{% endfor %}
+          </select>
+        {% endif %}
+      {% endfor %}
+      <input type="search" name="q" value="{{ q }}" placeholder="Search {{ def.plural }}" aria-label="Search {{ def.plural }}" maxlength="100">
+      <button class="btn-secondary">Search</button>
+    </form>
+  </div>
+  {# data-list-region: what app.js swaps in place after a modal that changed the list (Add member) closes. #}
+  <div data-list-region>
+  {% for f in def.filters %}{% if f.options is null and filters[f.name] is defined %}
+    <p class="mb-4 text-sm" data-filter-note="{{ f.name }}">{{ f.label }} <code class="text-xs">{{ filters[f.name] }}</code> only. <a class="underline" href="{{ base }}{{ state != 'active' ? '?state=' ~ state : '' }}">Show all</a></p>
+  {% endif %}{% endfor %}
+
+  {% if rows is empty %}
+    {% if no_children ?? false %}
+      {{ ui.empty_state(parent.name ~ ' is a child tenant, and a child tenant cannot have tenants of its own.', null, 'data-no-children') }}
+    {% elseif state == 'deleted' %}
+      {{ ui.empty_state('No deleted ' ~ def.plural ~ '.', {href: base, label: 'Show the active ones', primary: false}) }}
+    {% elseif state == 'all' and not q %}
+      {{ ui.empty_state('No ' ~ def.plural ~ '.') }}
+    {% elseif q or filters %}
+      {{ ui.empty_state('No ' ~ def.plural ~ ' match' ~ (q ? ' "' ~ q ~ '"' : ' these filters') ~ '.', {href: base ~ (state != 'active' ? '?state=' ~ state : ''), label: 'Clear the search', primary: false}) }}
+    {% else %}
+      {{ ui.empty_state('No ' ~ def.plural ~ ' yet.', can.write ? {href: base ~ '/new', label: def.createButton(), modal: def.createInModal ? base ~ '/new?modal=1' : null} : null) }}
+    {% endif %}
+  {% else %}
+    {# On the Deleted and All tabs the retention column gives way to when and by whom a row was deleted, so the
+       table fits beside the sidebar without scrolling sideways (QA report 22). #}
+    {% set columns = state == 'active' ? def.columns : def.columns|filter(c => c.kind != 'retention') %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="{{ def.operationPrefix }}">
+        <thead><tr>
+          {% for c in columns %}<th scope="col">{{ c.label }}</th>{% endfor %}
+          {% if state != 'active' %}<th scope="col">Deleted</th>{% endif %}
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr></thead>
+        <tbody>
+        {% for row in rows %}
+          {% set gone = row.item.deleted_at ?? null %}
+          <tr data-row="{{ row.id }}">
+            {% for c in columns %}
+              {% set v = row.item[c.key] %}
+              <td{% if c.kind == 'name' %} class="min-w-40 break-words"{% elseif c.kind == 'code' and state != 'active' %} class="break-all"{% endif %}>
+                {% if gone and c.key == 'status' %}<span class="badge-gray" data-status-deleted>Deleted</span>
+                {% elseif c.kind == 'name' %}
+                  {% if row.name_link %}<a class="font-medium text-brand-700 hover:underline" href="{{ row.name_link }}">{{ v }}</a>{% else %}<span class="font-medium">{{ v }}</span>{% endif %}
+                  {% if row.note %}<br><span class="badge-amber mt-1" data-note>{{ row.note }}</span>{% endif %}
+                {% elseif c.kind == 'code' %}<code class="text-xs">{{ v }}</code>
+                {% elseif c.kind == 'prefix' %}<code class="text-xs">{{ v }}…</code>
+                {% elseif c.kind == 'badge' %}{{ ui.badge(v) }}
+                {% elseif c.kind == 'state' %}{{ ui.badge(v, c.labels[v] ?? null) }}
+                {% elseif c.kind == 'quota' %}{% if v.max_24h_send is not null %}<span class="whitespace-nowrap">{{ v.sent_last_24h ?? 0 }} of {{ v.max_24h_send }}</span>{% else %}<span class="muted">Not read yet</span>{% endif %}
+                {% elseif c.kind == 'operator' %}{% if v %}<span class="badge-blue">Operator</span>{% else %}<span class="badge-gray">User</span>{% endif %}
+                {% elseif c.kind == 'retention' %}<span class="whitespace-nowrap" data-retention>Bodies {{ v.message_bodies_days }} d · ledger {{ v.ledger_days }} d</span>
+                {% elseif c.kind == 'time' %}<span class="whitespace-nowrap">{{ v|when }}</span>
+                {% elseif c.kind == 'dkim' %}{% set dkim = v|filter(r => r.purpose == 'dkim') %}{% if dkim is empty %}<span class="muted">Not yet</span>{% else %}<span class="whitespace-nowrap" data-dkim>{{ dkim|filter(r => r.status == 'found')|length }} of {{ dkim|length }} found</span>{% endif %}
+                {% elseif c.kind == 'onoff' %}{% if v %}<span class="badge-green">On</span>{% else %}<span class="badge-gray">Off</span>{% endif %}
+                {% elseif c.kind == 'mailbox_quota' %}<span class="whitespace-nowrap" data-mailbox-quota>{% if v.bytes is null and v.messages is null %}<span class="muted">No limit</span>{% else %}{% if v.bytes is not null %}{{ v.bytes|bytes }}{% endif %}{% if v.bytes is not null and v.messages is not null %} · {% endif %}{% if v.messages is not null %}{{ v.messages }} messages{% endif %}{% endif %}</span>
+                {% elseif c.kind == 'mailbox_sending' %}{% if row.item.sending_paused %}<span class="badge-amber" data-sending-paused>Paused for sending</span><br><span class="muted text-xs">{{ row.item.sending_paused_reason }}</span>{% else %}<span class="whitespace-nowrap" data-send-limits>{{ v.per_hour|number_format }} an hour · {{ v.per_day|number_format }} a day</span>{% endif %}
+                {% elseif c.kind == 'list' %}{% for s in v %}<span class="badge-gray mr-1">{{ s }}</span>{% else %}<span class="muted">None</span>{% endfor %}
+                {% else %}{{ v }}{% endif %}
+              </td>
+            {% endfor %}
+            {% if state != 'active' %}<td class="whitespace-nowrap">{% if gone %}{{ gone|when }}<br><span class="muted text-xs">by {{ row.item.deleted_by }}</span>{% else %}<span class="muted">No</span>{% endif %}</td>{% endif %}
+            <td class="w-12 text-right">
+              {% if row.menu.links or row.menu.actions %}{{ ui.kebab_button(row.id, row.name) }}{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if next_cursor %}<p class="mt-4"><a class="btn-secondary btn-sm" href="{{ base }}?state={{ state }}&amp;q={{ q|url_encode }}{{ filter_query }}&amp;cursor={{ next_cursor }}">Next page</a></p>{% endif %}
+  {% endif %}
+  </div>
+{% endblock %}
+
+{% block menus %}
+  {% for row in rows %}{% if row.menu.links or row.menu.actions %}{{ ui.kebab_menu(row.id, row.name, row.menu.links, row.menu.actions) }}{% endif %}{% endfor %}
+{% endblock %}
+
+{% block modals %}
+  {% if secret %}{{ include('modals/_secret.twig') }}{% endif %}
+  {% if initial %}
+  {# Without scripting, Add member and New initial password post the whole page: the list comes back with the password in this modal. #}
+  <div class="modal" data-modal data-initial-modal role="dialog" aria-modal="true" aria-labelledby="initial-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-panel relative z-50">{{ include('modals/initial_password.twig', initial) }}</div>
+  </div>
+  {% endif %}
+{% endblock %}

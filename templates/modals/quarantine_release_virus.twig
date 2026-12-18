@@ -1,0 +1,22 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{# Release a message held for a virus (docs/VIRUS-SCANNING.md, decision D25): the modal names what was found and asks a second time, a box to tick; the API asks for it too (confirm_virus). Audited with the names. #}
+<div class="card-body" data-confirm="release-virus">
+  {% if error %}
+    <h2>Release this message</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Release a message with a virus?</h2>
+    <p class="mt-2" data-virus-names>The scanner found <strong class="break-all">{{ held.virus_names is empty ? 'a virus' : held.virus_names|join(', ') }}</strong> in this message for <span class="break-all">{{ held.mailbox_address }}</span>.</p>
+    <p class="muted mt-2 text-sm">Released, it goes into the Inbox as it is, virus and all, with the field X-Mailkern-Virus naming what was found. Whoever opens its attachment can infect their computer. Release it only when you know the file is safe, for example a test file or a false alarm. The release is in the audit log with your name and what was found.</p>
+    <form method="post" action="{{ action }}" class="mt-4" data-release-virus>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <label class="mb-4 flex items-start gap-2 text-sm font-normal"><input type="checkbox" name="confirm_virus" value="1" required class="mt-1" data-confirm-virus> <span>I understand that the virus goes into the mailbox.</span></label>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+        <button class="btn-danger" data-release-virus-submit>Release with the virus</button>
+      </div>
+    </form>
+  {% endif %}
+</div>

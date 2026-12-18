@@ -1,0 +1,175 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the SMTP tab opens",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "desktop: the SMTP tab is among the tenant's tabs and marked",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the port is 587",
+      "ok": true,
+      "detail": {
+        "port": "587"
+      }
+    },
+    {
+      "name": "desktop: STARTTLS is required",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the password is an API key with Send by SMTP",
+      "ok": true,
+      "detail": {
+        "password": "An API key of Acme with “Send by SMTP”"
+      }
+    },
+    {
+      "name": "desktop: no key can sign in yet",
+      "ok": true,
+      "detail": {
+        "before": 0
+      }
+    },
+    {
+      "name": "desktop: the page fits the width",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the create link opens the API keys form for SMTP",
+      "ok": true,
+      "detail": {
+        "url": "http://mailkern-proof-cf957cfd-web:8000/tenants/tnt_01M91SFNN1K76NMV6Y17AQ3JEK/api-keys/new?for=smtp"
+      }
+    },
+    {
+      "name": "desktop: the form is named SMTP with only smtp:send ticked",
+      "ok": true,
+      "detail": {
+        "name": "SMTP",
+        "ticked": [
+          "smtp:send"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the new key's secret is shown once",
+      "ok": true,
+      "detail": {
+        "shown": true
+      }
+    },
+    {
+      "name": "desktop: the new key is on the SMTP tab",
+      "ok": true,
+      "detail": {
+        "listed": [
+          "mailkern-proof-desktop-smtp"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the page still fits the width",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: no script errors",
+      "ok": true,
+      "detail": {
+        "errors": []
+      }
+    },
+    {
+      "name": "phone: the SMTP tab opens",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "phone: the SMTP tab is among the tenant's tabs and marked",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the port is 587",
+      "ok": true,
+      "detail": {
+        "port": "587"
+      }
+    },
+    {
+      "name": "phone: STARTTLS is required",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the password is an API key with Send by SMTP",
+      "ok": true,
+      "detail": {
+        "password": "An API key of Acme with “Send by SMTP”"
+      }
+    },
+    {
+      "name": "phone: the page fits the width",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the create link opens the API keys form for SMTP",
+      "ok": true,
+      "detail": {
+        "url": "http://mailkern-proof-cf957cfd-web:8000/tenants/tnt_01M91SFNN1K76NMV6Y17AQ3JEK/api-keys/new?for=smtp"
+      }
+    },
+    {
+      "name": "phone: the form is named SMTP with only smtp:send ticked",
+      "ok": true,
+      "detail": {
+        "name": "SMTP",
+        "ticked": [
+          "smtp:send"
+        ]
+      }
+    },
+    {
+      "name": "phone: the new key's secret is shown once",
+      "ok": true,
+      "detail": {
+        "shown": true
+      }
+    },
+    {
+      "name": "phone: the new key is on the SMTP tab",
+      "ok": true,
+      "detail": {
+        "listed": [
+          "mailkern-proof-phone-smtp",
+          "mailkern-proof-desktop-smtp"
+        ]
+      }
+    },
+    {
+      "name": "phone: the page still fits the width",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: no script errors",
+      "ok": true,
+      "detail": {
+        "errors": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{# Remove a device of one of the mail server's extensions from a mailbox (#782, #1491), from its row on the mailbox page: says what happens before it does, in the extension's words. #}
+<div class="card-body" data-confirm="remove-device">
+  {% if error %}
+    <h2>Remove the device</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Remove "{{ name }}"?</h2>
+    <p class="muted mt-2">The mail server forgets this device at once.{% if help %} {{ help }}{% endif %} Its login keeps working: to keep it out, revoke its app password or change the mailbox's password too.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-danger">Remove device</button>
+    </form>
+  {% endif %}
+</div>

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("mail FROM:<sender@example.org> SIZE=1024 BODY=8BITMIME   ")

@@ -1,0 +1,205 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Runs one real-browser proof (tests/Browser/README.md) on throw-away data and removes everything it
+ * started, also when the proof fails or is interrupted.
+ *
+ *   php bin/proof <proof script> <rows> <out dir>
+ *   php bin/proof ses-connections-proof.mjs 3 /tmp/mk-proof
+ *
+ * Every run is a compose project of its own, mailkern-proof-<8 random hex characters>, and every container
+ * it starts carries that name: <project>-web (PHP's built-in server with tests/Browser/router.php) and
+ * <project>-chrome (headless Chrome, ghcr.io/puppeteer/puppeteer). The steps:
+ *   1. remove the leftovers of crashed proofs: only mailkern-proof-… projects whose containers are all
+ *      older than 30 minutes, and their volumes (src/Testing/TestProject.php);
+ *   2. seed the test image's own database with <rows> rows per list (tests/Browser/seed.php), then with
+ *      the proof's own seed if it has one (tests/Browser/<script>.seed.php);
+ *   3. start the web server and wait until it answers;
+ *   4. run the proof script in Chrome, writing screenshots and a report to <out dir>/shots; a proof that
+ *      runs longer than 20 minutes is stopped;
+ *   5. tear the project down: both named containers, the network, the volumes and the image built for it.
+ * Step 5 also runs on an error, on exit and on Ctrl+C. Nothing else is touched: no prune, no other
+ * project, no name without this run's prefix.
+ *
+ * The last line is one verdict: MAILKERN-PROOF: status=<passed|failed> project=<name> out=<dir>
+ */
+
+use Mailkern\Testing\TestProject;
+
+$root = str_replace('\\', '/', dirname(__DIR__));
+require $root . '/src/Testing/TestRunVerdict.php';
+require $root . '/src/Testing/TestProject.php';
+
+if (count($argv) !== 4 || !is_file("$root/tests/Browser/{$argv[1]}") || !ctype_digit($argv[2])) {
+    fwrite(STDERR, "usage: php bin/proof <proof script in tests/Browser> <rows> <out dir>\n");
+    exit(2);
+}
+[, $script, $rows, $out] = $argv;
+if (!is_dir($out) && !mkdir($out, 0777, true)) {
+    fwrite(STDERR, "Cannot create the out dir $out\n");
+    exit(2);
+}
+$out = str_replace('\\', '/', (string) realpath($out));
+$compose = ['docker', 'compose', '-f', "$root/compose.local.yml"];
+
+/** @param list<string> $command */
+function proofRun(array $command, string $cwd, bool $quiet = false): array
+{
+    $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $cwd);
+    if (!is_resource($process)) {
+        return ['', -1];
+    }
+    $output = '';
+    while (($chunk = fgets($pipes[1])) !== false) {
+        if (!$quiet) {
+            echo $chunk;
+        }
+        $output .= $chunk;
+    }
+    fclose($pipes[1]);
+    return [$output, proc_close($process)];
+}
+
+/** @param list<string> $compose */
+function proofTearDown(array $compose, string $project, string $cwd): void
+{
+    // `compose down` leaves containers started with `compose run -d --name`, and Chrome's is not a
+    // compose service: both are removed by their names, which carry this run's prefix.
+    proofRun(['docker', 'rm', '--force', "$project-chrome", "$project-web"], $cwd, true);
+    proofRun(array_merge($compose, ['--project-name', $project, 'down', '--volumes', '--rmi', 'local', '--remove-orphans']), $cwd, true);
+}
+
+/** @param list<string> $compose */
+function proofRemoveLeftovers(array $compose, string $cwd): void
+{
+    $now = time();
+    [$listed, $exit] = proofRun(['docker', 'ps', '--all', '--filter', 'label=com.docker.compose.project', '--format',
+        "{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.service\"}}\t{{.State}}\t{{.CreatedAt}}"], $cwd, true);
+    if ($exit !== 0) {
+        return;
+    }
+    $containers = [];
+    foreach (preg_split('/\R/', trim($listed)) ?: [] as $line) {
+        $parts = explode("\t", $line);
+        if (count($parts) === 4 && ($created = TestProject::parseDockerTime($parts[3])) !== null) {
+            $containers[] = ['project' => $parts[0], 'service' => $parts[1], 'state' => $parts[2], 'created' => $created];
+        }
+    }
+    foreach (TestProject::staleProjects($containers, $now, TestProject::PROOF_PREFIX) as $project) {
+        echo "Removing the leftover proof project $project (a crashed proof)" . PHP_EOL;
+        proofTearDown($compose, $project, $cwd);
+    }
+    [$volumes, $e1] = proofRun(['docker', 'volume', 'ls', '--filter', 'label=com.docker.compose.project', '--format',
+        "{{.Name}}\t{{.Label \"com.docker.compose.project\"}}"], $cwd, true);
+    [$still, $e2] = proofRun(['docker', 'ps', '--all', '--filter', 'label=com.docker.compose.project', '--format',
+        '{{.Label "com.docker.compose.project"}}'], $cwd, true);
+    if ($e1 !== 0 || $e2 !== 0) {
+        return;
+    }
+    $candidates = [];
+    foreach (preg_split('/\R/', trim($volumes)) ?: [] as $line) {
+        $parts = explode("\t", $line);
+        if (count($parts) !== 2 || !str_starts_with($parts[1], TestProject::PROOF_PREFIX)) {
+            continue;
+        }
+        [$at] = proofRun(['docker', 'volume', 'inspect', '--format', '{{.CreatedAt}}', $parts[0]], $cwd, true);
+        if (($created = TestProject::parseDockerTime($at)) !== null) {
+            $candidates[] = ['name' => $parts[0], 'project' => $parts[1], 'created' => $created];
+        }
+    }
+    $projects = array_values(array_unique(preg_split('/\R/', trim($still)) ?: []));
+    foreach (TestProject::staleVolumes($candidates, $projects, $now, TestProject::PROOF_PREFIX) as $volume) {
+        echo "Removing the leftover proof volume $volume" . PHP_EOL;
+        proofRun(['docker', 'volume', 'rm', $volume], $cwd, true);
+    }
+}
+
+proofRemoveLeftovers($compose, $root);
+$project = TestProject::newName(prefix: TestProject::PROOF_PREFIX);
+echo "Proof project: $project" . PHP_EOL;
+
+$tornDown = false;
+$tearDownOnce = static function () use (&$tornDown, $compose, $project, $root): void {
+    if (!$tornDown) {
+        $tornDown = true;
+        echo "Removing $project" . PHP_EOL;
+        proofTearDown($compose, $project, $root);
+    }
+};
+register_shutdown_function($tearDownOnce);
+$interrupted = static function () use ($tearDownOnce): void {
+    $tearDownOnce();
+    exit(130);
+};
+if (function_exists('sapi_windows_set_ctrl_handler')) {
+    sapi_windows_set_ctrl_handler(static fn (int $event) => $interrupted());
+} elseif (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    pcntl_signal(SIGINT, static fn () => $interrupted());
+    pcntl_signal(SIGTERM, static fn () => $interrupted());
+}
+
+$verdict = static function (bool $passed) use ($project, $out): never {
+    echo PHP_EOL . 'MAILKERN-PROOF: status=' . ($passed ? 'passed' : 'failed') . " project=$project out=$out" . PHP_EOL;
+    exit($passed ? 0 : 1);
+};
+
+$base = array_merge($compose, ['--project-name', $project]);
+[, $seeded] = proofRun(array_merge($base, ['run', '--rm', '--build', '-v', "$out:/out", 'tests', 'php', 'tests/Browser/seed.php', $rows, '/out/seed.json']), $root);
+if ($seeded !== 0) {
+    echo 'Seeding failed.' . PHP_EOL;
+    $verdict(false);
+}
+// A proof may bring a seed of its own, tests/Browser/<script>.seed.php (notices-proof.seed.php for
+// notices-proof.mjs), run after the shared one with the seed file as its argument.
+$ownSeed = 'tests/Browser/' . preg_replace('/\.mjs$/', '.seed.php', $script);
+if ($ownSeed !== "tests/Browser/$script" && is_file("$root/$ownSeed")) {
+    [, $seededOwn] = proofRun(array_merge($base, ['run', '--rm', '-v', "$out:/out", 'tests', 'php', $ownSeed, '/out/seed.json']), $root);
+    if ($seededOwn !== 0) {
+        echo "Seeding $ownSeed failed." . PHP_EOL;
+        $verdict(false);
+    }
+}
+[, $started] = proofRun(array_merge($base, ['run', '-d', '--rm', '--name', "$project-web", 'tests', 'php', '-S', '0.0.0.0:8000', '-t', 'public', 'tests/Browser/router.php']), $root);
+if ($started !== 0) {
+    echo 'The web server did not start.' . PHP_EOL;
+    $verdict(false);
+}
+$ready = false;
+for ($i = 0; $i < 60 && !$ready; $i++) {
+    [$logs] = proofRun(['docker', 'logs', "$project-web"], $root, true);
+    $ready = str_contains($logs, 'Development Server') && str_contains($logs, 'started');
+    if (!$ready) {
+        usleep(500_000);
+    }
+}
+if (!$ready) {
+    echo 'The web server did not answer within 30 seconds.' . PHP_EOL;
+    $verdict(false);
+}
+
+$chrome = proc_open([
+    'docker', 'run', '--rm', '--name', "$project-chrome", '--network', "{$project}_default",
+    '-v', "$out:/out", '-v', "$root/tests/Browser:/home/pptruser/proof",
+    'ghcr.io/puppeteer/puppeteer:latest', 'node', "/home/pptruser/proof/$script", "http://$project-web:8000", '/out/seed.json', '/out/shots',
+], [0 => ['file', 'php://stdin', 'r'], 1 => ['file', 'php://stdout', 'w'], 2 => ['file', 'php://stderr', 'w']], $pipes, $root);
+if (!is_resource($chrome)) {
+    $verdict(false);
+}
+$deadline = time() + TestProject::PROOF_LIMIT_SECONDS;
+while (($status = proc_get_status($chrome))['running']) {
+    if (time() > $deadline) {
+        echo 'The proof ran longer than ' . intdiv(TestProject::PROOF_LIMIT_SECONDS, 60) . ' minutes; stopping it.' . PHP_EOL;
+        proofRun(['docker', 'rm', '--force', "$project-chrome"], $root, true);
+        proc_terminate($chrome);
+        proc_close($chrome);
+        $verdict(false);
+    }
+    usleep(500_000);
+}
+proc_close($chrome);
+$tearDownOnce();
+$verdict($status['exitcode'] === 0);

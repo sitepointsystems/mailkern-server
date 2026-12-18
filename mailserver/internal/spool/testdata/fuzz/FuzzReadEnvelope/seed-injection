@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"version\":1,\"id\":\"../../../etc/passwd\",\"trace_id\":\"tr_X\",\"recipients\":[\"a@example.com\\r\\nDATA\"],\"extra\":{\"deep\":[[[[[[]]]]]]},\"size\":1e309}")

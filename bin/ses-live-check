@@ -1,0 +1,81 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * The controlled live test against Amazon SES (docs/PLAN.md, decision 3; work item #21; README, "Live SES check").
+ * Through the public API with the API key read from a file, it sends exactly four messages (to --to and SES's
+ * success, bounce and complaint simulator addresses) and checks what Mailkern makes of them. Never prints the key.
+ *
+ *   php bin/ses-live-check --from=sender@example.com --to=you@example.net --dry-run
+ *   php bin/ses-live-check --from=sender@example.com --to=you@example.net --report=ses-live-check.md
+ *
+ * Exit code: 0 every check that ran passed; 1 a check failed; 2 a flag or the key file is wrong (nothing sent).
+ * Needs PHP 8.4 or later with openssl, and nothing else: no Composer install, no database.
+ */
+
+use Mailkern\LiveCheck\ApiClient;
+use Mailkern\LiveCheck\KeyFile;
+use Mailkern\LiveCheck\LiveCheckError;
+use Mailkern\LiveCheck\Masker;
+use Mailkern\LiveCheck\Options;
+use Mailkern\LiveCheck\Plan;
+use Mailkern\LiveCheck\RealWaiter;
+use Mailkern\LiveCheck\SesLiveCheck;
+use Mailkern\LiveCheck\StreamHttp;
+
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Mailkern\\LiveCheck\\';
+    if (str_starts_with($class, $prefix)) {
+        $file = dirname(__DIR__) . '/src/LiveCheck/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+        if (is_file($file)) {
+            require $file;
+        }
+    }
+});
+
+$masker = new Masker();
+try {
+    $options = Options::parse(array_slice($argv, 1));
+    if ($options === null) {
+        fwrite(STDOUT, Options::USAGE . "\n");
+        exit(0);
+    }
+    $keyFile = KeyFile::resolve($options->keyFile);
+    $key = KeyFile::read($keyFile);
+    $masker->addSecret($key->reveal());
+    $waiter = new RealWaiter();
+    $runId = SesLiveCheck::newRunId($waiter->now());
+    if ($options->dryRun) {
+        fwrite(STDOUT, Plan::render($options, $keyFile, $runId, $masker));
+        exit(0);
+    }
+    $check = new SesLiveCheck(
+        new ApiClient(new StreamHttp(), $options->baseUrl, $key),
+        $options,
+        $waiter,
+        $masker,
+        $runId,
+        static function (string $line): void {
+            fwrite(STDOUT, $line . "\n");
+        },
+    );
+    $report = $check->run();
+} catch (LiveCheckError $e) {
+    fwrite(STDERR, 'ses-live-check: ' . $masker->text($e->getMessage()) . "\n");
+    exit(2);
+} catch (\Throwable $e) {
+    fwrite(STDERR, 'ses-live-check: stopped: ' . $masker->text($e->getMessage()) . "\n");
+    exit(1);
+}
+
+fwrite(STDOUT, "\n" . $report->text());
+if ($options->reportPath !== null) {
+    if (@file_put_contents($options->reportPath, $report->markdown(), LOCK_EX) === false) {
+        fwrite(STDERR, 'ses-live-check: the report could not be written to ' . $options->reportPath . "\n");
+        exit(1);
+    }
+    fwrite(STDOUT, 'Report written to ' . $options->reportPath . "\n");
+}
+exit($report->exitCode());

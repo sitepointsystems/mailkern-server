@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("Subject: a\rb\nTo: x@example.com\r\n\tfolded\n\r\nbody\r")

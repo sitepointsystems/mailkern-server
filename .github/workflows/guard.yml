@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The core guard (#1491): this repository holds no code, doc, test or fixture of the private device sync extension,
+# which lives in a repository of its own and loads through the extension API. The build fails when any tracked file
+# (its text, binary files included, or its path) names the protocol, its binary format, its code pages, the path
+# its clients use, the Autodiscover schema that points at it, the Apple payload that sets it up, or the extension's
+# package path.
+#
+# Every push to main and every pull request (documentation included), and by hand; a pull request runs it once. It needs nothing but git and grep, so it
+# runs apart from the test suites, which check the same words (tests/Architecture/NoDeviceSyncInTheCoreTest.php and
+# mailserver/extensions/guard_test.go).
+#
+# The pattern spells each word with a one-letter class, so this file does not hold the words itself.
+name: Core guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No device sync extension in the core
+        run: |
+          pattern='active[s]ync|wb[x]ml|air[s]ync|folder[h]ierarchy|mobile[s]ync|com\.apple\.[e]as'
+          found=0
+          if git grep -n -i -E "$pattern"; then found=1; fi
+          if git ls-files | grep -i -E "$pattern"; then found=1; fi
+          if [ "$found" -ne 0 ]; then
+            echo "::error::The core names the private device sync extension (the lines above)."
+            exit 1
+          fi
+          echo "The core holds no device sync code, doc, test or fixture."

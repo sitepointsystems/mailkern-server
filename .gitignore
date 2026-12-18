@@ -1,0 +1,10 @@
+/vendor/
+/var/*
+!/var/.gitkeep
+/node_modules/
+/public/build/
+/public/assets/
+.phpunit.result.cache
+.env
+.env.*
+!.env.example

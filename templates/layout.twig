@@ -1,0 +1,202 @@
+<!doctype html>
+{% import 'components/macros.twig' as avatar_ui %}
+{# The shell (work items #719 and #742): a sticky sidebar with the one primary menu of where the person is (the
+   platform's pages on a platform page, the tenant's sections on a tenant page), a header with the tenant
+   switcher and the account menu under the person's name and picture (with the platform menu as a section while
+   an operator works inside a tenant), toasts in the corner. The theme is rendered from the saved choice so a
+   dark page never flashes white first. #}
+{% set nav_folded = user and nav_collapsed|default(false) %}
+<html lang="en"{% if user and user.theme != 'system' %} data-theme="{{ user.theme }}"{% endif %}{% if nav_folded %} data-nav-collapsed{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title|default('Mailkern') }} · Mailkern</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body class="min-h-screen">
+{% if view_as is defined and view_as %}
+  {# A platform operator viewing as this user (work item #334): on every page, with the way back. #}
+  <div class="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-warn-border bg-warn-bg px-4 py-2 text-sm text-warn-fg md:px-6" role="status" data-view-as-banner>
+    <span>You are signed in as <strong data-view-as-user>{{ view_as.user_email }}</strong>, by <span data-view-as-operator>{{ view_as.operator_email }}</span> · ends {{ view_as.ends }} UTC</span>
+    <form method="post" action="/view-as/return"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><button class="btn-primary btn-sm" data-view-as-return>Return to my account</button></form>
+  </div>
+{% endif %}
+{% set here = parent is defined and parent ? parent : null %}
+<div class="flex min-h-screen">
+  {% if user %}
+  <div class="nav-backdrop hidden md:hidden" data-nav-close hidden></div>
+  <aside class="sidebar hidden md:sticky md:top-0 md:flex md:h-screen md:flex-col" data-nav id="main-nav" aria-label="Navigation">
+    <div class="flex items-center justify-between gap-2 border-b border-ink-100 px-4 py-4">
+      <a href="/" class="block" aria-label="Mailkern, home">{{ include('_logo.twig') }}</a>
+      <button type="button" class="btn-ghost btn-sm md:hidden" data-nav-close aria-label="Close the menu">×</button>
+    </div>
+    <div class="flex-1 overflow-y-auto px-3 py-3" data-nav-scroll>
+      {# One primary menu (work item #742): the platform's on a platform page, the tenant's sections on a tenant
+         page, and for someone who is not an operator, outside a tenant, the sections of the tenant they last
+         worked in. #}
+      {% set side = here ?: home_tenant|default(null) %}
+      {% if nav %}
+        <nav class="space-y-0.5" aria-label="Main" data-nav-platform>
+          <p class="nav-heading">Platform</p>
+          {% for item in nav %}
+            <a href="{{ item.href }}" class="nav-link {{ active_nav == item.key ? 'nav-link-active' : '' }}"{% if active_nav == item.key %} aria-current="page"{% endif %}>{{ item.label }}</a>
+          {% endfor %}
+        </nav>
+      {% elseif side and side.tabs is defined %}
+        <nav class="space-y-0.5" aria-label="{{ side.name }}" data-tenant-tabs>
+          <p class="nav-heading truncate" data-tenant-heading title="{{ side.name }}">{{ side.name }}</p>
+          {% for t in side.tabs %}
+            <a href="{{ t.href }}" class="nav-link nav-link-sub {{ side.tab == t.key ? 'nav-link-active' : '' }}"{{ side.tab == t.key ? ' aria-current="page"' : '' }}>{{ t.label }}</a>
+          {% endfor %}
+        </nav>
+      {% else %}
+        <nav class="space-y-0.5" aria-label="Your account" data-nav-account>
+          <p class="nav-heading">Your account</p>
+          {% for item in [{key: 'profile', label: 'Your profile', href: '/profile'}, {key: 'sessions', label: 'Sessions', href: '/profile/sessions'}] %}
+            <a href="{{ item.href }}" class="nav-link {{ active_nav == item.key ? 'nav-link-active' : '' }}"{% if active_nav == item.key %} aria-current="page"{% endif %}>{{ item.label }}</a>
+          {% endfor %}
+        </nav>
+      {% endif %}
+    </div>
+    {% if here and here.usage is defined and here.usage %}
+      {% set u = here.usage %}
+      {# Today's messages against the tenant's daily limit. #}
+      <a href="{{ u.href }}" class="mx-3 mb-3 block rounded-lg border border-ink-300/60 px-3 py-2.5 text-xs hover:bg-ink-100" data-usage-box aria-label="Usage of {{ here.name }} today">
+        <span class="flex items-baseline justify-between gap-2"><span class="font-medium text-ink-700">Sent today</span><span class="text-ink-500">UTC</span></span>
+        <span class="mt-1 block text-sm text-ink-900" data-usage-sent>{{ u.sent|number_format }}{% if u.daily_messages_limit is not null %} <span class="text-ink-500">of {{ u.daily_messages_limit|number_format }}</span>{% endif %}</span>
+        {% if u.percent is not null %}
+          <span class="mt-1.5 block h-1.5 w-full overflow-hidden rounded bg-ink-100" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ u.percent }}" aria-label="Share of the daily limit used"><span class="block h-full {{ u.percent >= 100 ? 'bg-bad-fg' : (u.percent >= 80 ? 'bg-warn-fg' : 'bg-brand-600') }}" style="width: {{ u.percent }}%"></span></span>
+        {% else %}
+          <span class="mt-1 block text-ink-500">No daily limit</span>
+        {% endif %}
+        {% if u.held_by_limit > 0 %}<span class="mt-1 block text-bad-fg" data-usage-held>{{ u.held_by_limit|number_format }} waiting for the limit</span>{% endif %}
+      </a>
+    {% endif %}
+  </aside>
+  {% endif %}
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="app-header">
+      <div class="flex min-w-0 items-center gap-3">
+        {% if not user %}<a href="/" class="block" aria-label="Mailkern">{{ include('_logo.twig') }}</a>{% endif %}
+        {% if user %}<button type="button" class="btn-secondary btn-sm md:hidden" data-nav-toggle aria-controls="main-nav" aria-expanded="false">Menu</button>{% endif %}
+        {% if user %}
+          {# On a wide screen the sidebar folds away and back (#740); app.js keeps the choice in the mk_nav cookie. #}
+          <button type="button" class="nav-collapse" data-nav-collapse aria-controls="main-nav" aria-expanded="{{ nav_folded ? 'false' : 'true' }}" aria-label="{{ nav_folded ? 'Show the menu' : 'Hide the menu' }}" title="{{ nav_folded ? 'Show the menu' : 'Hide the menu' }}">
+            <svg class="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2"/><path d="M7.75 3.75v12.5"/></svg>
+          </button>
+        {% endif %}
+        {% set switcher = tenant_switcher|default({operator: false, tenants: [], current: null, panel: false}) %}
+        {% if user and switcher.panel %}
+          {# The tenant switcher (work item #742): the open tenant's name, or "Choose a tenant", opens a panel with
+             an operator's search and recent tenants or a member's tenants. #}
+          {% set label = here ? here.name : 'Choose a tenant' %}
+          <button type="button" class="header-tenant" id="tenant-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="tenant-panel" data-menu-toggle data-header-tenant data-tenant-button>
+            {% if here %}<span class="tenant-dot" data-initial="{{ here.name|slice(0, 1)|upper }}" aria-hidden="true"></span>{% endif %}
+            <span class="truncate">{{ label }}</span><span class="sr-only">, switch tenant</span>
+            <svg class="h-4 w-4 shrink-0 text-ink-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 7.7a.75.75 0 0 1 1.06.04L10 11.7l3.74-3.96a.75.75 0 1 1 1.09 1.03l-4.28 4.53a.75.75 0 0 1-1.09 0L5.17 8.77a.75.75 0 0 1 .04-1.07Z" clip-rule="evenodd"/></svg>
+          </button>
+        {% elseif here %}
+          <a href="/tenants/{{ here.id|url_encode }}" class="header-tenant" data-header-tenant><span class="tenant-dot" data-initial="{{ here.name|slice(0, 1)|upper }}" aria-hidden="true"></span><span class="truncate">{{ here.name }}</span></a>
+        {% elseif user and switcher.tenants|length == 1 %}
+          {% set only = switcher.tenants|first %}
+          <a href="{{ only.href }}" class="header-tenant" data-header-tenant><span class="tenant-dot" data-initial="{{ only.label|slice(0, 1)|upper }}" aria-hidden="true"></span><span class="truncate">{{ only.label }}</span></a>
+        {% endif %}
+      </div>
+      {% if user %}
+        {% set av = account.avatar|default({initials: '?', tone: 'slate'}) %}
+        <button type="button" class="account-button" id="account-button" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" data-menu-toggle data-account-button>
+          {{ avatar_ui.avatar(av, '', 'data-avatar') }}
+          <span class="hidden max-w-[16rem] truncate sm:inline" data-account-name>{{ user.name ?: user.email }}</span>
+          <span class="sr-only sm:hidden">Account menu of {{ user.name ?: user.email }}</span>
+          <svg class="h-4 w-4 text-ink-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 7.7a.75.75 0 0 1 1.06.04L10 11.7l3.74-3.96a.75.75 0 1 1 1.09 1.03l-4.28 4.53a.75.75 0 0 1-1.09 0L5.17 8.77a.75.75 0 0 1 .04-1.07Z" clip-rule="evenodd"/></svg>
+        </button>
+      {% endif %}
+    </header>
+    <main class="flex-1 px-4 py-6 md:px-8 md:py-8 w-full max-w-[1440px]">
+      {% for f in flashes %}
+        <div class="toast {{ f.kind == 'ok' ? 'alert-ok' : 'alert-error' }}" role="{{ f.kind == 'error' ? 'alert' : 'status' }}" data-toast="{{ f.kind }}"><span>{{ f.text }}</span><button type="button" class="toast-close" data-toast-close aria-label="Dismiss">×</button></div>
+      {% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="px-4 py-3 text-xs text-ink-500 md:px-8">Mailkern · request {{ request_id }}</footer>
+  </div>
+</div>
+<div id="kebab-layer" data-kebab-layer>{% block menus %}{% endblock %}</div>
+{% if user %}
+  {# The account menu: everything about the signed-in person. Placed, opened and closed like a row menu (app.js),
+     in a layer of its own straight under <body> so nothing can clip it. #}
+  {% set av = account.avatar|default({initials: '?', tone: 'slate'}) %}
+  <div id="account-layer">
+  <div class="kebab-menu account-menu" id="account-menu" role="menu" aria-labelledby="account-button" data-account-menu hidden>
+    <div class="flex items-center gap-3 px-2.5 py-2" role="none">
+      {{ avatar_ui.avatar(av, 'lg', 'data-account-avatar') }}
+      <span class="min-w-0" role="none">
+        <span class="block truncate text-sm font-medium text-ink-900">{{ user.name ?: user.email }}</span>
+        <span class="block truncate text-xs text-ink-500">{{ user.email }}</span>
+        <span class="block text-xs text-ink-500">{{ user.is_operator ? 'Platform operator' : 'Signed in' }}</span>
+      </span>
+    </div>
+    <div class="kebab-divider" role="separator"></div>
+    {% if account.platform|default([]) %}
+      {# An operator inside a tenant: the platform menu, which the left menu holds on platform pages (#742). #}
+      <p class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-ink-500" id="account-platform" role="none">Platform</p>
+      <div role="group" aria-labelledby="account-platform" data-account-platform>
+        {% for item in account.platform %}
+          <a role="menuitem" tabindex="-1" class="kebab-item" href="{{ item.href }}" data-account-item="platform-{{ item.key }}">{{ item.label }}</a>
+        {% endfor %}
+      </div>
+      <div class="kebab-divider" role="separator"></div>
+    {% endif %}
+    <a role="menuitem" tabindex="-1" class="kebab-item" href="/profile" data-account-item="profile">Your profile</a>
+    <a role="menuitem" tabindex="-1" class="kebab-item" href="/profile/sessions" data-account-item="sessions">Sessions</a>
+    {% if account.themes|default(false) %}
+      <div class="kebab-divider" role="separator"></div>
+      <p class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-ink-500" id="account-theme" role="none">Theme</p>
+      <form method="post" action="/profile/theme" role="group" aria-labelledby="account-theme" data-account-theme>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <input type="hidden" name="return" value="{{ request_path|default('/') }}">
+        {% for value, label in {'light': 'Light', 'dark': 'Dark', 'system': 'Same as the system'} %}
+          <button role="menuitemradio" aria-checked="{{ user.theme == value ? 'true' : 'false' }}" tabindex="-1" class="kebab-item kebab-item-radio" name="theme" value="{{ value }}">{{ label }}</button>
+        {% endfor %}
+      </form>
+    {% endif %}
+    <div class="kebab-divider" role="separator"></div>
+    {% if view_as is defined and view_as %}
+      <form method="post" action="/view-as/return" role="none"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><button role="menuitem" tabindex="-1" class="kebab-item" data-account-item="return">Return to my account</button></form>
+    {% else %}
+      <form method="post" action="/sign-out" role="none"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><button role="menuitem" tabindex="-1" class="kebab-item" data-account-item="sign-out">Sign out</button></form>
+    {% endif %}
+  </div>
+  </div>
+  {% if switcher.panel %}
+    {# The tenant switcher's panel, in its own layer under <body> like the account menu (#742). #}
+    <div id="tenant-layer">
+    <div class="kebab-menu tenant-panel" id="tenant-panel" role="dialog" aria-label="Switch tenant" data-tenant-panel hidden>
+      {% if switcher.operator %}
+        <form method="get" action="/tenants" role="search" class="p-1" data-tenant-search>
+          <label for="tenant-search" class="sr-only">Find a tenant</label>
+          <input type="search" id="tenant-search" name="q" placeholder="Find a tenant" class="input-sm" maxlength="100" autocomplete="off" data-menu-field data-tenant-filter>
+        </form>
+      {% endif %}
+      <p class="px-2.5 pb-1 pt-2 text-xs font-medium text-ink-500" id="tenant-panel-list">{{ switcher.operator ? 'Recent tenants' : 'Your tenants' }}</p>
+      <div role="menu" aria-labelledby="tenant-panel-list" data-tenant-switcher>
+        {% for t in switcher.tenants %}
+          {% set current = switcher.current == t.id %}
+          <a role="menuitem" tabindex="-1" href="{{ t.href }}" class="kebab-item tenant-item" data-tenant-link="{{ t.id }}"{% if current %} aria-current="true"{% endif %}><span class="tenant-dot" data-initial="{{ t.label|slice(0, 1)|upper }}" aria-hidden="true"></span><span class="truncate">{{ t.label }}</span></a>
+        {% endfor %}
+        {% if switcher.operator %}
+          <p class="px-2.5 py-1 text-xs text-ink-500" role="none" data-tenant-empty{% if switcher.tenants %} hidden{% endif %}>{{ switcher.tenants ? 'No recent tenant matches. Press Enter to search all tenants.' : 'Tenants you open show up here.' }}</p>
+          <div class="kebab-divider" role="separator"></div>
+          <a role="menuitem" tabindex="-1" class="kebab-item" href="/tenants" data-tenant-all>All tenants</a>
+        {% endif %}
+      </div>
+    </div>
+    </div>
+  {% endif %}
+{% endif %}
+<div id="modal-root"></div>
+{% block modals %}{% endblock %}
+</body>
+</html>

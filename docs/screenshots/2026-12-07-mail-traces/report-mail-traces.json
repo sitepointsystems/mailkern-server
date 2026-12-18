@@ -1,0 +1,373 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the Mail traces tab opens",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "desktop: the tab is marked",
+      "ok": true,
+      "detail": "Mail traces"
+    },
+    {
+      "name": "desktop: three messages, newest first",
+      "ok": true,
+      "detail": [
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.3",
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.2",
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.1"
+      ]
+    },
+    {
+      "name": "desktop: a row names sender, this tenant's recipient, outcome and score",
+      "ok": true,
+      "detail": [
+        "7 Dec 2026, 09:00:01 From newsletter@example.netTo one@trace-proof.example.com",
+        "newsletter@example.net",
+        "one@trace-proof.example.com",
+        "Tagged as spam",
+        "7.2",
+        "10"
+      ]
+    },
+    {
+      "name": "desktop: the outcomes are badges",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: search by sender finds one",
+      "ok": true,
+      "detail": [
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.2"
+      ]
+    },
+    {
+      "name": "desktop: the search keeps what was typed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: Clear is offered",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: search by outcome finds the refused one",
+      "ok": true,
+      "detail": [
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.3"
+      ]
+    },
+    {
+      "name": "desktop: a refused search answers 422",
+      "ok": true,
+      "detail": 422
+    },
+    {
+      "name": "desktop: the error is on its field",
+      "ok": true,
+      "detail": [
+        "message_id is printable text without spaces, at most 255 characters.",
+        "since is a date and time like 2026-12-06T12:00:00Z."
+      ]
+    },
+    {
+      "name": "desktop: no list under a refused search",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the refused search fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the row opens its trace",
+      "ok": true,
+      "detail": "http://mailkern-proof-078ac175-web:8000/tenants/tnt_01M9872EBWAVZBYEMNAZS1Q7SS/mail-traces/tr_PROOFABCDEFGHIJKLMNOPQRSTU.1"
+    },
+    {
+      "name": "desktop: the trace names its sender",
+      "ok": true,
+      "detail": "newsletter@example.net"
+    },
+    {
+      "name": "desktop: the refused recipient is shown as refused",
+      "ok": true,
+      "detail": [
+        "one@trace-proof.example.com",
+        "old@trace-proof.example.com Refused 550 no such user"
+      ]
+    },
+    {
+      "name": "desktop: where it went links the mailbox",
+      "ok": true,
+      "detail": "Stored for mbx_01M9872HVRJZ7JB0BNCT65FRXE, in Junk, 4,000 bytes"
+    },
+    {
+      "name": "desktop: SPF, DKIM and DMARC pass",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the rules, highest first",
+      "ok": true,
+      "detail": [
+        "BAYES_HIGH",
+        "HTML_ONLY",
+        "MISSING_DATE"
+      ]
+    },
+    {
+      "name": "desktop: the thresholds",
+      "ok": true,
+      "detail": "Tagged from 5, quarantined from 10, refused from 15."
+    },
+    {
+      "name": "desktop: the timeline has the connection's events and the message's",
+      "ok": true,
+      "detail": [
+        "connected",
+        "helo",
+        "tls",
+        "mail_from",
+        "spf",
+        "dkim",
+        "dmarc",
+        "rcpt",
+        "rcpt",
+        "data_received",
+        "spam_verdict",
+        "accepted",
+        "stored"
+      ]
+    },
+    {
+      "name": "desktop: the raw data is folded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: unfolding an event shows its raw data",
+      "ok": true,
+      "detail": "{\n    \"result\": \"pass\",\n    \"identity\": \"mailfrom\",\n    \"domain\": \"example.net\","
+    },
+    {
+      "name": "desktop: the trace fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the id box opens the trace",
+      "ok": true,
+      "detail": "http://mailkern-proof-078ac175-web:8000/tenants/tnt_01M9872EBWAVZBYEMNAZS1Q7SS/mail-traces/tr_PROOFABCDEFGHIJKLMNOPQRSTU.2"
+    },
+    {
+      "name": "desktop: a quarantined message says so",
+      "ok": true,
+      "detail": "Held in quarantine for mbx_01M9872HVRJZ7JB0BNCT65FRXE, 9,200 bytes"
+    },
+    {
+      "name": "desktop: no browser dialog",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "desktop: no script error",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "phone: the Mail traces tab opens",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "phone: the tab is marked",
+      "ok": true,
+      "detail": "Mail traces"
+    },
+    {
+      "name": "phone: three messages, newest first",
+      "ok": true,
+      "detail": [
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.3",
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.2",
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.1"
+      ]
+    },
+    {
+      "name": "phone: a row names sender, this tenant's recipient, outcome and score",
+      "ok": true,
+      "detail": [
+        "7 Dec 2026, 09:00:01 From newsletter@example.netTo one@trace-proof.example.com",
+        "newsletter@example.net",
+        "one@trace-proof.example.com",
+        "Tagged as spam",
+        "7.2",
+        "10"
+      ]
+    },
+    {
+      "name": "phone: the outcomes are badges",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: search by sender finds one",
+      "ok": true,
+      "detail": [
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.2"
+      ]
+    },
+    {
+      "name": "phone: the search keeps what was typed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: Clear is offered",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: search by outcome finds the refused one",
+      "ok": true,
+      "detail": [
+        "tr_PROOFABCDEFGHIJKLMNOPQRSTU.3"
+      ]
+    },
+    {
+      "name": "phone: a refused search answers 422",
+      "ok": true,
+      "detail": 422
+    },
+    {
+      "name": "phone: the error is on its field",
+      "ok": true,
+      "detail": [
+        "message_id is printable text without spaces, at most 255 characters.",
+        "since is a date and time like 2026-12-06T12:00:00Z."
+      ]
+    },
+    {
+      "name": "phone: no list under a refused search",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the refused search fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the row opens its trace",
+      "ok": true,
+      "detail": "http://mailkern-proof-078ac175-web:8000/tenants/tnt_01M9872EBWAVZBYEMNAZS1Q7SS/mail-traces/tr_PROOFABCDEFGHIJKLMNOPQRSTU.1"
+    },
+    {
+      "name": "phone: the trace names its sender",
+      "ok": true,
+      "detail": "newsletter@example.net"
+    },
+    {
+      "name": "phone: the refused recipient is shown as refused",
+      "ok": true,
+      "detail": [
+        "one@trace-proof.example.com",
+        "old@trace-proof.example.com Refused 550 no such user"
+      ]
+    },
+    {
+      "name": "phone: where it went links the mailbox",
+      "ok": true,
+      "detail": "Stored for mbx_01M9872HVRJZ7JB0BNCT65FRXE, in Junk, 4,000 bytes"
+    },
+    {
+      "name": "phone: SPF, DKIM and DMARC pass",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the rules, highest first",
+      "ok": true,
+      "detail": [
+        "BAYES_HIGH",
+        "HTML_ONLY",
+        "MISSING_DATE"
+      ]
+    },
+    {
+      "name": "phone: the thresholds",
+      "ok": true,
+      "detail": "Tagged from 5, quarantined from 10, refused from 15."
+    },
+    {
+      "name": "phone: the timeline has the connection's events and the message's",
+      "ok": true,
+      "detail": [
+        "connected",
+        "helo",
+        "tls",
+        "mail_from",
+        "spf",
+        "dkim",
+        "dmarc",
+        "rcpt",
+        "rcpt",
+        "data_received",
+        "spam_verdict",
+        "accepted",
+        "stored"
+      ]
+    },
+    {
+      "name": "phone: the raw data is folded",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: unfolding an event shows its raw data",
+      "ok": true,
+      "detail": "{\n    \"result\": \"pass\",\n    \"identity\": \"mailfrom\",\n    \"domain\": \"example.net\","
+    },
+    {
+      "name": "phone: the trace fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the id box opens the trace",
+      "ok": true,
+      "detail": "http://mailkern-proof-078ac175-web:8000/tenants/tnt_01M9872EBWAVZBYEMNAZS1Q7SS/mail-traces/tr_PROOFABCDEFGHIJKLMNOPQRSTU.2"
+    },
+    {
+      "name": "phone: a quarantined message says so",
+      "ok": true,
+      "detail": "Held in quarantine for mbx_01M9872HVRJZ7JB0BNCT65FRXE, 9,200 bytes"
+    },
+    {
+      "name": "phone: no browser dialog",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "phone: no script error",
+      "ok": true,
+      "detail": []
+    }
+  ]
+}

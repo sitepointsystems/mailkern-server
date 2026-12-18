@@ -1,0 +1,398 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the create form has no password field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the modal's title",
+      "ok": true,
+      "detail": {
+        "title": "User created: give them this"
+      }
+    },
+    {
+      "name": "desktop: the password is shown as text",
+      "ok": true,
+      "detail": {
+        "length": 24
+      }
+    },
+    {
+      "name": "desktop: the invitation holds the sign-in address, the address and the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: \"Copy\" puts the email on the clipboard",
+      "ok": true,
+      "detail": {
+        "same": true
+      }
+    },
+    {
+      "name": "desktop: \"Copy\" puts the password on the clipboard",
+      "ok": true,
+      "detail": {
+        "same": true
+      }
+    },
+    {
+      "name": "desktop: the modal has \"Check sign-in\"",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: Check sign-in opens \"Choose your password\"",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "desktop: the banner names the user and the operator",
+      "ok": true,
+      "detail": {
+        "banner": "You are signed in as mailkern-proof-desktop@example.com, by operator@example.com · ends 15:32 UTC Return to my account"
+      }
+    },
+    {
+      "name": "desktop: the banner names no tenant",
+      "ok": true,
+      "detail": {
+        "banner": "You are signed in as mailkern-proof-desktop@example.com, by operator@example.com · ends 15:32 UTC Return to my account"
+      }
+    },
+    {
+      "name": "desktop: the password form is off",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: \"Choose your password\" with the banner fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: \"Continue as them\" goes on as the user",
+      "ok": true,
+      "detail": {
+        "path": "/profile"
+      }
+    },
+    {
+      "name": "desktop: as the user there is no Tenants or Users entry",
+      "ok": true,
+      "detail": {
+        "nav": [
+          "Your profile",
+          "Sessions"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the user's profile cannot be changed while viewing as",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: \"Return to my account\" brings the operator back to Users",
+      "ok": true,
+      "detail": {
+        "path": "/users"
+      }
+    },
+    {
+      "name": "desktop: the operator is told the view-as ended",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "You are back in your own account. Your view as mailkern-proof-desktop@example.com has ended."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the user's row menu has \"New initial password\" and \"View as\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Sessions",
+          "New initial password",
+          "View as",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the modal says what stays off",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: as the user, home is the tenant",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90S7C41525604J0ZH00061A/api-keys"
+      }
+    },
+    {
+      "name": "desktop: the operator acts as the user (a suppression is made)",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90S7C41525604J0ZH00061A/suppressions"
+      }
+    },
+    {
+      "name": "desktop: no API key is made while viewing as",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the banner is on this page too",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the refused page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the audit log has the start and the end",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the change is recorded as the operator acting as the user",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the password is in no audit entry",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the user's first sign-in asks for their own password",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "desktop: the user is in, with no banner",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90S7C41525604J0ZH00061A/api-keys"
+      }
+    },
+    {
+      "name": "phone: the create form has no password field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the modal's title",
+      "ok": true,
+      "detail": {
+        "title": "User created: give them this"
+      }
+    },
+    {
+      "name": "phone: the password is shown as text",
+      "ok": true,
+      "detail": {
+        "length": 24
+      }
+    },
+    {
+      "name": "phone: the invitation holds the sign-in address, the address and the password",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: \"Copy\" puts the email on the clipboard",
+      "ok": true,
+      "detail": {
+        "same": true
+      }
+    },
+    {
+      "name": "phone: \"Copy\" puts the password on the clipboard",
+      "ok": true,
+      "detail": {
+        "same": true
+      }
+    },
+    {
+      "name": "phone: the modal has \"Check sign-in\"",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: Check sign-in opens \"Choose your password\"",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "phone: the banner names the user and the operator",
+      "ok": true,
+      "detail": {
+        "banner": "You are signed in as mailkern-proof-phone@example.com, by operator@example.com · ends 15:32 UTC Return to my account"
+      }
+    },
+    {
+      "name": "phone: the banner names no tenant",
+      "ok": true,
+      "detail": {
+        "banner": "You are signed in as mailkern-proof-phone@example.com, by operator@example.com · ends 15:32 UTC Return to my account"
+      }
+    },
+    {
+      "name": "phone: the password form is off",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: \"Choose your password\" with the banner fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: \"Continue as them\" goes on as the user",
+      "ok": true,
+      "detail": {
+        "path": "/profile"
+      }
+    },
+    {
+      "name": "phone: as the user there is no Tenants or Users entry",
+      "ok": true,
+      "detail": {
+        "nav": [
+          "Your profile",
+          "Sessions"
+        ]
+      }
+    },
+    {
+      "name": "phone: the user's profile cannot be changed while viewing as",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: \"Return to my account\" brings the operator back to Users",
+      "ok": true,
+      "detail": {
+        "path": "/users"
+      }
+    },
+    {
+      "name": "phone: the operator is told the view-as ended",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "You are back in your own account. Your view as mailkern-proof-phone@example.com has ended."
+        ]
+      }
+    },
+    {
+      "name": "phone: the user's row menu has \"New initial password\" and \"View as\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Sessions",
+          "New initial password",
+          "View as",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the modal says what stays off",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: as the user, home is the tenant",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90S7C41525604J0ZH00061A/api-keys"
+      }
+    },
+    {
+      "name": "phone: the operator acts as the user (a suppression is made)",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90S7C41525604J0ZH00061A/suppressions"
+      }
+    },
+    {
+      "name": "phone: no API key is made while viewing as",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the banner is on this page too",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the refused page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the audit log has the start and the end",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the change is recorded as the operator acting as the user",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the password is in no audit entry",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the user's first sign-in asks for their own password",
+      "ok": true,
+      "detail": {
+        "path": "/choose-password"
+      }
+    },
+    {
+      "name": "phone: the user is in, with no banner",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M90S7C41525604J0ZH00061A/api-keys"
+      }
+    },
+    {
+      "name": "no browser dialog was used",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

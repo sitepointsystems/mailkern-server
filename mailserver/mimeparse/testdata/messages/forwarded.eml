@@ -1,0 +1,24 @@
+Date: Tue, 1 Dec 2026 08:45:00 +0000
+From: Helpdesk <helpdesk@example.com>
+To: Team <team@example.com>
+Subject: Fwd: Question about delivery
+Message-ID: <fwd-0001@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="fwd-outer"
+
+--fwd-outer
+Content-Type: text/plain; charset=us-ascii
+
+See the message below.
+--fwd-outer
+Content-Type: message/rfc822
+Content-Disposition: inline
+
+Date: Mon, 30 Nov 2026 17:00:00 +0000
+From: Customer <customer@example.net>
+To: helpdesk@example.com
+Subject: Question about delivery
+Message-ID: <q-77@example.net>
+
+When will it arrive?
+--fwd-outer--

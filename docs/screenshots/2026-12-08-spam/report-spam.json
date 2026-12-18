@@ -1,0 +1,297 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the Spam tab opens",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "desktop: the tab is marked",
+      "ok": true,
+      "detail": "Spam"
+    },
+    {
+      "name": "desktop: four score bands",
+      "ok": true,
+      "detail": [
+        "inbox",
+        "tag",
+        "quarantine",
+        "reject"
+      ]
+    },
+    {
+      "name": "desktop: the seeded block rule is listed for the whole tenant",
+      "ok": true,
+      "detail": [
+        "bulk.example"
+      ]
+    },
+    {
+      "name": "desktop: the page fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: saving says so",
+      "ok": true,
+      "detail": [
+        "Spam policy saved. The mail server applies it to new mail within a minute.×"
+      ]
+    },
+    {
+      "name": "desktop: three bands, quarantine skipped",
+      "ok": true,
+      "detail": [
+        "inbox",
+        "tag",
+        "reject"
+      ]
+    },
+    {
+      "name": "desktop: tag runs from 7.5 to below 20",
+      "ok": true,
+      "detail": "7.5 to below 20"
+    },
+    {
+      "name": "desktop: the refusal is on the refuse field",
+      "ok": true,
+      "detail": "reject must be higher than tag: the thresholds rise from tag to quarantine to reject."
+    },
+    {
+      "name": "desktop: what was typed is kept",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the refused form fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the defaults again",
+      "ok": true,
+      "detail": [
+        "inbox",
+        "tag",
+        "quarantine",
+        "reject"
+      ]
+    },
+    {
+      "name": "desktop: adding says so",
+      "ok": true,
+      "detail": [
+        "friend-desktop@partner.example is now allowed for this mailbox. The mail server applies it to new mail within a minute.×"
+      ]
+    },
+    {
+      "name": "desktop: the rule names its mailbox and says Allow",
+      "ok": true,
+      "detail": [
+        "one@spam-proof.example.com",
+        "Allow"
+      ]
+    },
+    {
+      "name": "desktop: the refusal is on the sender field",
+      "ok": true,
+      "detail": "Sender is an address (someone@example.com) or a domain (example.com), at most 254 characters, without spaces, quotes, brackets, slashes, commas or semicolons."
+    },
+    {
+      "name": "desktop: the refused rule form fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: only the mailbox's rules",
+      "ok": true,
+      "detail": [
+        "friend-desktop@partner.example"
+      ]
+    },
+    {
+      "name": "desktop: a new rule is offered for that mailbox",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "desktop: the modal names the sender and says what happens",
+      "ok": true,
+      "detail": "Delete the rule for friend-desktop@partner.example? This sender is no longer allowed for this mailbox. Within a minute its mail is judged by its spam score again, and by the tenant's rules. You can ad"
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "desktop: the rule is gone",
+      "ok": true,
+      "detail": [
+        "bulk.example"
+      ]
+    },
+    {
+      "name": "desktop: no browser dialog",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "desktop: no script error",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "phone: the Spam tab opens",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "phone: the tab is marked",
+      "ok": true,
+      "detail": "Spam"
+    },
+    {
+      "name": "phone: four score bands",
+      "ok": true,
+      "detail": [
+        "inbox",
+        "tag",
+        "quarantine",
+        "reject"
+      ]
+    },
+    {
+      "name": "phone: the seeded block rule is listed for the whole tenant",
+      "ok": true,
+      "detail": [
+        "bulk.example"
+      ]
+    },
+    {
+      "name": "phone: the page fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: saving says so",
+      "ok": true,
+      "detail": [
+        "Spam policy saved. The mail server applies it to new mail within a minute.×"
+      ]
+    },
+    {
+      "name": "phone: three bands, quarantine skipped",
+      "ok": true,
+      "detail": [
+        "inbox",
+        "tag",
+        "reject"
+      ]
+    },
+    {
+      "name": "phone: tag runs from 7.5 to below 20",
+      "ok": true,
+      "detail": "7.5 to below 20"
+    },
+    {
+      "name": "phone: the refusal is on the refuse field",
+      "ok": true,
+      "detail": "reject must be higher than tag: the thresholds rise from tag to quarantine to reject."
+    },
+    {
+      "name": "phone: what was typed is kept",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the refused form fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the defaults again",
+      "ok": true,
+      "detail": [
+        "inbox",
+        "tag",
+        "quarantine",
+        "reject"
+      ]
+    },
+    {
+      "name": "phone: adding says so",
+      "ok": true,
+      "detail": [
+        "friend-phone@partner.example is now allowed for this mailbox. The mail server applies it to new mail within a minute.×"
+      ]
+    },
+    {
+      "name": "phone: the rule names its mailbox and says Allow",
+      "ok": true,
+      "detail": [
+        "one@spam-proof.example.com",
+        "Allow"
+      ]
+    },
+    {
+      "name": "phone: the refusal is on the sender field",
+      "ok": true,
+      "detail": "Sender is an address (someone@example.com) or a domain (example.com), at most 254 characters, without spaces, quotes, brackets, slashes, commas or semicolons."
+    },
+    {
+      "name": "phone: the refused rule form fits the window",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: only the mailbox's rules",
+      "ok": true,
+      "detail": [
+        "friend-phone@partner.example"
+      ]
+    },
+    {
+      "name": "phone: a new rule is offered for that mailbox",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "phone: the modal names the sender and says what happens",
+      "ok": true,
+      "detail": "Delete the rule for friend-phone@partner.example? This sender is no longer allowed for this mailbox. Within a minute its mail is judged by its spam score again, and by the tenant's rules. You can add "
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "vw": 390
+      }
+    },
+    {
+      "name": "phone: the rule is gone",
+      "ok": true,
+      "detail": [
+        "bulk.example"
+      ]
+    },
+    {
+      "name": "phone: no browser dialog",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "phone: no script error",
+      "ok": true,
+      "detail": []
+    }
+  ]
+}

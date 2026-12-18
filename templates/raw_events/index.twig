@@ -1,0 +1,44 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# Feedback events (raw provider events), for operators: append-only, so the only action is Replay. #}
+{% block content %}
+  {{ ui.page_header('Feedback events', 'Every message Amazon SNS brought from SES, newest first, kept exactly as received, with what applying it did. Feedback events are never edited or deleted; a received, unmatched or failed notification can be replayed.', null, null) }}
+  <form method="get" action="{{ base }}" class="search-bar mb-4" role="search">
+    {% for name, value in scope %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <select name="state" aria-label="State" data-filter="state" class="w-auto">
+      <option value="">Any state</option>
+      {% for option, label in states %}<option value="{{ option }}" {{ state == option ? 'selected' : '' }}>{{ label }}</option>{% endfor %}
+    </select>
+    <input type="search" name="q" value="{{ q }}" placeholder="Event id, SNS MessageId or SES message id" aria-label="Search feedback events" maxlength="100" class="w-80 max-w-full">
+    <button class="btn-secondary">Search</button>
+  </form>
+  {% for name, value in scope %}
+    <p class="mb-4 text-sm" data-filter-note="{{ name }}">{{ name == 'tenant' ? 'Tenant' : 'SES connection' }} <code class="text-xs">{{ value }}</code> only. <a class="underline" href="{{ base }}">Show all</a></p>
+  {% endfor %}
+  {% if rows is empty %}
+    {{ ui.empty_state(q or state ? 'No feedback events match.' : 'No feedback events yet. They arrive once a connection\'s SNS subscription is confirmed.') }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="raw_events">
+        <thead><tr><th scope="col">Received</th><th scope="col">Type</th><th scope="col">State</th><th scope="col">SES message id</th><th scope="col">Tenant</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr data-row="{{ row.id }}">
+            <td class="whitespace-nowrap"><a class="underline" href="{{ row.href }}">{{ row.received_at|when }}</a></td>
+            <td>{{ row.event_type ?? row.sns_type }}</td>
+            <td>{{ ui.badge(row.state, states[row.state] ?? row.state) }}{% if row.replays > 0 %} <span class="muted text-xs" data-replays>replayed {{ row.replays }}×</span>{% endif %}</td>
+            <td>{% if row.provider_message_id %}<code class="text-xs break-all">{{ row.provider_message_id }}</code>{% else %}<span class="muted">None</span>{% endif %}</td>
+            <td><a class="underline" href="{{ base }}?tenant={{ row.tenant_id|url_encode }}"><code class="text-xs">{{ row.tenant_id }}</code></a></td>
+            <td class="text-right">{{ ui.kebab_button(row.id, row.event_type ?? row.sns_type) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if next_cursor %}<p class="mt-4"><a class="btn-secondary btn-sm" href="{{ base }}?{{ next_query }}">Next page</a></p>{% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block menus %}
+  {% for row in rows %}{{ ui.kebab_menu(row.id, row.event_type ?? row.sns_type, row.menu.links, row.menu.actions) }}{% endfor %}
+{% endblock %}

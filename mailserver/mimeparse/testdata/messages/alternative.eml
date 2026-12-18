@@ -1,0 +1,21 @@
+Date: Fri, 04 Dec 2026 16:20:11 -0500
+From: "Newsletter, Example" <news@example.net>
+To: reader@example.com
+Subject: December news
+Message-ID: <a1b2c3d4.5e6f@example.net>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="=_alt_7f3a9c"
+
+This is a multi-part message in MIME format.
+
+--=_alt_7f3a9c
+Content-Type: text/plain; charset="us-ascii"
+Content-Transfer-Encoding: quoted-printable
+
+Hello in text.
+--=_alt_7f3a9c
+Content-Type: text/html; charset="us-ascii"
+Content-Transfer-Encoding: quoted-printable
+
+<p>Hello in <b>HTML</b>.</p>
+--=_alt_7f3a9c--

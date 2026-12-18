@@ -1,0 +1,28 @@
+{% extends 'layout.twig' %}
+{# One contact of a mailbox's address book (M7.7). What its owner wrote: shown as text, never as links. #}
+{% macro values(list) %}{% for v in list %}<div class="break-all">{{ v.value }}{% if v.types is not empty %} <span class="muted text-xs">{{ v.types|join(', ')|lower }}</span>{% endif %}</div>{% else %}—{% endfor %}{% endmacro %}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ mailbox_href }}">{{ mailbox.address }}</a> · <a class="underline" href="{{ contacts_href }}">Contacts</a></p>
+  <div class="mb-6">
+    <h1 class="break-words{{ contact.name ? '' : ' muted' }}" data-name>{{ contact.name ?: 'No name' }}</h1>
+    {% if contact.organization or contact.title %}<p class="muted mt-1 break-words" data-organization>{{ [contact.title, contact.organization]|filter(v => v)|join(', ') }}</p>{% endif %}
+  </div>
+
+  <div class="card mb-4"><div class="card-body">
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-details>
+      <div><dt class="muted">E-mail</dt><dd data-emails>{{ _self.values(contact.emails) }}</dd></div>
+      <div><dt class="muted">Telephone</dt><dd data-phones>{{ _self.values(contact.phones) }}</dd></div>
+      {% if contact.addresses is not empty %}<div><dt class="muted">Address</dt><dd class="whitespace-pre-wrap" data-addresses>{{ _self.values(contact.addresses) }}</dd></div>{% endif %}
+      {% if contact.urls is not empty %}<div><dt class="muted">Web</dt><dd data-urls>{{ _self.values(contact.urls) }}</dd></div>{% endif %}
+      {% if contact.nickname %}<div><dt class="muted">Nickname</dt><dd class="break-words">{{ contact.nickname }}</dd></div>{% endif %}
+      {% if contact.birthday %}<div><dt class="muted">Birthday</dt><dd>{{ contact.birthday }}</dd></div>{% endif %}
+      {% if contact.categories is not empty %}<div><dt class="muted">Groups</dt><dd class="break-words">{{ contact.categories|join(', ') }}</dd></div>{% endif %}
+      <div><dt class="muted">Updated</dt><dd>{{ contact.updated_at ? contact.updated_at|when : '—' }}</dd></div>
+    </dl>
+    {% if contact.note %}
+      <h3 class="mb-2 mt-4 text-sm font-semibold">Note</h3>
+      <p class="whitespace-pre-wrap break-words text-sm" data-note>{{ contact.note }}</p>
+    {% endif %}
+  </div></div>
+{% endblock %}

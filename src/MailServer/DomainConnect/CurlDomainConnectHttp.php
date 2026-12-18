@@ -1,0 +1,46 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Mailkern\MailServer\DomainConnect;
+
+use Mailkern\Webhooks\SsrfException;
+use Mailkern\Webhooks\SsrfGuard;
+
+/**
+ * DomainConnectHttp on PHP's curl extension, with the webhook client's safety (CurlWebhookHttp): pinned to the
+ * checked address with CURLOPT_RESOLVE, https only, the certificate verified, no redirect followed, the answer cut at
+ * SsrfGuard::MAX_BODY_BYTES.
+ */
+final class CurlDomainConnectHttp implements DomainConnectHttp
+{
+    public function get(string $url, string $host, int $port, string $ip, float $timeout): array
+    {
+        $handle = curl_init();
+        $read = '';
+        curl_setopt_array($handle, [
+            CURLOPT_URL => $url,
+            CURLOPT_HTTPGET => true,
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_RESOLVE => [sprintf('%s:%d:%s', $host, $port, str_contains($ip, ':') ? '[' . $ip . ']' : $ip)],
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_CONNECTTIMEOUT_MS => (int) ($timeout * 1000),
+            CURLOPT_TIMEOUT_MS => (int) ($timeout * 1000),
+            CURLOPT_NOSIGNAL => true,
+            CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$read): int {
+                $room = SsrfGuard::MAX_BODY_BYTES - strlen($read);
+                if ($room > 0) {
+                    $read .= substr($chunk, 0, $room);
+                }
+                return strlen($chunk);
+            },
+        ]);
+        if (curl_exec($handle) === false) {
+            throw new SsrfException('The DNS provider did not answer: ' . mb_substr(curl_error($handle), 0, 300));
+        }
+        return ['status' => (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE), 'body' => $read];
+    }
+}

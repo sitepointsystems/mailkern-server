@@ -1,0 +1,39 @@
+{# "Check now", "Turn inbound mail on/off" and "Rotate keys" of a mail domain, from a row menu or the domain's page: says what happens before it does. #}
+<div class="card-body" data-confirm="{{ kind }}">
+  {% if error %}
+    <h2>{{ kind == 'rotate' ? 'Rotate the DKIM keys' : (kind == 'inbound' ? 'Inbound mail' : 'Check the domain') }}</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% elseif kind == 'rotate' %}
+    <h2>Rotate the DKIM keys of "{{ name }}"?</h2>
+    <p class="muted mt-2">Mailkern makes a new RSA and Ed25519 key with new selectors. Publish their two TXT records and check: the mail server switches to them once they are found. The current keys keep signing until then and are removed after seven days, when their records can go too.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-primary">Rotate keys</button>
+    </form>
+  {% elseif kind == 'inbound' %}
+    {% if turn_on %}
+      <h2>Turn inbound mail on for "{{ name }}"?</h2>
+      <p class="muted mt-2">Within five minutes the mail server takes mail for the domain's mailboxes again. Mail that senders gave up on while it was off does not come back; mail they are still retrying arrives.</p>
+    {% else %}
+      <h2>Turn inbound mail off for "{{ name }}"?</h2>
+      <p class="muted mt-2">Within five minutes the mail server refuses new mail for the domain, and senders are told it cannot be delivered. Mail already delivered stays, and the mailboxes still log in, read and send. You can turn it on again at any time.</p>
+    {% endif %}
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <input type="hidden" name="_version" value="{{ version }}">
+      <input type="hidden" name="inbound" value="{{ turn_on ? 'on' : 'off' }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="{{ turn_on ? 'btn-primary' : 'btn-danger' }}">{{ turn_on ? 'Turn inbound mail on' : 'Turn inbound mail off' }}</button>
+    </form>
+  {% else %}
+    <h2>Check "{{ name }}" now?</h2>
+    <p class="muted mt-2">Mailkern looks up the domain's DKIM, SPF, DMARC and MX records in DNS. Nothing is sent and nothing changes at your DNS host. It also checks them on its own: every 10 minutes while something is missing, and hourly once all are found.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-primary">Check now</button>
+    </form>
+  {% endif %}
+</div>

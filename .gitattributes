@@ -1,0 +1,9 @@
+# Scripts run inside Linux containers: keep LF line endings whatever the checkout platform.
+* text=auto eol=lf
+*.sh text eol=lf
+bin/* text eol=lf
+.githooks/* text eol=lf
+# The mail server (Go): gofmt and go.sum's hashes expect LF on every platform.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf

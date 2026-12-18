@@ -1,0 +1,4 @@
+# A release tarball of the web client (webmail-<sha>.tgz) is copied here by hand to build it into the image
+# (docs/OPERATIONS.md, "Serve the web client"). It is never committed.
+*
+!.gitignore

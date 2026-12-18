@@ -1,0 +1,49 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{# A mailbox's notes (#741): the last changed first, searched, 50 a page. Read only: they are kept by the mailbox's own programs. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ mailbox_href }}">{{ mailbox.address }}</a></p>
+  <div class="mb-6">
+    <h1>Notes</h1>
+    <p class="muted mt-1">Of <span class="break-all" data-mailbox>{{ mailbox.address }}</span>, as its programs keep them in its Notes folders.</p>
+  </div>
+
+  {% if problem %}
+    <div class="card mb-4"><div class="card-body"><p class="text-sm" data-problem>{{ problem }}</p></div></div>
+  {% else %}
+    <form method="get" action="{{ base }}" class="mb-4 flex flex-wrap items-end gap-2" data-search>
+      <label class="text-sm">Search <input type="search" name="q" class="input" value="{{ q }}" maxlength="200" placeholder="Title or folder"></label>
+      <button class="btn-secondary btn-sm">Search</button>
+    </form>
+
+    <div class="card mb-4"><div class="card-body">
+      <p class="muted mb-3 text-xs" data-total>{{ total|number_format }} note{{ total == 1 ? '' : 's' }}{% if q %} found{% endif %}</p>
+      {% if rows is empty %}
+        <p class="muted text-sm" data-no-notes>{{ q ? 'No note matches.' : 'No notes in this mailbox. A phone\'s Notes app makes them in the Notes folder when its Notes switch is on.' }}</p>
+      {% else %}
+        <div class="overflow-x-auto">
+          <table class="table" data-notes>
+            <thead><tr><th scope="col">Title</th><th scope="col">Folder</th><th scope="col">Updated</th></tr></thead>
+            <tbody>
+            {% for n in rows %}
+              <tr data-note="{{ n.id }}">
+                <td><a class="underline break-words" href="{{ n.href }}">{{ n.title ?: 'No title' }}</a></td>
+                <td class="break-all text-sm">{{ n.folder }}</td>
+                <td class="text-sm">{{ n.updated_at ? n.updated_at|when : '—' }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if first_href or next_href %}
+        <div class="mt-3 flex gap-2" data-pages>
+          {% if first_href %}<a class="btn-secondary btn-sm" href="{{ first_href }}" data-first>First page</a>{% endif %}
+          {% if next_href %}<a class="btn-secondary btn-sm" href="{{ next_href }}" data-next>Next page</a>{% endif %}
+        </div>
+      {% endif %}
+    </div></div>
+  {% endif %}
+{% endblock %}

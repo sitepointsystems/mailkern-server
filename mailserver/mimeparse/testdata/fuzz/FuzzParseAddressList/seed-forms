@@ -1,0 +1,2 @@
+go test fuzz v1
+string("\"Quoted, Name\" <a@example.com>, John Q. Public <jqp@example.com> (c (n)), <@r.example.net:b@[192.0.2.1]>, Team: c@example.com, \"x y\"@example.com;, =?utf-8?q?Caf=C3=A9?= <d@example.com>,,")

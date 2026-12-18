@@ -1,0 +1,78 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The quarantine (M1.11 part 3, M6.3): messages the mail server held outside their mailboxes, newest first, one mailbox's or all; open one, release it into its Inbox (and allow its sender), or delete it. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  {{ ui.page_header('Quarantine', 'Messages the mail server held for ' ~ parent.name ~ ' instead of delivering them: the spam score reached the quarantine level of the spam policy, a block rule named the sender while other recipients took the message, or the virus scanner found a virus and the virus policy holds such messages. They stay in the mail server, outside the mailboxes, until released or deleted.', null, null) }}
+
+  <nav class="segmented mb-4 flex-wrap" aria-label="Which messages" data-states>
+    {% for key, label in states %}
+      <a class="{{ key == state ? 'btn-secondary' : 'btn-ghost' }} btn-sm" href="{{ state_hrefs[key] }}"{% if key == state %} aria-current="page"{% endif %} data-state="{{ key }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% if mailbox %}
+    <p class="mb-4 text-sm" data-mailbox-filter="{{ mailbox }}">Only the messages for <strong class="break-all">{{ mailbox_address ?? 'one mailbox' }}</strong>. <a class="underline" href="{{ all_mailboxes_href }}" data-all-mailboxes>Show every mailbox</a></p>
+  {% endif %}
+
+  {% if rows is empty %}
+    {% set spam = (parent.tabs|filter(t => t.key == 'spam')|first).href ?? null %}
+    {{ ui.empty_state(state == 'held' ? 'Nothing is held. Messages the spam policy quarantines show here.' : (state == 'virus' ? 'Nothing is held for a virus.' : 'No messages here.'), state == 'held' and spam ? {href: spam, label: 'Open the spam policy', primary: false} : null) }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="quarantine">
+        <thead><tr><th scope="col">Held</th><th scope="col">From</th><th scope="col" class="hidden sm:table-cell">To</th><th scope="col" class="text-right">Why</th><th scope="col">State</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr data-row="{{ row.id }}">
+            <td class="whitespace-nowrap"><a class="underline" href="{{ row.trace_href }}" data-trace>{{ row.held_at|date('j M Y, H:i', 'UTC') }}</a></td>
+            <td class="break-words" data-sender><a class="underline" href="{{ row.show }}" data-show>{% if row.sender %}{{ row.sender }}{% else %}Unknown sender{% endif %}</a>
+              <div class="mt-1 text-xs sm:hidden">To {{ row.mailbox_address }}</div></td>
+            <td class="hidden break-words sm:table-cell" data-mailbox><a class="underline decoration-dotted" href="{{ row.mailbox_href }}" title="Only this mailbox's messages" data-mailbox-link>{{ row.mailbox_address }}</a></td>
+            {% if row.reason == 'virus' %}
+              <td class="text-right break-all" data-reason="virus">{{ ui.badge('virus', 'Virus' ~ (row.virus_names is empty ? '' : ': ' ~ row.virus_names|first)) }}</td>
+            {% else %}
+              <td class="text-right tabular-nums" data-reason="spam" data-score>{{ row.score ?? '—' }}</td>
+            {% endif %}
+            <td>{{ ui.badge(row.state == 'held' ? 'quarantine' : (row.state == 'released' ? 'delivered' : (row.state == 'expired' ? 'none' : 'rejected')), row.state|capitalize) }}
+              {% if row.decided_by %}<div class="muted text-xs">by {{ row.decided_by }}</div>{% endif %}</td>
+            <td class="text-right">
+              {% if row.state == 'held' %}
+                <div class="flex flex-wrap justify-end gap-1">
+                  {% if row.reason == 'virus' %}
+                  {# a virus hold asks twice, in its own modal, and is never released with an allow (D25) #}
+                  {{ ui.modal_link(row.show, row.release_virus, 'Release', 'btn-secondary btn-sm', 'release-virus-open') }}
+                  {% else %}
+                  <form method="post" action="{{ row.release }}" data-release>
+                    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+                    <button class="btn-secondary btn-sm">Release</button>
+                  </form>
+                  {% endif %}
+                  {% if row.sender and row.reason != 'virus' %}
+                  <form method="post" action="{{ row.release }}" data-release-allow>
+                    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+                    <input type="hidden" name="allow_sender" value="1">
+                    <button class="btn-ghost btn-sm" title="Release it, and from now on take this sender's mail for {{ row.mailbox_address }}">Release and allow sender</button>
+                  </form>
+                  {% endif %}
+                  {{ ui.kebab_button(row.id, row.sender ?: 'the held message') }}
+                </div>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted mt-2 text-xs">The sender opens the message: its subject and addresses, and why it was held. A released message goes into the Inbox of its mailbox; one held for a virus is released only after a second confirmation, and never with its sender allowed. Delete removes it for good, and so does the tenant's quarantine retention (30 days unless set otherwise). The date opens the message's trace.</p>
+  {% endif %}
+  {% if next_href or first_href %}
+    <p class="mt-4 flex gap-2">
+      {% if first_href %}<a class="btn-ghost btn-sm" href="{{ first_href }}" data-first-page>First page</a>{% endif %}
+      {% if next_href %}<a class="btn-secondary btn-sm" href="{{ next_href }}" data-next-page>Next page</a>{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}
+
+{% block menus %}
+  {% for row in rows %}{% if row.state == 'held' %}{{ ui.kebab_menu(row.id, row.sender ?: 'the held message', [], [{key: 'delete', label: 'Delete', modal: row.delete, danger: true}]) }}{% endif %}{% endfor %}
+{% endblock %}

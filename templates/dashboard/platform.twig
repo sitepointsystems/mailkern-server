@@ -1,0 +1,181 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The platform's dashboard (work items #719 and #739), for operators: where "/" leads them. What needs a look
+   first; then the tenants by status, the mail sent today and over 14 days, the tenants near their daily limit, the
+   tenants with a failing domain or connection and the time since the last feedback event. Each tile links to the
+   page with the detail. Read-only. #}
+{% macro dot(tone) %}<span class="status-dot status-dot-{{ tone }}" aria-hidden="true"></span>{% endmacro %}
+{% block content %}
+  {% import _self as m %}
+  {{ ui.page_header('Dashboard', 'The platform at a glance.', null, null) }}
+  <form method="get" action="/tenants" role="search" class="card mb-4" data-dashboard-search>
+    <div class="card-body flex flex-col gap-2 sm:flex-row sm:items-end">
+      <div class="min-w-0 flex-1">
+        <label for="dashboard-search">Open a tenant</label>
+        <input type="search" id="dashboard-search" name="q" placeholder="Name or id" maxlength="100">
+      </div>
+      <button class="btn-secondary">Find</button>
+    </div>
+  </form>
+  <div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-3" data-dashboard="platform">
+
+    <section class="card card-body lg:col-span-2 xl:col-span-3" data-tile="attention" aria-labelledby="dash-attention">
+      <h2 class="card-title" id="dash-attention">Worth a look</h2>
+      {% if d.attention is empty %}
+        <p class="mt-1 text-sm" data-attention-empty>{{ m.dot('ok') }} Nothing waits: no failed feedback events, open notices, held mail or failing domains.</p>
+      {% else %}
+        <ul class="mt-3 grid gap-x-6 gap-y-2 md:grid-cols-2" data-attention>
+          {% for i in d.attention %}
+            <li data-attention-item="{{ i.key }}" data-tone="{{ i.tone }}">
+              <a href="{{ i.href }}" class="text-sm">{{ m.dot(i.tone) }} {% if i.count is not null %}<span class="font-semibold" data-attention-count>{{ i.count|number_format }}{% if i.more %}+{% endif %}</span> {% endif %}{{ i.label }}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+
+    {% set t = d.tenants %}
+    <section class="card card-body" data-tile="tenants" aria-labelledby="dash-tenants">
+      <div class="flex items-baseline justify-between gap-2">
+        <h2 class="card-title" id="dash-tenants">Tenants</h2>
+        <a href="{{ t.href }}" class="text-sm">All tenants</a>
+      </div>
+      <dl class="mt-3 grid grid-cols-3 gap-3">
+        <div data-tenant-count="active">
+          <dt class="stat-label">{{ m.dot('ok') }} Active</dt>
+          <dd class="stat-value"><a href="{{ t.href }}">{{ t.active|number_format }}{% if t.more %}+{% endif %}</a></dd>
+        </div>
+        <div data-tenant-count="suspended">
+          <dt class="stat-label">{{ m.dot(t.suspended > 0 ? 'warn' : 'ok') }} Suspended</dt>
+          <dd class="stat-value"><a href="{{ t.href }}">{{ t.suspended|number_format }}</a></dd>
+        </div>
+        <div data-tenant-count="deleted">
+          <dt class="stat-label">{{ m.dot('off') }} Deleted</dt>
+          <dd class="stat-value"><a href="{{ t.deleted_href }}">{{ t.deleted|number_format }}{% if t.deleted_more %}+{% endif %}</a></dd>
+        </div>
+      </dl>
+      {% if t.active + t.suspended == 0 %}<p class="muted mt-3">No tenants yet. <a href="{{ t.href }}">Create the first one</a> on the Tenants page.</p>{% endif %}
+    </section>
+
+    {% if d.sending %}
+      {% set s = d.sending %}
+      <section class="card card-body lg:col-span-1 xl:col-span-2" data-tile="sending" aria-labelledby="dash-sending">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="card-title" id="dash-sending">Messages</h2>
+          <a href="{{ s.href }}" class="text-sm">Usage by day</a>
+        </div>
+        <div class="mt-3 grid gap-5 md:grid-cols-2">
+          <div>
+            <span class="stat-label block">Sent today (UTC)</span>
+            <span class="stat-value block" data-platform-today>{{ s.today|number_format }}</span>
+            <span class="muted mt-1 block"><span data-platform-14>{{ s.accepted|number_format }}</span> in the last {{ s.bars.days|length }} days</span>
+          </div>
+          <figure class="min-w-0" data-sparkline>
+            <span class="stat-label block">Last {{ s.bars.days|length }} days</span>
+            <svg class="spark mt-2 block h-14 w-full" viewBox="0 0 {{ s.bars.width }} 40" preserveAspectRatio="none" role="img" aria-label="{{ s.bars.label }}">
+              <line x1="0" y1="39.75" x2="{{ s.bars.width }}" y2="39.75" class="spark-base" />
+              {% for b in s.bars.days %}
+                <rect x="{{ b.x }}" y="{{ b.y }}" width="8" height="{{ b.height }}" rx="1" class="{{ loop.last ? 'spark-bar spark-today' : 'spark-bar' }}" data-day="{{ b.day }}" data-count="{{ b.count ?? '' }}"><title>{{ b.day }}: {{ b.count is null ? 'no longer kept' : b.count|number_format ~ ' sent' }}</title></rect>
+              {% endfor %}
+            </svg>
+            <figcaption class="muted mt-1 flex justify-between"><span>{{ (s.bars.days|first).short }}</span><span>{{ s.bars.total|number_format }} sent</span><span>Today</span></figcaption>
+          </figure>
+        </div>
+        <ul class="mt-5 grid gap-3 sm:grid-cols-3" data-shares>
+          {% for sh in s.shares %}
+            <li data-share="{{ sh.key }}">
+              <a href="{{ s.href }}" class="block rounded-md p-2 -m-2 hover:bg-ink-100">
+                <span class="stat-label block">{{ m.dot(sh.count > 0 ? sh.tone : 'ok') }} {{ sh.label }}</span>
+                <span class="mt-1 block text-lg font-semibold" data-share-percent>{{ sh.percent is null ? '—' : sh.percent ~ ' %' }}</span>
+                <span class="muted block"><span data-share-count>{{ sh.count|number_format }}</span> · of messages sent in 14 days</span>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+        {% if s.accepted == 0 %}<p class="muted mt-4" data-sending-empty>No mail went out in the last 14 days. What tenants send through the API or SMTP shows here.</p>{% endif %}
+      </section>
+    {% endif %}
+
+    {% set l = d.limits %}
+    <section class="card card-body" data-tile="limits" aria-labelledby="dash-limits">
+      <div class="flex items-baseline justify-between gap-2">
+        <h2 class="card-title" id="dash-limits">Near their daily limit</h2>
+        <a href="{{ l.href }}" class="text-sm">Usage</a>
+      </div>
+      {% if l.count == 0 %}
+        <p class="mt-1 text-sm" data-limits-summary>{{ m.dot('ok') }} {% if l.limited == 0 %}No active tenant has a daily limit.{% else %}None of the {{ l.limited }} with a daily limit {{ l.limited == 1 ? 'has' : 'have' }} used {{ constant('Mailkern\\Ui\\PlatformDashboard::NEAR_PERCENT') }} % of it today.{% endif %}</p>
+      {% else %}
+        <p class="mt-1 text-sm" data-limits-summary>{{ m.dot('warn') }} {{ l.count }} {{ l.count == 1 ? 'tenant has' : 'tenants have' }} used {{ constant('Mailkern\\Ui\\PlatformDashboard::NEAR_PERCENT') }} % or more of the daily limit, or {{ l.count == 1 ? 'has' : 'have' }} mail held by it.</p>
+        <ul class="mt-3 divide-y divide-ink-100" data-limits>
+          {% for r in l.rows %}
+            <li class="py-2.5" data-limit-tenant="{{ r.id }}" data-tone="{{ r.tone }}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <a href="{{ r.href }}" class="min-w-0 break-words font-medium">{{ r.name }}</a>
+                <span class="whitespace-nowrap text-sm">{{ m.dot(r.tone) }} <span data-limit-percent>{{ r.percent }} %</span></span>
+              </div>
+              <span class="meter mt-2 block" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ r.percent }}" aria-label="Share of {{ r.name }}'s daily limit used"><span class="{{ r.tone == 'bad' ? 'bg-bad-fg' : 'bg-warn-fg' }}" style="width: {{ r.percent }}%"></span></span>
+              <span class="muted block">{{ r.counted|number_format }} of {{ r.limit|number_format }}{% if r.held > 0 %} · {{ r.held|number_format }} held{% endif %}</span>
+            </li>
+          {% endfor %}
+        </ul>
+        {% if l.more > 0 %}<p class="muted mt-2">And {{ l.more }} more.</p>{% endif %}
+      {% endif %}
+    </section>
+
+    {% set h = d.health %}
+    <section class="card card-body" data-tile="health" aria-labelledby="dash-health">
+      <div class="flex items-baseline justify-between gap-2">
+        <h2 class="card-title" id="dash-health">Domains and connections</h2>
+        <a href="{{ h.href }}" class="text-sm">Tenants</a>
+      </div>
+      {% if h.count == 0 %}
+        <p class="mt-1 text-sm" data-health-summary>{{ m.dot('ok') }} No tenant has a failing sending domain, mail domain or SES connection.{% if h.look > 0 %} {{ h.look }} {{ h.look == 1 ? 'has one' : 'have some' }} still pending or unchecked.{% endif %}</p>
+      {% else %}
+        <p class="mt-1 text-sm" data-health-summary>{{ m.dot('bad') }} {{ h.count }} {{ h.count == 1 ? 'tenant has' : 'tenants have' }} a failing domain or connection.{% if h.look > 0 %} {{ h.look }} more {{ h.look == 1 ? 'has one' : 'have some' }} pending or unchecked.{% endif %}</p>
+        <ul class="mt-3 divide-y divide-ink-100" data-health>
+          {% for r in h.rows %}
+            <li class="py-2.5" data-health-tenant="{{ r.id }}">
+              <a href="{{ r.href }}" class="break-words font-medium">{{ r.name }}</a>
+              <ul class="mt-1">
+                {% for i in r.items|slice(0, 3) %}
+                  <li class="text-sm" data-health-item="{{ i.kind }}"><a href="{{ i.href }}" class="break-words">{{ i.name }}</a> <span class="muted">{{ i.kind }}:</span> {{ m.dot('bad') }} {{ i.state_label }}</li>
+                {% endfor %}
+                {% if r.items|length > 3 %}<li class="muted text-sm">and {{ r.items|length - 3 }} more</li>{% endif %}
+              </ul>
+            </li>
+          {% endfor %}
+        </ul>
+        {% if h.more > 0 %}<p class="muted mt-2">And {{ h.more }} more.</p>{% endif %}
+      {% endif %}
+    </section>
+
+    {% if d.feedback %}
+      {% set f = d.feedback %}
+      <a href="{{ f.list_href ?? f.href }}" class="tile" data-tile="feedback" data-tone="{{ f.tone }}">
+        <span class="card-title block">Feedback events</span>
+        <span class="stat-label mt-2 block">Last one arrived</span>
+        <span class="stat-value block" data-feedback-ago>{{ f.ago ?? 'Never' }}</span>
+        {% if f.at %}<span class="muted block text-xs">{{ f.at|when }}</span>{% endif %}
+        <span class="mt-2 block text-sm" data-feedback-words>{{ m.dot(f.tone) }} {{ f.words }}</span>
+      </a>
+    {% endif %}
+
+    {% if d.scanner %}
+      {# The virus scanner (docs/VIRUS-SCANNING.md, slice V5): its state as the mail server sees it, and its warnings. #}
+      {% set s = d.scanner %}
+      <section class="card card-body" data-tile="scanner" data-tone="{{ s.tone }}" data-scanner-state="{{ s.state }}" aria-labelledby="dash-scanner">
+        <h2 class="card-title" id="dash-scanner">Virus scanner</h2>
+        <p class="stat-value mt-2" data-scanner-label>{{ s.label }}</p>
+        {% if s.engine %}<p class="muted text-xs" data-scanner-engine>{{ s.engine }}{% if s.signatures %}, signatures {{ s.signatures }}{% endif %}{% if s.age %}, {{ s.age }}{% endif %}</p>{% endif %}
+        <p class="mt-2 text-sm" data-scanner-words>{{ m.dot(s.tone) }} {{ s.words }}</p>
+      </section>
+    {% endif %}
+  </div>
+  {% if d.scan.age is not null %}<p class="muted mt-4" data-scan-age="{{ d.scan.age }}">The limits, health and open notices are as of {{ d.scan.age == 1 ? '1 second' : d.scan.age ~ ' seconds' }} ago; they are read again after a minute.</p>{% endif %}
+  {% if d.scan.partial %}<p class="muted mt-4" data-scan-partial>The limit and health checks read the first {{ d.scan.read|number_format }} tenants.</p>{% endif %}
+  <nav class="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="More platform pages" data-platform-links>
+    {% for k in links %}<a href="{{ k.href }}">{{ k.label }}</a>{% endfor %}
+  </nav>
+{% endblock %}

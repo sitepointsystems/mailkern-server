@@ -1,0 +1,486 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "w1440: the operator lands on the platform dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w1440: every tile is there",
+      "ok": true,
+      "detail": {
+        "tiles": [
+          "attention",
+          "tenants",
+          "sending",
+          "limits",
+          "health",
+          "feedback"
+        ]
+      }
+    },
+    {
+      "name": "w1440: worth a look, worst first",
+      "ok": true,
+      "detail": {
+        "attention": [
+          "events_failed",
+          "failing",
+          "events_unmatched",
+          "notices"
+        ]
+      }
+    },
+    {
+      "name": "w1440: tenants by status",
+      "ok": true,
+      "detail": {
+        "counts": [
+          "2",
+          "1",
+          "1"
+        ]
+      }
+    },
+    {
+      "name": "w1440: 14 bars, today's the darkest",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the bars are drawn, the busiest the tallest",
+      "ok": true,
+      "detail": {
+        "bars": [
+          29.1199951171875,
+          33.32000732421875,
+          21.70001220703125,
+          4.20001220703125,
+          2.79998779296875,
+          43.96002197265625,
+          46.47998046875,
+          41.8599853515625,
+          44.65997314453125,
+          11.760009765625,
+          3.219970703125,
+          47.8800048828125,
+          50.4000244140625,
+          14.84002685546875
+        ]
+      }
+    },
+    {
+      "name": "w1440: today across tenants",
+      "ok": true,
+      "detail": {
+        "t": [
+          "560"
+        ]
+      }
+    },
+    {
+      "name": "w1440: three shares",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Acme is near its limit",
+      "ok": true,
+      "detail": {
+        "t": [
+          "84 %"
+        ]
+      }
+    },
+    {
+      "name": "w1440: one tenant with a failing connection",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the last feedback event three hours ago",
+      "ok": true,
+      "detail": {
+        "t": [
+          "3 hours ago"
+        ]
+      }
+    },
+    {
+      "name": "w1440: the dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a read-only page",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: failed events open the feedback list filtered",
+      "ok": true,
+      "detail": {
+        "path": "/raw-events?state=failed"
+      }
+    },
+    {
+      "name": "w1440: Deleted opens the deleted tenants",
+      "ok": true,
+      "detail": {
+        "path": "/tenants?state=deleted"
+      }
+    },
+    {
+      "name": "w1440: the near-limit tenant opens its usage",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K9W3566QJVC56Q12RE0QHM/usage"
+      }
+    },
+    {
+      "name": "w1440: the failing connection opens its page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K9W35HG74WFNYFVRZBTRJR/ses-connections/conn_01M9K9W8V02RZ0J0WA4RE2TF3G"
+      }
+    },
+    {
+      "name": "w1440: the feedback tile opens Feedback events",
+      "ok": true,
+      "detail": {
+        "path": "/raw-events"
+      }
+    },
+    {
+      "name": "w1440: the dashboard in dark",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the operator lands on the platform dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w768: every tile is there",
+      "ok": true,
+      "detail": {
+        "tiles": [
+          "attention",
+          "tenants",
+          "sending",
+          "limits",
+          "health",
+          "feedback"
+        ]
+      }
+    },
+    {
+      "name": "w768: worth a look, worst first",
+      "ok": true,
+      "detail": {
+        "attention": [
+          "events_failed",
+          "failing",
+          "events_unmatched",
+          "notices"
+        ]
+      }
+    },
+    {
+      "name": "w768: tenants by status",
+      "ok": true,
+      "detail": {
+        "counts": [
+          "2",
+          "1",
+          "1"
+        ]
+      }
+    },
+    {
+      "name": "w768: 14 bars, today's the darkest",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the bars are drawn, the busiest the tallest",
+      "ok": true,
+      "detail": {
+        "bars": [
+          29.1199951171875,
+          33.32000732421875,
+          21.70001220703125,
+          4.20001220703125,
+          2.79998779296875,
+          43.96002197265625,
+          46.47998046875,
+          41.8599853515625,
+          44.65997314453125,
+          11.760009765625,
+          3.219970703125,
+          47.8800048828125,
+          50.4000244140625,
+          14.84002685546875
+        ]
+      }
+    },
+    {
+      "name": "w768: today across tenants",
+      "ok": true,
+      "detail": {
+        "t": [
+          "560"
+        ]
+      }
+    },
+    {
+      "name": "w768: three shares",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: Acme is near its limit",
+      "ok": true,
+      "detail": {
+        "t": [
+          "84 %"
+        ]
+      }
+    },
+    {
+      "name": "w768: one tenant with a failing connection",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the last feedback event three hours ago",
+      "ok": true,
+      "detail": {
+        "t": [
+          "3 hours ago"
+        ]
+      }
+    },
+    {
+      "name": "w768: the dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: a read-only page",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: failed events open the feedback list filtered",
+      "ok": true,
+      "detail": {
+        "path": "/raw-events?state=failed"
+      }
+    },
+    {
+      "name": "w768: Deleted opens the deleted tenants",
+      "ok": true,
+      "detail": {
+        "path": "/tenants?state=deleted"
+      }
+    },
+    {
+      "name": "w768: the near-limit tenant opens its usage",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K9W3566QJVC56Q12RE0QHM/usage"
+      }
+    },
+    {
+      "name": "w768: the failing connection opens its page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K9W35HG74WFNYFVRZBTRJR/ses-connections/conn_01M9K9W8V02RZ0J0WA4RE2TF3G"
+      }
+    },
+    {
+      "name": "w768: the feedback tile opens Feedback events",
+      "ok": true,
+      "detail": {
+        "path": "/raw-events"
+      }
+    },
+    {
+      "name": "w768: the dashboard in dark",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the operator lands on the platform dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w390: every tile is there",
+      "ok": true,
+      "detail": {
+        "tiles": [
+          "attention",
+          "tenants",
+          "sending",
+          "limits",
+          "health",
+          "feedback"
+        ]
+      }
+    },
+    {
+      "name": "w390: worth a look, worst first",
+      "ok": true,
+      "detail": {
+        "attention": [
+          "events_failed",
+          "failing",
+          "events_unmatched",
+          "notices"
+        ]
+      }
+    },
+    {
+      "name": "w390: tenants by status",
+      "ok": true,
+      "detail": {
+        "counts": [
+          "2",
+          "1",
+          "1"
+        ]
+      }
+    },
+    {
+      "name": "w390: 14 bars, today's the darkest",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the bars are drawn, the busiest the tallest",
+      "ok": true,
+      "detail": {
+        "bars": [
+          29.1199951171875,
+          33.32000732421875,
+          21.70001220703125,
+          4.20001220703125,
+          2.79998779296875,
+          43.96002197265625,
+          46.47998046875,
+          41.8599853515625,
+          44.65997314453125,
+          11.760009765625,
+          3.219970703125,
+          47.8800048828125,
+          50.4000244140625,
+          14.84002685546875
+        ]
+      }
+    },
+    {
+      "name": "w390: today across tenants",
+      "ok": true,
+      "detail": {
+        "t": [
+          "560"
+        ]
+      }
+    },
+    {
+      "name": "w390: three shares",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: Acme is near its limit",
+      "ok": true,
+      "detail": {
+        "t": [
+          "84 %"
+        ]
+      }
+    },
+    {
+      "name": "w390: one tenant with a failing connection",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the last feedback event three hours ago",
+      "ok": true,
+      "detail": {
+        "t": [
+          "3 hours ago"
+        ]
+      }
+    },
+    {
+      "name": "w390: the dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: a read-only page",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: failed events open the feedback list filtered",
+      "ok": true,
+      "detail": {
+        "path": "/raw-events?state=failed"
+      }
+    },
+    {
+      "name": "w390: Deleted opens the deleted tenants",
+      "ok": true,
+      "detail": {
+        "path": "/tenants?state=deleted"
+      }
+    },
+    {
+      "name": "w390: the near-limit tenant opens its usage",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K9W3566QJVC56Q12RE0QHM/usage"
+      }
+    },
+    {
+      "name": "w390: the failing connection opens its page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K9W35HG74WFNYFVRZBTRJR/ses-connections/conn_01M9K9W8V02RZ0J0WA4RE2TF3G"
+      }
+    },
+    {
+      "name": "w390: the feedback tile opens Feedback events",
+      "ok": true,
+      "detail": {
+        "path": "/raw-events"
+      }
+    },
+    {
+      "name": "w390: the dashboard in dark",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "no browser dialog appeared",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

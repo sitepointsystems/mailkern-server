@@ -1,0 +1,938 @@
+#!/usr/bin/env php
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+/*
+ * The checks of a test server that a machine can do (work item #998; docs/TEST-SERVER.md, docs/TEST-SHEET.md).
+ * Core PHP only: no Composer, no vendor/, no sockets extension, no curl. Run it from a machine that is NOT the server:
+ * from the server itself a firewall that shuts the world out looks open.
+ *
+ *   php bin/test-server-check --domain example.com --mail-host mail.example.com --ip 203.0.113.10
+ *   php bin/test-server-check --domain example.com --mail-host mail.example.com --ip 203.0.113.10 \
+ *       --api https://app.example.com --tenant tnt_XXXXXXXXXXXXXXXXXXXXXXXXXX
+ *
+ * Secrets are read from the environment, never from an argument (an argument shows in the process list):
+ *   MK_CHECK_API_KEY    an API key with mail_domains:read: the control plane's list of DNS records
+ *   MK_CHECK_USER       a test mailbox's address, for the loopback submission and delivery
+ *   MK_CHECK_PASSWORD   its password (or an app password)
+ *
+ * What it does: ports that must answer and ports that must not; the greeting and TLS of each mail port; the
+ * certificate chain, names and dates; the TLS versions; open relay, AUTH before TLS; DNS (A, PTR, MX, SPF, DMARC) and,
+ * with the API, every record the control plane lists for the domain compared with what DNS shows; the proxy routes of
+ * the mail host; and one message sent by submission from the test mailbox to itself and found over IMAP. That one
+ * message is the only mail it sends. It opens no port, changes no setting and writes nothing to disk.
+ *
+ * One line per check: PASS, FAIL, WARN (look at it, not necessarily wrong) or SKIP (could not be tried, and why).
+ * Exit code: 0 no FAIL; 1 at least one FAIL; 2 a wrong flag.
+ */
+
+const CHECK_VERSION = 1;
+
+/** @var array<string,int> */
+$counts = ['PASS' => 0, 'FAIL' => 0, 'WARN' => 0, 'SKIP' => 0];
+
+function out(string $level, string $label, string $detail = ''): void
+{
+    global $counts;
+    $counts[$level]++;
+    echo str_pad($level, 5) . ' ' . $label . ($detail !== '' ? ' - ' . $detail : '') . "\n";
+}
+
+function section(string $title): void
+{
+    echo "\n== $title\n";
+}
+
+function usage(): string
+{
+    return <<<'TXT'
+usage: php bin/test-server-check --domain <mail domain> --mail-host <host> [options]
+
+  --domain D            the test mail domain (example.com)                                  required
+  --mail-host H         the host mail apps connect to (mail.example.com)                    required
+  --mx-host H           the MX host (default: the mail host)
+  --ip A                the server's address: every connection goes there, and DNS must agree
+  --api URL             the control plane's address (https://app.example.com), for the DNS list
+  --tenant ID           the tenant that owns the domain (tnt_...), with --api
+  --port NAME=N         another port; repeatable. Names: smtp, submission, submissions, imaps, pop3s, pop3, http, https
+  --cafile PATH         the CA bundle to verify certificates with (when this PHP has none)
+  --insecure            do not verify certificates (the lines then say so); for a staging certificate
+  --skip-dns            no DNS lines              --skip-closed   no "must be closed" lines
+  --skip-loopback       no loopback mail          --keep   keep the loopback message in the mailbox
+  --timeout N           seconds per connection (default 8)
+  --help
+
+environment: MK_CHECK_API_KEY, MK_CHECK_USER, MK_CHECK_PASSWORD (never arguments)
+
+TXT;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pure helpers (no network): the DNS comparison.
+
+/** A TXT value with its quotes and whitespace gone, so a split value and a joined one compare equal. */
+function txtKey(string $v): string
+{
+    return preg_replace('/[\s"]+/', '', $v) ?? '';
+}
+
+function hostKey(string $h): string
+{
+    return strtolower(rtrim(trim($h), '.'));
+}
+
+/**
+ * Whether what DNS shows satisfies a listed record.
+ *
+ * @param list<string> $seen the values DNS shows at the name (TXT strings joined; MX "pri target"; SRV "pri weight port target")
+ * @return array{0:bool,1:string} ok and a short reason
+ */
+function recordMatches(string $purpose, string $type, string $expected, array $seen): array
+{
+    if ($seen === []) {
+        return [false, 'nothing at that name'];
+    }
+    if ($type === 'MX') {
+        [$pri, $target] = array_pad(preg_split('/\s+/', trim($expected), 2) ?: [], 2, '');
+        foreach ($seen as $s) {
+            [$p, $t] = array_pad(preg_split('/\s+/', trim($s), 2) ?: [], 2, '');
+            if (hostKey($t) === hostKey($target)) {
+                return [true, "MX $p " . hostKey($t)];
+            }
+        }
+        return [false, 'MX points elsewhere: ' . implode(' | ', $seen)];
+    }
+    if ($type === 'SRV') {
+        $want = array_map('hostKey', preg_split('/\s+/', trim($expected)) ?: []);
+        foreach ($seen as $s) {
+            $have = array_map('hostKey', preg_split('/\s+/', trim($s)) ?: []);
+            if (count($have) === 4 && count($want) === 4 && $have[2] === $want[2] && $have[3] === $want[3]) {
+                return [true, 'port ' . $have[2] . ' ' . $have[3]];
+            }
+        }
+        return [false, 'SRV differs: ' . implode(' | ', $seen)];
+    }
+    // TXT
+    if ($purpose === 'dmarc') {
+        $found = array_values(array_filter($seen, static fn (string $s): bool => stripos(txtKey($s), 'v=DMARC1') === 0));
+        if (count($found) > 1) {
+            return [false, 'two DMARC records (RFC 7489 6.6.3)'];
+        }
+        return $found === [] ? [false, 'no DMARC record: ' . implode(' | ', $seen)] : [true, 'one DMARC record (the policy is the tenant\'s choice)'];
+    }
+    if ($purpose === 'spf') {
+        $found = array_values(array_filter($seen, static fn (string $s): bool => stripos(txtKey($s), 'v=spf1') === 0));
+        if (count($found) > 1) {
+            return [false, 'two SPF records (RFC 7208 3.2)'];
+        }
+        if ($found === []) {
+            return [false, 'no SPF record'];
+        }
+        $have = preg_split('/\s+/', strtolower(trim($found[0]))) ?: [];
+        $missing = array_diff(preg_split('/\s+/', strtolower(trim($expected))) ?: [], $have);
+        // The policy mechanism (-all, ~all) is the tenant's: only the includes and the version must be there.
+        $missing = array_filter($missing, static fn (string $t): bool => !in_array($t, ['-all', '~all', '?all', '+all'], true));
+        return $missing === [] ? [true, 'one SPF record with the listed mechanisms'] : [false, 'SPF lacks: ' . implode(' ', $missing)];
+    }
+    foreach ($seen as $s) {
+        if (txtKey($s) === txtKey($expected)) {
+            return [true, 'same value'];
+        }
+    }
+    return [false, 'value differs from the list: seen ' . mb_substr(implode(' | ', $seen), 0, 120)];
+}
+
+/** A line the control plane lists, as the lookup type to ask DNS for. */
+function dnsConstant(string $type): int
+{
+    return match ($type) {
+        'MX' => DNS_MX,
+        'SRV' => DNS_SRV,
+        default => DNS_TXT,
+    };
+}
+
+/** @return list<string> */
+function dnsValues(string $name, string $type): array
+{
+    $rows = @dns_get_record($name, dnsConstant($type));
+    if (!is_array($rows)) {
+        return [];
+    }
+    $values = [];
+    foreach ($rows as $r) {
+        if ($type === 'MX') {
+            $values[] = ($r['pri'] ?? '') . ' ' . ($r['target'] ?? '');
+        } elseif ($type === 'SRV') {
+            $values[] = ($r['pri'] ?? '') . ' ' . ($r['weight'] ?? '') . ' ' . ($r['port'] ?? '') . ' ' . ($r['target'] ?? '');
+        } else {
+            $values[] = isset($r['entries']) && is_array($r['entries']) ? implode('', $r['entries']) : (string) ($r['txt'] ?? '');
+        }
+    }
+    return $values;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The network: sockets, TLS, one-line protocols.
+
+final class Ctx
+{
+    public string $ip = '';
+    public string $host = '';
+    public int $timeout = 8;
+    public bool $insecure = false;
+    public string $cafile = '';
+}
+
+/** @return resource */
+function tlsContext(Ctx $c, string $peerName, bool $verify)
+{
+    $ssl = [
+        'verify_peer' => $verify && !$c->insecure,
+        'verify_peer_name' => $verify && !$c->insecure,
+        'peer_name' => $peerName,
+        'SNI_enabled' => true,
+        'SNI_server_name' => $peerName,
+        'capture_peer_cert' => true,
+        'capture_peer_cert_chain' => true,
+        'allow_self_signed' => false,
+    ];
+    if ($c->cafile !== '') {
+        $ssl['cafile'] = $c->cafile;
+    }
+    return stream_context_create(['ssl' => $ssl]);
+}
+
+const TLS12_13 = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT;
+
+/**
+ * Open a TCP connection to the server's address (or the name, with no --ip). Implicit TLS when asked.
+ *
+ * @param resource $ctx
+ * @return array{0:resource|null,1:string} the stream and an error
+ */
+function dial(Ctx $c, int $port, bool $implicitTls, $ctx, int $method = TLS12_13): array
+{
+    $target = $c->ip !== '' ? $c->ip : $c->host;
+    $addr = (str_contains($target, ':') ? "[$target]" : $target);
+    $s = @stream_socket_client("tcp://$addr:$port", $errno, $err, $c->timeout, STREAM_CLIENT_CONNECT, $ctx);
+    if ($s === false) {
+        return [null, $err !== '' ? $err : "error $errno"];
+    }
+    stream_set_timeout($s, $c->timeout);
+    if ($implicitTls) {
+        [$ok, $why] = startTls($s, $method);
+        if (!$ok) {
+            fclose($s);
+            return [null, $why];
+        }
+    }
+    return [$s, ''];
+}
+
+/** @param resource $s @return array{0:bool,1:string} */
+function startTls($s, int $method = TLS12_13): array
+{
+    $result = @stream_socket_enable_crypto($s, true, $method);
+    if ($result === true) {
+        return [true, ''];
+    }
+    $e = error_get_last();
+    $msg = $e['message'] ?? 'the TLS handshake failed';
+    $msg = preg_replace('/^stream_socket_enable_crypto\(\): /', '', $msg) ?? $msg;
+    return [false, trim(substr($msg, 0, 200))];
+}
+
+function tcpTarget(Ctx $c, int $port): string
+{
+    $t = $c->ip !== '' ? $c->ip : $c->host;
+    return 'tcp://' . (str_contains($t, ':') ? "[$t]" : $t) . ':' . $port;
+}
+
+/** One line, without its line ending, or null at the end or on a timeout. @param resource $s */
+function recvLine($s): ?string
+{
+    $l = fgets($s, 8192);
+    return $l === false ? null : rtrim($l, "\r\n");
+}
+
+/** An SMTP reply: the code and every line of it. @param resource $s @return array{0:int,1:list<string>} */
+function smtpReply($s): array
+{
+    $lines = [];
+    while (($l = recvLine($s)) !== null) {
+        $lines[] = $l;
+        if (strlen($l) < 4 || $l[3] !== '-') {
+            break;
+        }
+    }
+    return [$lines === [] ? 0 : (int) substr($lines[0], 0, 3), $lines];
+}
+
+/** @param resource $s @return array{0:int,1:list<string>} */
+function smtpSay($s, string $line): array
+{
+    fwrite($s, $line . "\r\n");
+    return smtpReply($s);
+}
+
+/** @param list<string> $lines */
+function offers(array $lines, string $keyword): bool
+{
+    foreach ($lines as $l) {
+        if (preg_match('/^250[- ]' . preg_quote($keyword, '/') . '(\s|$)/i', $l) === 1) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** What the certificate shows, and whether it is good. @param resource $s */
+function certReport(Ctx $c, $s, string $label, string $host): void
+{
+    $params = stream_context_get_params($s);
+    $leaf = $params['options']['ssl']['peer_certificate'] ?? null;
+    $chain = $params['options']['ssl']['peer_certificate_chain'] ?? [];
+    $meta = stream_get_meta_data($s);
+    $proto = (string) ($meta['crypto']['protocol'] ?? '?');
+    if ($leaf === null) {
+        out('FAIL', "$label certificate", 'the server sent none');
+        return;
+    }
+    $x = openssl_x509_parse($leaf);
+    if (!is_array($x)) {
+        out('FAIL', "$label certificate", 'unreadable');
+        return;
+    }
+    $left = (int) floor(((int) $x['validTo_time_t'] - time()) / 86400);
+    $names = [];
+    foreach (explode(',', (string) ($x['extensions']['subjectAltName'] ?? '')) as $n) {
+        $n = trim($n);
+        if (str_starts_with($n, 'DNS:')) {
+            $names[] = strtolower(substr($n, 4));
+        }
+    }
+    $nameOk = false;
+    foreach ($names as $n) {
+        if ($n === strtolower($host) || (str_starts_with($n, '*.') && preg_match('/^[^.]+\.' . preg_quote(substr($n, 2), '/') . '$/i', $host) === 1)) {
+            $nameOk = true;
+        }
+    }
+    $issuer = (string) ($x['issuer']['CN'] ?? $x['issuer']['O'] ?? '?');
+    $detail = "$proto, issuer $issuer, " . count($chain) . ' certificate(s) in the chain, ' . ($left >= 0 ? "$left days left" : 'EXPIRED ' . (-$left) . ' days ago');
+    if ($c->insecure) {
+        $detail .= ', chain NOT verified (--insecure)';
+    }
+    if ($left < 0 || !$nameOk) {
+        out('FAIL', "$label certificate", $detail . ($nameOk ? '' : ", does not name $host (names: " . implode(' ', $names) . ')'));
+    } elseif ($left < 14) {
+        out('WARN', "$label certificate", $detail . ' (under 14 days: the alarm of MAILSERVER.md section 6)');
+    } else {
+        out('PASS', "$label certificate", $detail);
+    }
+    if (!in_array($proto, ['TLSv1.2', 'TLSv1.3'], true)) {
+        out('FAIL', "$label TLS version", $proto . ' is below 1.2');
+    }
+}
+
+/** A refused TLS 1.1 handshake is what is wanted. */
+function oldTlsRefused(Ctx $c, int $port, ?string $starttlsProto, string $label): void
+{
+    $ctx = tlsContext($c, $c->host, false);
+    [$s, $err] = dial($c, $port, false, $ctx);
+    if ($s === null) {
+        out('SKIP', "$label TLS 1.1 refused", "cannot connect: $err");
+        return;
+    }
+    if ($starttlsProto === 'smtp') {
+        smtpReply($s);
+        $r = smtpSay($s, 'EHLO test-server-check.invalid');
+        if (!offers($r[1], 'STARTTLS')) {
+            fclose($s);
+            out('SKIP', "$label TLS 1.1 refused", 'no STARTTLS to try it on');
+            return;
+        }
+        smtpSay($s, 'STARTTLS');
+    } elseif ($starttlsProto === 'pop3') {
+        recvLine($s);
+        fwrite($s, "STLS\r\n");
+        recvLine($s);
+    }
+    [$ok] = startTls($s, STREAM_CRYPTO_METHOD_TLSv1_1_CLIENT);
+    fclose($s);
+    if ($ok) {
+        out('FAIL', "$label TLS 1.1", 'accepted: TLS below 1.2 must be refused');
+    } else {
+        out('PASS', "$label TLS 1.1 refused", 'confirm once with: openssl s_client -tls1_1 -connect ' . $c->host . ":$port (this PHP may not offer 1.1 at all)");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// HTTP over a plain socket: status line, headers, the first bytes of the body.
+
+/** @return array{0:int,1:array<string,string>,2:string}|string the status, headers (lower case names), body start; or an error */
+function httpGet(Ctx $c, int $port, bool $tls, string $path, string $method = 'GET')
+{
+    $ctx = tlsContext($c, $c->host, true);
+    [$s, $err] = dial($c, $port, $tls, $ctx);
+    if ($s === null) {
+        return $err;
+    }
+    fwrite($s, "$method $path HTTP/1.1\r\nHost: {$c->host}\r\nUser-Agent: mailkern-test-server-check\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+    $raw = '';
+    while (!feof($s) && strlen($raw) < 65536) {
+        $chunk = fread($s, 8192);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        $raw .= $chunk;
+    }
+    fclose($s);
+    $parts = explode("\r\n\r\n", $raw, 2);
+    $lines = explode("\r\n", $parts[0]);
+    if (preg_match('#^HTTP/\d(?:\.\d)?\s+(\d{3})#', $lines[0] ?? '', $m) !== 1) {
+        return 'no HTTP answer';
+    }
+    $headers = [];
+    foreach (array_slice($lines, 1) as $l) {
+        $p = strpos($l, ':');
+        if ($p !== false) {
+            $headers[strtolower(substr($l, 0, $p))] = trim(substr($l, $p + 1));
+        }
+    }
+    return [(int) $m[1], $headers, substr($parts[1] ?? '', 0, 2048)];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The control plane's list.
+
+/** @return array{0:list<array<string,mixed>>|null,1:string} the domain's records and dkim keys, or why not */
+function controlPlaneRecords(string $api, string $tenant, string $domain, string $key, int $timeout, string $cafile): array
+{
+    $ssl = $cafile !== '' ? ['cafile' => $cafile] : [];
+    $ctx = stream_context_create([
+        'http' => ['method' => 'GET', 'timeout' => $timeout, 'ignore_errors' => true, 'header' => "Authorization: Bearer $key\r\nAccept: application/json\r\n"],
+        'ssl' => $ssl,
+    ]);
+    $url = rtrim($api, '/') . '/v1/tenants/' . rawurlencode($tenant) . '/mail-domains?limit=100&q=' . rawurlencode($domain);
+    $body = @file_get_contents($url, false, $ctx);
+    if ($body === false) {
+        return [null, 'the API did not answer'];
+    }
+    $status = 0;
+    foreach ($http_response_header ?? [] as $h) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m) === 1) {
+            $status = (int) $m[1];
+        }
+    }
+    if ($status !== 200) {
+        return [null, "the API answered $status (a wrong key, tenant or scope mail_domains:read)"];
+    }
+    $json = json_decode($body, true);
+    foreach (is_array($json['data'] ?? null) ? $json['data'] : [] as $d) {
+        if (is_array($d) && strtolower((string) ($d['domain'] ?? '')) === strtolower($domain)) {
+            $rows = [];
+            foreach ($d['records'] ?? [] as $r) {
+                $rows[] = $r + ['kind' => 'record'];
+            }
+            foreach ($d['dkim'] ?? [] as $r) {
+                $rows[] = ['purpose' => 'dkim', 'type' => $r['type'] ?? 'TXT', 'name' => $r['name'] ?? '', 'value' => $r['value'] ?? '',
+                    'required' => ($r['retire_after'] ?? null) === null, 'status' => $r['status'] ?? 'pending', 'kind' => 'dkim'];
+            }
+            return [$rows, ''];
+        }
+    }
+    return [null, "the tenant has no mail domain $domain"];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Arguments.
+
+$opts = ['port' => []];
+$flags = ['insecure', 'skip-dns', 'skip-closed', 'skip-loopback', 'keep', 'help'];
+$args = array_slice($argv, 1);
+for ($i = 0; $i < count($args); $i++) {
+    $a = $args[$i];
+    if (!str_starts_with($a, '--')) {
+        fwrite(STDERR, "unexpected argument: $a\n" . usage());
+        exit(2);
+    }
+    $name = substr($a, 2);
+    $value = null;
+    if (str_contains($name, '=')) {
+        [$name, $value] = explode('=', $name, 2);
+    }
+    if (in_array($name, $flags, true)) {
+        $opts[$name] = true;
+        continue;
+    }
+    if (!in_array($name, ['domain', 'mail-host', 'mx-host', 'ip', 'api', 'tenant', 'port', 'cafile', 'timeout'], true)) {
+        fwrite(STDERR, "unknown flag: --$name\n" . usage());
+        exit(2);
+    }
+    if ($value === null) {
+        $i++;
+        if (!isset($args[$i])) {
+            fwrite(STDERR, "--$name needs a value\n");
+            exit(2);
+        }
+        $value = $args[$i];
+    }
+    if ($name === 'port') {
+        $opts['port'][] = $value;
+    } else {
+        $opts[$name] = $value;
+    }
+}
+if (isset($opts['help'])) {
+    echo usage();
+    exit(0);
+}
+$domain = strtolower((string) ($opts['domain'] ?? ''));
+$mailHost = strtolower((string) ($opts['mail-host'] ?? ''));
+$hostRe = '/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/';
+if (preg_match($hostRe, $domain) !== 1 || preg_match($hostRe, $mailHost) !== 1) {
+    fwrite(STDERR, "--domain and --mail-host are required, as host names\n" . usage());
+    exit(2);
+}
+$mxHost = strtolower((string) ($opts['mx-host'] ?? $mailHost));
+$ip = (string) ($opts['ip'] ?? '');
+if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP) === false) {
+    fwrite(STDERR, "--ip must be an IP address\n");
+    exit(2);
+}
+$ports = ['smtp' => 25, 'submission' => 587, 'submissions' => 465, 'imaps' => 993, 'pop3s' => 995, 'pop3' => 110, 'http' => 80, 'https' => 443];
+foreach ($opts['port'] as $p) {
+    if (preg_match('/^(smtp|submission|submissions|imaps|pop3s|pop3|http|https)=(\d{1,5})$/', $p, $m) !== 1) {
+        fwrite(STDERR, "--port wants NAME=N, like imaps=1993\n");
+        exit(2);
+    }
+    $ports[$m[1]] = (int) $m[2];
+}
+$c = new Ctx();
+$c->host = $mailHost;
+$c->ip = $ip;
+$c->timeout = max(1, min(60, (int) ($opts['timeout'] ?? 8)));
+$c->insecure = isset($opts['insecure']);
+$c->cafile = (string) ($opts['cafile'] ?? '');
+$apiKey = (string) (getenv('MK_CHECK_API_KEY') ?: '');
+$user = (string) (getenv('MK_CHECK_USER') ?: '');
+$pass = (string) (getenv('MK_CHECK_PASSWORD') ?: '');
+
+echo "mailkern test-server-check $domain, mail host $mailHost" . ($ip !== '' ? ", server $ip" : '') . "\n";
+
+// ---------------------------------------------------------------------------------------------------------------
+section('Ports that must answer');
+$mustOpen = [
+    ['smtp', 'SMTP receive', true],
+    ['submission', 'submission (STARTTLS)', true],
+    ['submissions', 'submission (TLS)', true],
+    ['imaps', 'IMAP (TLS)', true],
+    ['pop3s', 'POP3 (TLS), optional', false],
+    ['pop3', 'POP3 (STLS), optional', false],
+    ['http', 'HTTP, the ACME route and the redirect', true],
+    ['https', 'HTTPS, the proxy routes', true],
+];
+$open = [];
+foreach ($mustOpen as [$key, $what, $required]) {
+    $s = @stream_socket_client(tcpTarget($c, $ports[$key]), $en, $es, $c->timeout);
+    $open[$key] = $s !== false;
+    if ($s !== false) {
+        fclose($s);
+        out('PASS', "port {$ports[$key]} $what", 'answers');
+    } else {
+        out($required ? 'FAIL' : 'WARN', "port {$ports[$key]} $what", $es !== '' ? $es : 'no answer');
+    }
+}
+
+if (!isset($opts['skip-closed'])) {
+    section('Ports that must not answer from outside');
+    foreach ([143 => 'IMAP with STARTTLS (off on purpose, decision D8)', 3306 => 'MariaDB', 6379 => 'Redis', 8025 => "mk-mail's internal port", 8080 => "the web service's port",
+        8081 => "the control plane's internal API", 8443 => 'JMAP, plain HTTP', 8444 => 'CalDAV, plain HTTP', 8445 => 'CardDAV, plain HTTP',
+        18080 => "the web client's loopback port", 18443 => "JMAP's loopback port", 18444 => "CalDAV's loopback port", 18445 => "CardDAV's loopback port"] as $port => $what) {
+        $s = @stream_socket_client(tcpTarget($c, $port), $en, $es, min(4, $c->timeout));
+        if ($s === false) {
+            out('PASS', "port $port closed", $what);
+        } else {
+            fclose($s);
+            out('FAIL', "port $port is open", "$what must not be reachable from outside");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+section('Mail ports: greeting, TLS, certificate');
+$ctxV = tlsContext($c, $mailHost, true);
+
+if ($open['smtp']) {
+    [$s, $err] = dial($c, $ports['smtp'], false, $ctxV);
+    if ($s === null) {
+        out('FAIL', 'SMTP 25', $err);
+    } else {
+        [$code, $lines] = smtpReply($s);
+        $code === 220 ? out('PASS', 'SMTP 25 greeting', $lines[0] ?? '') : out('FAIL', 'SMTP 25 greeting', 'expected 220: ' . ($lines[0] ?? 'nothing'));
+        if (str_contains(strtolower($lines[0] ?? ''), strtolower($mailHost))) {
+            out('PASS', 'SMTP 25 names itself', "the greeting holds $mailHost (reverse DNS and EHLO should agree)");
+        } else {
+            out('WARN', 'SMTP 25 names itself', "the greeting does not hold $mailHost: set MAILSERVER_CLIENT_HOST");
+        }
+        [, $ehlo] = smtpSay($s, 'EHLO test-server-check.invalid');
+        offers($ehlo, 'AUTH') ? out('FAIL', 'SMTP 25 AUTH', 'AUTH is offered on port 25: receiving only') : out('PASS', 'SMTP 25 AUTH', 'not offered');
+        if (offers($ehlo, 'STARTTLS')) {
+            out('PASS', 'SMTP 25 STARTTLS', 'offered');
+            smtpSay($s, 'STARTTLS');
+            [$ok, $why] = startTls($s);
+            if ($ok) {
+                certReport($c, $s, 'SMTP 25', $mailHost);
+            } else {
+                out('FAIL', 'SMTP 25 STARTTLS handshake', $why);
+            }
+        } else {
+            out('WARN', 'SMTP 25 STARTTLS', 'not offered: with a certificate from files or variables it never is, only the ACME one gives it (OPERATIONS.md); mail from other servers then arrives in clear text');
+        }
+        fclose($s);
+    }
+    // An open relay is the one thing a mail server must never be: ask a recipient that is not ours, send nothing.
+    [$s, $err] = dial($c, $ports['smtp'], false, $ctxV);
+    if ($s !== null) {
+        smtpReply($s);
+        smtpSay($s, 'EHLO test-server-check.invalid');
+        $m = smtpSay($s, 'MAIL FROM:<relay-probe@example.net>');
+        $r = smtpSay($s, 'RCPT TO:<relay-probe@example.org>');
+        smtpSay($s, 'QUIT');
+        fclose($s);
+        if ($m[0] === 250 && $r[0] >= 200 && $r[0] < 300) {
+            out('FAIL', 'SMTP 25 open relay', 'a recipient in another domain was accepted without a login');
+        } else {
+            out('PASS', 'SMTP 25 no open relay', 'a foreign recipient got ' . $r[0] . ' (nothing was sent)');
+        }
+    }
+    oldTlsRefused($c, $ports['smtp'], 'smtp', 'SMTP 25');
+}
+
+if ($open['submission']) {
+    [$s, $err] = dial($c, $ports['submission'], false, $ctxV);
+    if ($s === null) {
+        out('FAIL', 'submission 587', $err);
+    } else {
+        [$code] = smtpReply($s);
+        $code === 220 ? out('PASS', 'submission 587 greeting', '220') : out('FAIL', 'submission 587 greeting', "expected 220, got $code");
+        [, $ehlo] = smtpSay($s, 'EHLO test-server-check.invalid');
+        offers($ehlo, 'AUTH') ? out('FAIL', 'submission 587 AUTH before STARTTLS', 'AUTH is offered before TLS') : out('PASS', 'submission 587 AUTH before STARTTLS', 'not offered');
+        if (offers($ehlo, 'STARTTLS')) {
+            smtpSay($s, 'STARTTLS');
+            [$ok, $why] = startTls($s);
+            if ($ok) {
+                certReport($c, $s, 'submission 587', $mailHost);
+                [, $e2] = smtpSay($s, 'EHLO test-server-check.invalid');
+                offers($e2, 'AUTH') ? out('PASS', 'submission 587 AUTH after STARTTLS', 'offered') : out('FAIL', 'submission 587 AUTH after STARTTLS', 'not offered');
+            } else {
+                out('FAIL', 'submission 587 STARTTLS handshake', $why);
+            }
+        } else {
+            out('FAIL', 'submission 587 STARTTLS', 'not offered');
+        }
+        fclose($s);
+    }
+    oldTlsRefused($c, $ports['submission'], 'smtp', 'submission 587');
+}
+
+foreach ([['submissions', 'submission 465', 220, 'smtp'], ['imaps', 'IMAP 993', 0, 'imap'], ['pop3s', 'POP3 995', 0, 'pop3']] as [$key, $label, $want, $kind]) {
+    if (!$open[$key]) {
+        continue;
+    }
+    [$s, $err] = dial($c, $ports[$key], true, $ctxV);
+    if ($s === null) {
+        out('FAIL', "$label TLS handshake", $err);
+        continue;
+    }
+    certReport($c, $s, $label, $mailHost);
+    $first = $kind === 'smtp' ? (smtpReply($s)[1][0] ?? '') : (recvLine($s) ?? '');
+    $good = $kind === 'smtp' ? str_starts_with($first, '220') : ($kind === 'imap' ? str_starts_with($first, '* OK') : str_starts_with($first, '+OK'));
+    $good ? out('PASS', "$label greeting", mb_substr($first, 0, 80)) : out('FAIL', "$label greeting", 'unexpected: ' . mb_substr($first, 0, 80));
+    if ($kind === 'imap') {
+        fwrite($s, "a1 CAPABILITY\r\n");
+        $cap = '';
+        while (($l = recvLine($s)) !== null) {
+            $cap .= $l . ' ';
+            if (str_starts_with($l, 'a1 ')) {
+                break;
+            }
+        }
+        out(str_contains($cap, 'IMAP4rev1') || str_contains($cap, 'IMAP4rev2') ? 'PASS' : 'FAIL', 'IMAP 993 capability', mb_substr(trim($cap), 0, 100));
+    }
+    fclose($s);
+    oldTlsRefused($c, $ports[$key], null, $label);
+}
+
+if ($open['pop3']) {
+    [$s, $err] = dial($c, $ports['pop3'], false, $ctxV);
+    if ($s !== null) {
+        $g = recvLine($s) ?? '';
+        str_starts_with($g, '+OK') ? out('PASS', 'POP3 110 greeting', mb_substr($g, 0, 80)) : out('FAIL', 'POP3 110 greeting', mb_substr($g, 0, 80));
+        fwrite($s, "CAPA\r\n");
+        $cap = '';
+        while (($l = recvLine($s)) !== null && $l !== '.') {
+            $cap .= $l . ' ';
+        }
+        str_contains($cap, 'STLS') ? out('PASS', 'POP3 110 STLS', 'offered') : out('FAIL', 'POP3 110 STLS', 'not offered');
+        fwrite($s, "USER probe\r\n");
+        $u = recvLine($s) ?? '';
+        str_starts_with($u, '-ERR') ? out('PASS', 'POP3 110 USER before STLS', 'refused') : out('FAIL', 'POP3 110 USER before STLS', 'accepted before TLS');
+        fclose($s);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+section('The proxy routes of the mail host (443 and 80)');
+if ($open['https']) {
+    $r = httpGet($c, $ports['https'], true, '/.well-known/jmap');
+    if (is_string($r)) {
+        out('FAIL', 'https: the certificate and the route', $r);
+    } else {
+        [$st, $h] = $r;
+        if ($st === 401 && isset($h['www-authenticate'])) {
+            out('PASS', '/.well-known/jmap', '401 with a WWW-Authenticate challenge: it is mk-mail, not a 502');
+        } else {
+            out('FAIL', '/.well-known/jmap', "expected 401 with WWW-Authenticate, got $st");
+        }
+    }
+    foreach (['/.well-known/caldav' => 'CalDAV', '/.well-known/carddav' => 'CardDAV'] as $path => $what) {
+        $r = httpGet($c, $ports['https'], true, $path);
+        if (is_string($r)) {
+            out('FAIL', "$path", $r);
+        } elseif (in_array($r[0], [301, 302, 303, 307, 308], true) && str_contains($r[1]['location'] ?? '', '/dav')) {
+            out('PASS', $path, "$what redirects to " . $r[1]['location']);
+        } else {
+            out('WARN', $path, "expected a redirect to /dav/, got {$r[0]} (is the $what listener on?)");
+        }
+    }
+    $r = httpGet($c, $ports['https'], true, '/');
+    is_string($r) ? out('FAIL', '/ (the web client)', $r) : ($r[0] === 200 ? out('PASS', '/ (the web client)', '200') : out('FAIL', '/ (the web client)', "expected 200, got {$r[0]}"));
+    $r = httpGet($c, $ports['https'], true, '/jmap/auth/session');
+    is_string($r) ? out('FAIL', '/jmap/auth/session', $r) : (in_array($r[0], [401, 403], true) ? out('PASS', '/jmap/auth/session', "{$r[0]}: mk-mail answers") : out('FAIL', '/jmap/auth/session', "expected 401, got {$r[0]}"));
+    $r = httpGet($c, $ports['https'], true, '/healthz');
+    if (!is_string($r) && str_contains($r[2], '"listeners"')) {
+        out('FAIL', '/healthz on the mail host', "mk-mail's health report is public");
+    } else {
+        out('PASS', '/healthz on the mail host', "mk-mail's health report is not on the public name");
+    }
+}
+if ($open['http']) {
+    $r = httpGet($c, $ports['http'], false, '/.well-known/acme-challenge/mailkern-probe');
+    if (is_string($r)) {
+        out('FAIL', 'http: ACME route', $r);
+    } elseif ($r[0] === 404) {
+        out('PASS', 'http: /.well-known/acme-challenge/mailkern-probe', '404 (mk-mail answers its own 404 when the route is built; look at the body once by hand)');
+    } else {
+        out('FAIL', 'http: /.well-known/acme-challenge/mailkern-probe', "expected mk-mail's 404, got {$r[0]}: the CA's request would not reach mk-mail");
+    }
+    $r = httpGet($c, $ports['http'], false, '/');
+    if (!is_string($r) && in_array($r[0], [301, 308], true) && str_starts_with($r[1]['location'] ?? '', 'https://')) {
+        out('PASS', 'http: / redirects to https', $r[1]['location']);
+    } else {
+        out('WARN', 'http: / redirects to https', is_string($r) ? $r : "got {$r[0]}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+if (!isset($opts['skip-dns'])) {
+    section('DNS');
+    $a = @dns_get_record($mailHost, DNS_A) ?: [];
+    $aaaa = @dns_get_record($mailHost, DNS_AAAA) ?: [];
+    $addrs = array_column($a, 'ip');
+    if ($addrs === []) {
+        out('FAIL', "A $mailHost", 'no A record');
+    } elseif ($ip !== '' && !in_array($ip, $addrs, true) && !in_array($ip, array_column($aaaa, 'ipv6'), true)) {
+        out('FAIL', "A $mailHost", 'points to ' . implode(' ', $addrs) . ", not to $ip");
+    } else {
+        out('PASS', "A $mailHost", implode(' ', $addrs));
+    }
+    if ($aaaa !== []) {
+        out('WARN', "AAAA $mailHost", implode(' ', array_column($aaaa, 'ipv6')) . ': IPv6 needs a listener, a firewall rule and reverse DNS too; remove the record if it has none');
+    }
+    $target = $ip !== '' ? $ip : ($addrs[0] ?? '');
+    if ($target !== '') {
+        $ptr = @gethostbyaddr($target);
+        if ($ptr === false || $ptr === $target) {
+            out('FAIL', "PTR $target", 'no reverse DNS: ask the hosting provider (Gmail and Outlook.com judge this harshly)');
+        } elseif (hostKey($ptr) === $mailHost) {
+            out('PASS', "PTR $target", "$ptr (matches the mail host)");
+        } else {
+            out('WARN', "PTR $target", "$ptr, not $mailHost: EHLO, PTR and A should name the same host");
+        }
+    }
+    $mx = @dns_get_record($domain, DNS_MX) ?: [];
+    $mxTargets = array_map(static fn (array $r): string => hostKey((string) $r['target']), $mx);
+    if ($mx === []) {
+        out('FAIL', "MX $domain", 'no MX record');
+    } elseif (in_array($mxHost, $mxTargets, true)) {
+        out('PASS', "MX $domain", implode(' ', $mxTargets));
+        $mxA = array_column(@dns_get_record($mxHost, DNS_A) ?: [], 'ip');
+        if ($ip !== '' && $mxA !== [] && !in_array($ip, $mxA, true)) {
+            out('FAIL', "A $mxHost", 'the MX host points to ' . implode(' ', $mxA) . ", not to $ip");
+        } elseif ($mxA === []) {
+            out('FAIL', "A $mxHost", 'the MX host has no A record');
+        }
+    } else {
+        out('FAIL', "MX $domain", 'points to ' . implode(' ', $mxTargets) . ", not to $mxHost");
+    }
+    $txt = dnsValues($domain, 'TXT');
+    $spf = array_values(array_filter($txt, static fn (string $s): bool => stripos(txtKey($s), 'v=spf1') === 0));
+    if (count($spf) === 1) {
+        out(str_contains($spf[0], 'include:amazonses.com') ? 'PASS' : 'WARN', "SPF $domain", $spf[0] . (str_contains($spf[0], 'include:amazonses.com') ? '' : ' (mail goes out through SES: include:amazonses.com is expected)'));
+    } else {
+        out('FAIL', "SPF $domain", count($spf) === 0 ? 'no SPF record' : 'two SPF records: a name may have one (RFC 7208 3.2)');
+    }
+    $dmarc = array_values(array_filter(dnsValues("_dmarc.$domain", 'TXT'), static fn (string $s): bool => stripos(txtKey($s), 'v=DMARC1') === 0));
+    count($dmarc) === 1 ? out('PASS', "DMARC _dmarc.$domain", $dmarc[0]) : out('FAIL', "DMARC _dmarc.$domain", $dmarc === [] ? 'no DMARC record' : 'two DMARC records');
+    foreach (['autoconfig', 'autodiscover'] as $sub) {
+        $has = (@dns_get_record("$sub.$domain", DNS_A | DNS_CNAME) ?: []) !== [];
+        out($has ? 'PASS' : 'WARN', "$sub.$domain", $has ? 'resolves' : 'does not resolve (optional: set-up from the address alone)');
+    }
+
+    section('DNS against what the control plane lists');
+    if ($apiKey === '' || !isset($opts['api'], $opts['tenant'])) {
+        out('SKIP', 'the control plane list', 'needs --api, --tenant and MK_CHECK_API_KEY');
+    } else {
+        [$rows, $why] = controlPlaneRecords((string) $opts['api'], (string) $opts['tenant'], $domain, $apiKey, $c->timeout, $c->cafile);
+        if ($rows === null) {
+            out('FAIL', 'the control plane list', $why);
+        } else {
+            foreach ($rows as $r) {
+                $type = (string) $r['type'];
+                $name = rtrim((string) $r['name'], '.');
+                $purpose = (string) $r['purpose'];
+                $label = "$type $name" . ($purpose === 'dkim' ? '' : " ($purpose)");
+                [$ok, $why] = recordMatches($purpose, $type, (string) $r['value'], dnsValues($name, $type));
+                $required = (bool) ($r['required'] ?? true);
+                if ($ok) {
+                    out('PASS', $label, $why);
+                } else {
+                    out($required ? 'FAIL' : 'WARN', $label, $why . ($required ? '' : ' (optional)'));
+                }
+                $st = (string) ($r['status'] ?? '');
+                if ($ok && $st !== 'found') {
+                    out('WARN', "$label control plane status", "DNS has it but the control plane says '$st': press Check now");
+                }
+            }
+            $rows === [] && out('WARN', 'the control plane list', 'the domain lists no records');
+        }
+    }
+} else {
+    out('SKIP', 'DNS', '--skip-dns');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+section('Loopback: submit a message from the test mailbox to itself and find it over IMAP');
+if (isset($opts['skip-loopback'])) {
+    out('SKIP', 'loopback', '--skip-loopback');
+} elseif ($user === '' || $pass === '') {
+    out('SKIP', 'loopback', 'needs MK_CHECK_USER and MK_CHECK_PASSWORD');
+} elseif (preg_match('/^[^\s<>"\\\\\r\n]{1,64}@[a-z0-9.-]{1,253}$/i', $user) !== 1 || preg_match('/[\r\n]/', $pass) === 1) {
+    out('FAIL', 'loopback', 'MK_CHECK_USER must be an address, MK_CHECK_PASSWORD one line');
+} elseif (!$open['submissions'] || !$open['imaps']) {
+    out('SKIP', 'loopback', 'ports 465 and 993 are not answering');
+} else {
+    $token = 'mkcheck-' . bin2hex(random_bytes(8));
+    $msgId = "<$token@" . $mailHost . '>';
+    [$s, $err] = dial($c, $ports['submissions'], true, tlsContext($c, $mailHost, true));
+    $sent = false;
+    if ($s === null) {
+        out('FAIL', 'loopback: submission 465', $err);
+    } else {
+        smtpReply($s);
+        smtpSay($s, 'EHLO test-server-check.invalid');
+        $plain = base64_encode("\0$user\0$pass");
+        [$code] = smtpSay($s, "AUTH PLAIN $plain");
+        if ($code !== 235) {
+            out('FAIL', 'loopback: AUTH', "the login was refused ($code): check MK_CHECK_USER and MK_CHECK_PASSWORD");
+        } else {
+            out('PASS', 'loopback: AUTH', '235');
+            [$m] = smtpSay($s, "MAIL FROM:<$user>");
+            [$r] = smtpSay($s, "RCPT TO:<$user>");
+            if ($m !== 250 || $r !== 250) {
+                out('FAIL', 'loopback: MAIL and RCPT', "MAIL $m, RCPT $r");
+            } else {
+                [$d] = smtpSay($s, 'DATA');
+                $body = "From: <$user>\r\nTo: <$user>\r\nSubject: $token\r\nDate: " . date('r') . "\r\nMessage-ID: $msgId\r\n"
+                    . "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nMailkern test-server-check loopback message. Safe to delete.\r\n";
+                fwrite($s, $body . ".\r\n");
+                [$e, $lines] = smtpReply($s);
+                if ($d === 354 && $e === 250) {
+                    out('PASS', 'loopback: submission accepted the message', $lines[0] ?? '250');
+                    $sent = true;
+                } else {
+                    out('FAIL', 'loopback: DATA', "DATA $d, end of data $e " . ($lines[0] ?? ''));
+                }
+            }
+        }
+        smtpSay($s, 'QUIT');
+        fclose($s);
+    }
+    if ($sent) {
+        [$i, $err] = dial($c, $ports['imaps'], true, tlsContext($c, $mailHost, true));
+        if ($i === null) {
+            out('FAIL', 'loopback: IMAP 993', $err);
+        } else {
+            recvLine($i);
+            $q = static fn (string $v): string => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $v) . '"';
+            $tag = 0;
+            $cmd = static function (string $line) use ($i, &$tag): array {
+                $t = 'b' . ++$tag;
+                fwrite($i, "$t $line\r\n");
+                $lines = [];
+                while (($l = recvLine($i)) !== null) {
+                    if (str_starts_with($l, "$t ")) {
+                        return [substr($l, strlen($t) + 1), $lines];
+                    }
+                    $lines[] = $l;
+                }
+                return ['TIMEOUT', $lines];
+            };
+            [$st] = $cmd('LOGIN ' . $q($user) . ' ' . $q($pass));
+            if (!str_starts_with($st, 'OK')) {
+                out('FAIL', 'loopback: IMAP login', 'refused');
+            } else {
+                $cmd('SELECT INBOX');
+                $uid = null;
+                $started = time();
+                while (time() - $started < 30) {
+                    [, $lines] = $cmd('UID SEARCH HEADER Message-ID ' . $q($token));
+                    foreach ($lines as $l) {
+                        if (preg_match('/^\* SEARCH (\d+)/', $l, $m) === 1) {
+                            $uid = (int) $m[1];
+                        }
+                    }
+                    if ($uid !== null) {
+                        break;
+                    }
+                    sleep(2);
+                }
+                if ($uid === null) {
+                    out('FAIL', 'loopback: delivery', 'the message did not reach the Inbox within 30 seconds: read the trace of ' . $user . ' and docker compose logs mk-mail');
+                } else {
+                    out('PASS', 'loopback: delivery', 'in the Inbox after ' . (time() - $started) . ' s');
+                    [, $hl] = $cmd("UID FETCH $uid (BODY.PEEK[HEADER.FIELDS (AUTHENTICATION-RESULTS RECEIVED)])");
+                    $hdr = strtolower(implode("\n", $hl));
+                    str_contains($hdr, 'received:') ? out('PASS', 'loopback: Received header', 'written by the server') : out('WARN', 'loopback: Received header', 'none seen');
+                    str_contains($hdr, 'authentication-results:') ? out('PASS', 'loopback: Authentication-Results', 'present') : out('WARN', 'loopback: Authentication-Results', 'none seen (submitted mail may not carry one)');
+                    if (!isset($opts['keep'])) {
+                        $cmd("UID STORE $uid +FLAGS.SILENT (\\Deleted)");
+                        $cmd('EXPUNGE');
+                    }
+                }
+            }
+            $cmd('LOGOUT');
+            fclose($i);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+echo "\n" . $counts['PASS'] . ' passed, ' . $counts['FAIL'] . ' failed, ' . $counts['WARN'] . ' to look at, ' . $counts['SKIP'] . " skipped\n";
+exit($counts['FAIL'] > 0 ? 1 : 0);

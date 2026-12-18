@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("QUJD!RA\r\nQ===\r\nQUJDRA=x=\r\n  Zm9v")
+byte('\x00')
+byte('\x02')

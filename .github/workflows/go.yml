@@ -1,0 +1,36 @@
+# The mail server's Go tests (M0 slice 4, docs/MAILSERVER.md section 7): `php bin/test --go`, the same command a
+# developer runs. It runs `go test -json ./...` in the tests-go service of compose.local.yml (the toolchain stage of
+# mailserver/Dockerfile, the only place the Go image is named), with no network, behind the summary guard.
+#
+# On every pull request that changes more than documentation, and by hand: GitHub -> Actions -> Go -> Run workflow.
+# A newer run on the same branch cancels the older one. Fuzzing is not here: see go-fuzz.yml (manual and weekly).
+name: Go
+
+on:
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner's own PHP starts bin/test; the tests run in the Linux container.
+      - name: php bin/test --go
+        run: |
+          set -o pipefail
+          php --version | head -n 1
+          php bin/test --go | tee go-test-output.txt
+          tail -n 1 go-test-output.txt | grep -q 'MAILKERN-TESTS: status=passed'

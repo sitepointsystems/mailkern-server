@@ -1,0 +1,113 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One held message (M6.3): what its header says, why it was held, when it expires; release it (and allow its sender) or delete it. The header is the sender's own words: shown as text, never as a link. #}
+{% macro addresses(list) %}{% for a in list %}<span class="break-all" data-address>{% if a.name %}{{ a.name }} &lt;{{ a.email }}&gt;{% else %}{{ a.email }}{% endif %}</span>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}{% endmacro %}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Quarantine</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="break-words{{ subject ? '' : ' muted' }}" data-subject>{{ heading }}</h1>
+      <p class="muted mt-1">For <span class="break-all" data-mailbox>{{ held.mailbox_address }}</span> · held {{ held.held_at|when }}</p>
+    </div>
+    <div data-state="{{ held.state }}">{{ ui.badge(held.state == 'held' ? 'quarantine' : (held.state == 'released' ? 'delivered' : (held.state == 'expired' ? 'none' : 'rejected')), held.state|capitalize) }}
+      {% if held.decided_by %}<div class="muted text-xs">by {{ held.decided_by }}{% if held.decided_at %}, {{ held.decided_at|when }}{% endif %}</div>{% endif %}</div>
+  </div>
+
+  {% if held.state == 'held' %}
+    <div class="mb-4 flex flex-wrap gap-2" data-actions>
+      {% if held.reason == 'virus' %}
+      {# a virus hold asks twice, in its own modal, and is never released with an allow (D25) #}
+      {{ ui.modal_link(held.show, held.release_virus, 'Release…', 'btn-secondary btn-sm', 'release-virus-open') }}
+      {% else %}
+      <form method="post" action="{{ held.release }}" data-release>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <button class="btn-primary btn-sm">Release</button>
+      </form>
+      {% endif %}
+      {% if held.sender and held.reason != 'virus' %}
+      <form method="post" action="{{ held.release }}" data-release-allow>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <input type="hidden" name="allow_sender" value="1">
+        <button class="btn-secondary btn-sm" title="Release it, and from now on take this sender's mail for {{ held.mailbox_address }}">Release and allow sender</button>
+      </form>
+      {% endif %}
+      {{ ui.kebab_button(held.id, held.sender ?: 'the held message') }}
+    </div>
+    {% if held.expires_at %}<p class="muted mb-4 text-sm" data-expires>Unless someone releases it, it is deleted for good on {{ held.expires_at|date('j M Y', 'UTC') }} (the tenant's quarantine retention).</p>{% endif %}
+  {% endif %}
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">The message</h2>
+    {% if headers %}
+      <p class="muted mb-3 text-xs">As its header says. A sender writes these themselves, and spam often lies in them.{% if headers.cut %} The header is longer than the mail server reads; what is shown comes from its start.{% endif %}</p>
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-headers>
+        <div><dt class="muted">From</dt><dd data-header="from">{{ _self.addresses(headers.from) }}</dd></div>
+        {% if headers.reply_to is not empty %}<div><dt class="muted">Reply to</dt><dd data-header="reply_to">{{ _self.addresses(headers.reply_to) }}</dd></div>{% endif %}
+        <div><dt class="muted">To</dt><dd data-header="to">{{ _self.addresses(headers.to) }}</dd></div>
+        {% if headers.cc is not empty %}<div><dt class="muted">Cc</dt><dd data-header="cc">{{ _self.addresses(headers.cc) }}</dd></div>{% endif %}
+        {% if headers.more_recipients > 0 %}<div><dt class="muted">More</dt><dd data-header="more">{{ headers.more_recipients|number_format }} more recipients</dd></div>{% endif %}
+        <div><dt class="muted">Date</dt><dd data-header="date">{{ headers.date ? headers.date|date('j M Y, H:i', 'UTC') ~ ' UTC' : '—' }}</dd></div>
+        <div class="sm:col-span-2"><dt class="muted">Message-ID</dt><dd class="break-all" data-header="message_id">{% if headers.message_id %}<code class="text-xs">{{ headers.message_id }}</code>{% else %}—{% endif %}</dd></div>
+      </dl>
+    {% elseif headers_problem %}
+      <p class="text-sm" data-headers-problem>{{ headers_problem }}</p>
+    {% else %}
+      <p class="muted text-sm" data-headers-gone>This message is no longer held, so its header is not shown.</p>
+    {% endif %}
+    <h3 class="mb-2 mt-4 text-sm font-semibold">Envelope</h3>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-envelope>
+      <div><dt class="muted">Sender</dt><dd class="break-all" data-envelope-sender>{{ held.sender ?: 'Unknown, or the null sender' }}</dd></div>
+      <div><dt class="muted">Size</dt><dd>{{ held.size|number_format }} bytes</dd></div>
+      <div class="sm:col-span-2"><dt class="muted">Trace</dt><dd><a class="underline" href="{{ held.trace_href }}" data-trace><code class="text-xs break-all">{{ held.trace_id }}</code></a></dd></div>
+    </dl>
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+      <h2>Why it was held</h2>
+      {% if held.reason == 'virus' %}<p class="text-sm" data-reason="virus">{{ ui.badge('virus', 'Virus') }}</p>
+      {% elseif held.score %}<p class="text-sm" data-score>Score <strong class="tabular-nums">{{ held.score }}</strong></p>{% endif %}
+    </div>
+    {% if held.reason == 'virus' %}
+      {# a virus hold: the names, the engine and the signatures in place of the rules and scores #}
+      <p class="mb-3 text-sm">The virus scanner found a virus in it, and this tenant's virus policy holds such messages in quarantine.</p>
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-virus-held>
+        <div class="sm:col-span-2"><dt class="muted">Found</dt><dd class="break-all" data-virus-names>{{ held.virus_names is empty ? (virus and virus.names is not empty ? virus.names|join(', ') : '—') : held.virus_names|join(', ') }}</dd></div>
+        <div><dt class="muted">Scanner</dt><dd data-virus-engine>{% if virus %}{{ virus.engine ?: (virus.scanner ?: '—') }}{% else %}—{% endif %}</dd></div>
+        <div><dt class="muted">Signatures</dt><dd data-virus-signatures>{{ virus and virus.signatures ? virus.signatures : '—' }}</dd></div>
+      </dl>
+      {% if not virus %}<p class="muted mt-3 text-xs" data-no-trace>The trace of this message is gone, so the scanner's engine and signatures are not known any more.</p>{% endif %}
+      <p class="muted mt-3 text-xs">Releasing it puts the virus into the mailbox: it asks a second time, and it is in the audit log. Allowing its sender would not let its next message through, as an allowed sender is still scanned, so it is not offered.</p>
+    {% elseif verdict %}
+      {% if verdict.mixed %}
+        <p class="muted mb-3 text-xs" data-thresholds>The recipients' tenants have different spam policies, or a list decided, so each copy was judged by its own: this tenant's policy or a block rule held this one.</p>
+      {% else %}
+        <p class="muted mb-3 text-xs" data-thresholds>Tagged from {{ verdict.thresholds.tag ?: '—' }}, quarantined from {{ verdict.thresholds.quarantine ?: '—' }}, refused from {{ verdict.thresholds.reject ?: '—' }}.</p>
+      {% endif %}
+      {% if verdict.rules is empty and not learned %}
+        <p class="muted text-sm" data-no-rules>No rule scored: a block rule or the policy for another recipient held it.</p>
+      {% else %}
+        <div class="overflow-x-auto">
+          <table class="table" data-rules>
+            <thead><tr><th scope="col">Rule</th><th scope="col" class="text-right">Score</th></tr></thead>
+            <tbody>
+            {% for rule in verdict.rules %}
+              <tr data-rule="{{ rule.rule }}"><td><code class="text-xs">{{ rule.rule }}</code></td><td class="text-right tabular-nums">{{ rule.score }}</td></tr>
+            {% endfor %}
+            {% if learned %}
+              <tr data-rule="{{ learned.rule }}" data-learned><td><code class="text-xs">{{ learned.rule }}</code> <span class="muted text-xs">learned from this tenant's Junk and Not junk</span></td><td class="text-right tabular-nums">{{ learned.score }}</td></tr>
+            {% endif %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    {% else %}
+      <p class="muted text-sm" data-no-trace>The trace of this message is gone: traces are kept for the tenant's trace retention (30 days unless set longer).</p>
+    {% endif %}
+  </div></div>
+{% endblock %}
+
+{% block menus %}
+  {% if held.state == 'held' %}{{ ui.kebab_menu(held.id, held.sender ?: 'the held message', [], [{key: 'delete', label: 'Delete', modal: held.delete, danger: true}]) }}{% endif %}
+{% endblock %}

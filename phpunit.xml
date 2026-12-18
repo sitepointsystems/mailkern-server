@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Run through bin/test, not phpunit directly: bin/test adds the summary guard. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="tests/bootstrap.php"
+         cacheDirectory="var/cache/.phpunit.cache"
+         colors="false"
+         failOnWarning="true"
+         failOnRisky="true"
+         failOnDeprecation="true"
+         failOnPhpunitDeprecation="true"
+         beStrictAboutOutputDuringTests="true"
+         defaultTestSuite="all">
+    <testsuites>
+        <testsuite name="unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
+        <testsuite name="isolation">
+            <directory>tests/Isolation</directory>
+        </testsuite>
+        <testsuite name="contract">
+            <directory>tests/Contract</directory>
+        </testsuite>
+        <testsuite name="ui">
+            <directory>tests/Ui</directory>
+        </testsuite>
+        <testsuite name="mcp">
+            <directory>tests/Mcp</directory>
+        </testsuite>
+        <testsuite name="architecture">
+            <directory>tests/Architecture</directory>
+        </testsuite>
+        <!-- Work item #377: the mail server's end-to-end specification (docs/MAILSERVER.md, section 8). Skipped until each
+             milestone is built, and from M0 it needs the mail server, so not in "all". -->
+        <testsuite name="mailserver-e2e">
+            <directory>tests/MailserverE2e</directory>
+        </testsuite>
+        <testsuite name="all">
+            <directory>tests/Architecture</directory>
+            <directory>tests/Unit</directory>
+            <directory>tests/Integration</directory>
+            <directory>tests/Isolation</directory>
+            <directory>tests/Contract</directory>
+            <directory>tests/Mcp</directory>
+            <directory>tests/Ui</directory>
+        </testsuite>
+    </testsuites>
+    <php>
+        <env name="APP_ENV" value="test" force="true"/>
+        <env name="APP_URL" value="http://mailkern.test" force="true"/>
+        <env name="DB_NAME" value="mailkern_test" force="false"/>
+        <env name="REDIS_DB" value="15" force="false"/>
+    </php>
+    <source>
+        <include>
+            <directory suffix=".php">src</directory>
+        </include>
+    </source>
+</phpunit>

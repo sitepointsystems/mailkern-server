@@ -1,0 +1,30 @@
+# Runs every test suite in the Linux test container, the same thing "php bin/test" runs on a laptop.
+# Manual only: GitHub -> Actions -> CI -> Run workflow. A new run on the same branch cancels the old one.
+name: CI
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: php bin/test in the Linux test container
+        run: |
+          set -o pipefail
+          docker compose -f compose.local.yml --project-name mailkern-test run --rm --build tests php bin/test | tee test-output.txt
+          tail -n 1 test-output.txt | grep -q 'MAILKERN-TESTS: status=passed'
+
+      - name: Stop the test stack
+        if: always()
+        run: docker compose -f compose.local.yml --project-name mailkern-test down -v

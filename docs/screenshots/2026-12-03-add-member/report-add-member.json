@@ -1,0 +1,241 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the form has an optional name field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the link modal opens",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the modal shows the whole link on this address",
+      "ok": true,
+      "detail": {
+        "link": "http://mk-proof-web2:8000/set-password/…"
+      }
+    },
+    {
+      "name": "desktop: the modal says the link is shown once",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "desktop: the list shows \"Invited, has not signed in\"",
+      "ok": true,
+      "detail": {
+        "note": "Invited, has not signed in"
+      }
+    },
+    {
+      "name": "desktop: no extra column",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the page is no wider than the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the invited badge is visible without scrolling",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the row offers \"New set-password link\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "New set-password link",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the link opens the set-password page",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "desktop: the page sends no referrer",
+      "ok": true,
+      "detail": {
+        "policy": "no-referrer"
+      }
+    },
+    {
+      "name": "desktop: a short password is stopped before it is sent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a weak password is refused under the field",
+      "ok": true,
+      "detail": {
+        "error": "The password cannot be one character repeated."
+      }
+    },
+    {
+      "name": "desktop: the person lands signed in",
+      "ok": true,
+      "detail": {
+        "url": "/tenants/tnt_01M8YCV6F2GZ2AQ1TMM6EEBHFY/api-keys"
+      }
+    },
+    {
+      "name": "desktop: the link works only once",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "desktop: after signing in the person is no longer invited",
+      "ok": true,
+      "detail": {
+        "after": false
+      }
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the form has an optional name field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the link modal opens",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the modal shows the whole link on this address",
+      "ok": true,
+      "detail": {
+        "link": "http://mk-proof-web2:8000/set-password/…"
+      }
+    },
+    {
+      "name": "phone: the modal says the link is shown once",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "vw": 390
+      }
+    },
+    {
+      "name": "phone: the list shows \"Invited, has not signed in\"",
+      "ok": true,
+      "detail": {
+        "note": "Invited, has not signed in"
+      }
+    },
+    {
+      "name": "phone: no extra column",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the page is no wider than the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the invited badge is visible without scrolling",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the row offers \"New set-password link\"",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "New set-password link",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: the link opens the set-password page",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "phone: the page sends no referrer",
+      "ok": true,
+      "detail": {
+        "policy": "no-referrer"
+      }
+    },
+    {
+      "name": "phone: a short password is stopped before it is sent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a weak password is refused under the field",
+      "ok": true,
+      "detail": {
+        "error": "The password cannot be one character repeated."
+      }
+    },
+    {
+      "name": "phone: the person lands signed in",
+      "ok": true,
+      "detail": {
+        "url": "/tenants/tnt_01M8YCV6F2GZ2AQ1TMM6EEBHFY/api-keys"
+      }
+    },
+    {
+      "name": "phone: the link works only once",
+      "ok": true,
+      "detail": {
+        "status": 404
+      }
+    },
+    {
+      "name": "phone: after signing in the person is no longer invited",
+      "ok": true,
+      "detail": {
+        "after": false
+      }
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

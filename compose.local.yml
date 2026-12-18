@@ -1,0 +1,543 @@
+# Mailkern for local work and tests: the production stack plus a capturing SMTP server (Mailpit) and a
+# "tests" service. No credential is needed: the passwords below are fixed local-only values for
+# containers that are reachable from this machine only, never used anywhere else.
+#
+#   docker compose -f compose.local.yml up -d --build          the stack; http://localhost:8080/healthz
+#   php bin/test                                               runs the "tests" service (see README)
+#   docker compose -f compose.local.yml down                   stop (add -v to drop the data volumes)
+#
+# Mailpit's web UI is on http://localhost:8025 and its SMTP port on localhost:1025. Mailkern's own SMTP
+# submission is mk-mail's (M2.8 removed Haraka): the demo below publishes it on localhost:1587 and 1465.
+#
+#   php bin/test --go                                         the mail server's Go tests (profile mailserver: tests-go)
+#   php bin/test --go-race                                    the race detector over the store, health and mk-mail (tests-go-race)
+#   php bin/test --go-image                                    builds and starts mk-mail and checks the container
+#   php bin/test --clamav-image                                builds and starts the virus scanner and checks it
+#   php bin/test --testsuite mailserver-e2e                    the mail server's e2e suite (mailserver-e2e, mk-mail-e2e)
+
+# Its own project name, so its containers and volumes never mix with a local run of docker-compose.yml.
+name: mailkern-local
+
+x-local-environment: &local-environment
+  APP_ENV: local
+  APP_KEY: 6c6f63616c2d6f6e6c792d6170702d6b65792d6e6f742d666f722d70726f6421
+  LOG_LEVEL: debug
+  DB_HOST: mariadb
+  DB_PORT: "3306"
+  DB_NAME: mailkern
+  DB_USER: mailkern
+  DB_PASSWORD: local-only-db-password
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+  REDIS_PASSWORD: local-only-redis-password
+  WORKER_LEASE_SECONDS: "120"
+  JOBS_RETENTION_DAYS: "14"
+  # Work item #290: empty locally (SNS cannot reach this machine), so nothing subscribes; set it to try a tunnel.
+  PUBLIC_URL: ${PUBLIC_URL:-}
+
+x-app-build: &app-build
+  context: .
+  dockerfile: Dockerfile
+  target: app
+
+services:
+  web:
+    build: *app-build
+    command: ["web"]
+    environment:
+      <<: *local-environment
+      # Mail client set-up in the demo (work item #515, docs/DEMO.md): autoconfig and Autodiscover name mk-mail-live's
+      # published ports on this machine, so a client given only the address finds IMAP and SMTP.
+      MAILSERVER_CLIENT_HOST: 127.0.0.1
+      MAILSERVER_CLIENT_IMAPS_PORT: ${MK_LIVE_IMAPS_PORT:-1993}
+      MAILSERVER_CLIENT_SUBMISSIONS_PORT: ${MK_LIVE_SUBMISSIONS_PORT:-1465}
+    ports:
+      - "127.0.0.1:${MAILKERN_HTTP_PORT:-8080}:8080"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "/app/bin/healthcheck", "tcp", "127.0.0.1:8080", "127.0.0.1:9000"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  worker:
+    build: *app-build
+    command: ["worker"]
+    stop_signal: SIGTERM
+    environment: *local-environment
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "/app/bin/healthcheck", "heartbeat", "worker", "300"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  scheduler:
+    build: *app-build
+    command: ["scheduler"]
+    stop_signal: SIGTERM
+    environment: *local-environment
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "/app/bin/healthcheck", "heartbeat", "scheduler", "120"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  mariadb:
+    image: mariadb:12.3
+    environment:
+      MARIADB_DATABASE: mailkern
+      MARIADB_USER: mailkern
+      MARIADB_PASSWORD: local-only-db-password
+      MARIADB_ROOT_PASSWORD: local-only-root-password
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.10-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "local-only-redis-password"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a local-only-redis-password ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # The test suite: the same runtime with dev dependencies. Integration tests use their own database
+  # (mailkern_test, recreated on every run, as root) and Redis database 15, so they never touch the
+  # data of the running stack.
+  tests:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test
+    profiles: ["test"]
+    environment: &test-environment
+      APP_ENV: test
+      APP_KEY: 746573742d6f6e6c792d6170702d6b65792d6e6f742d666f722d70726f642121
+      LOG_LEVEL: warning
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_NAME: mailkern_test
+      DB_USER: root
+      DB_PASSWORD: local-only-root-password
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "15"
+      REDIS_PASSWORD: local-only-redis-password
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # The mail server (M0 slice 3, docs/MAILSERVER.md): profile "mailserver", local only; docker-compose.yml has
+  # neither service. Both build from mailserver/Dockerfile, the only place the approved Go image is named.
+  #
+  # tests-go: the Go toolchain for `php bin/test --go`. No network, the module mounted read-only, and nothing can
+  # be downloaded (GOPROXY=off, -mod=readonly in the image), so the module cache stays empty. Each run is a
+  # project of its own that bin/test removes afterwards, so nothing is kept between runs.
+  tests-go:
+    build:
+      context: ./mailserver
+      target: toolchain
+    profiles: ["mailserver"]
+    network_mode: none
+    working_dir: /src
+    environment:
+      # 1 runs the tests of the search index at 100,000 messages too (minutes): docs/SEARCH-INDEX.md, section 5
+      MK_SEARCH_SCALE: ${MK_SEARCH_SCALE:-}
+      # the number of random sequences of the index's differential test, default 120 (#1143)
+      MK_INDEX_DIFF_RUNS: ${MK_INDEX_DIFF_RUNS:-}
+      MK_INDEX_DIFF_SEED: ${MK_INDEX_DIFF_SEED:-}
+    volumes:
+      - ./mailserver:/src:ro
+    # The tests' temporary folders are in memory: the store flushes every write to disk, which took most of the
+    # suite's time (#1327). No test depends on what survives a power cut.
+    tmpfs:
+      - /tmp:exec
+
+  # tests-go-race: Go's race detector for `php bin/test --go-race` (#1143), the race stage of mailserver/Dockerfile
+  # (the toolchain with a C compiler). As tests-go: no network, the module read-only, a project of the run's own.
+  # Local only: no workflow runs it.
+  tests-go-race:
+    build:
+      context: ./mailserver
+      target: race
+    profiles: ["mailserver"]
+    network_mode: none
+    working_dir: /src
+    environment:
+      MK_INDEX_DIFF_RUNS: ${MK_INDEX_DIFF_RUNS:-}
+      MK_INDEX_DIFF_SEED: ${MK_INDEX_DIFF_SEED:-}
+    volumes:
+      - ./mailserver:/src:ro
+
+  # web-internal: the mail server's internal API, /internal/v1 (docs/MAILSERVER.md, section 1; work item #416), served
+  # by PHP's built-in server on 8081, reachable on this stack's network only and never published. The service token
+  # below is a fixed local-only value. In production nginx is to serve it on a second port, which is a Dockerfile and
+  # nginx change that waits for the owner's approval.
+  web-internal:
+    build: *app-build
+    profiles: ["mailserver"]
+    command: ["php", "-S", "0.0.0.0:8081", "-t", "public", "public/index.php"]
+    environment:
+      <<: *local-environment
+      MAILSERVER_SERVICE_TOKEN: local-only-mailserver-service-token-0123456789
+      MAILSERVER_INTERNAL_PORT: "8081"
+      PHP_CLI_SERVER_WORKERS: "4"
+    expose: ["8081"]
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # mk-mail: the daemon on scratch, as uid 10001, with a read-only root filesystem, no capabilities and no way to
+  # gain any. Only its internal port 8025 (/healthz), reachable on this stack's network and never published.
+  # `php bin/test --go-image` builds it, starts it and checks all of that.
+  mk-mail:
+    build:
+      context: ./mailserver
+      target: runtime
+    profiles: ["mailserver"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    expose: ["8025"]
+    stop_signal: SIGTERM
+
+  # The local demo (work item #483, docs/DEMO.md). One command starts it all:
+  #   docker compose -p mailkern-demo -f compose.local.yml --profile mailserver up -d --build --wait web-internal mk-mail-live
+  # (MAILKERN_DEMO_DOMAIN=your.domain in front of it for another domain than example.com). mk-mail-live waits for
+  # the two one-shot services below: dev-cert makes the certificate, demo-seed the tenant, the domain and two mailboxes.
+  #
+  # dev-cert: `mk-admin dev-cert` makes a self-signed certificate for localhost and 127.0.0.1 in var/dev-tls/
+  # (git-ignored), or keeps the one there while it is valid for another day, so a client that trusted it once
+  # keeps trusting it. It prints the certificate's SHA-256 fingerprint, never the key.
+  dev-cert:
+    build:
+      context: ./mailserver
+      target: runtime
+    profiles: ["mailserver"]
+    entrypoint: ["/mk-admin", "dev-cert", "-dir", "/out"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    volumes:
+      - ./var/dev-tls:/out
+    restart: "no"
+
+  # demo-seed: `php bin/mailkern mail:demo-setup` for the tenant MailKern, the domain MAILKERN_DEMO_DOMAIN and the
+  # mailboxes demo1 and demo2. A new mailbox's password is shown once: it goes to var/demo/mailboxes.txt
+  # (git-ignored), appended under the date, and never to the container's log. Running it again changes nothing that
+  # exists; the passwords stay those of the first run until `down -v` empties the database.
+  demo-seed:
+    build: *app-build
+    profiles: ["mailserver"]
+    environment:
+      <<: *local-environment
+      MAILKERN_DEMO_DOMAIN: ${MAILKERN_DEMO_DOMAIN:-example.com}
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        printf '\n%s, domain %s:\n' "$$(date -u '+%Y-%m-%d %H:%M UTC')" "$$MAILKERN_DEMO_DOMAIN" >> /out/mailboxes.txt &&
+        php bin/mailkern mail:demo-setup "$$MAILKERN_DEMO_DOMAIN" >> /out/mailboxes.txt &&
+        echo "demo-seed: done for $$MAILKERN_DEMO_DOMAIN; the passwords of new mailboxes are in var/demo/mailboxes.txt"
+    volumes:
+      - ./var/demo:/out
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: "no"
+
+  # mk-mail-live: the same image for a live run against real clients (work items #418 onwards, the demo path).
+  # Its mailboxes come from the control plane (web-internal); the store and spool are on a tmpfs, so a run starts
+  # empty and leaves nothing behind (stopping the container loses the mail; the mailboxes stay in the database).
+  # SMTP, IMAP (STARTTLS), IMAPS, submission (587, STARTTLS) and submissions (465) are published on 127.0.0.1 only,
+  # on unprivileged host ports: 2525, 1143, 1993, 1587 and 1465 (MK_LIVE_*_PORT change them). The certificate is
+  # dev-cert's. The service token is the fixed local-only value of web-internal. CalDAV (M7.5c) is plain HTTP on
+  # 8444, as behind the proxy: it takes credentials only from a client that sends X-Forwarded-Proto: https, so a
+  # calendar program needs a local TLS proxy in front of it (a scripted client sends the header itself). CardDAV
+  # (M7.6b) is the same on 8445.
+  mk-mail-live:
+    build:
+      context: ./mailserver
+      target: runtime
+    profiles: ["mailserver"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MK_MAIL_HOSTNAME: localhost
+      MK_MAIL_CONTROL_PLANE_URL: http://web-internal:8081
+      MAILSERVER_SERVICE_TOKEN: local-only-mailserver-service-token-0123456789
+      MK_MAIL_IMAP_ADDR: ":143"
+      MK_MAIL_IMAPS_ADDR: ":993"
+      MK_MAIL_SUBMISSION_ADDR: ":587"
+      MK_MAIL_SUBMISSIONS_ADDR: ":465"
+      MK_MAIL_CALDAV_ADDR: ":8444"
+      MK_MAIL_CARDDAV_ADDR: ":8445"
+      # JMAP (#684) behind mail-host-live, the local mail host (#688): its https origin is the session's.
+      MK_MAIL_JMAP_ADDR: ":8443"
+      MK_MAIL_JMAP_URL: https://localhost:${MK_LIVE_HTTPS_PORT:-8443}
+      MK_MAIL_TLS_CERT_FILE: /run/mailkern-tls/cert.pem
+      MK_MAIL_TLS_KEY_FILE: /run/mailkern-tls/key.pem
+    tmpfs:
+      - /var/lib/mailkern-mail:uid=10001,gid=10001,mode=0700,size=256m
+    volumes:
+      - ./var/dev-tls:/run/mailkern-tls:ro
+    ports:
+      - "127.0.0.1:${MK_LIVE_SMTP_PORT:-2525}:25"
+      - "127.0.0.1:${MK_LIVE_IMAP_PORT:-1143}:143"
+      - "127.0.0.1:${MK_LIVE_IMAPS_PORT:-1993}:993"
+      - "127.0.0.1:${MK_LIVE_SUBMISSION_PORT:-1587}:587"
+      - "127.0.0.1:${MK_LIVE_SUBMISSIONS_PORT:-1465}:465"
+      - "127.0.0.1:${MK_LIVE_CALDAV_PORT:-8444}:8444"
+      - "127.0.0.1:${MK_LIVE_CARDDAV_PORT:-8445}:8445"
+    depends_on:
+      web-internal:
+        condition: service_started
+      dev-cert:
+        condition: service_completed_successfully
+      demo-seed:
+        condition: service_completed_successfully
+    stop_signal: SIGTERM
+
+  # The web client on a local mail host (work item #688, docs/OPERATIONS.md "Serve the web client"), the same routes
+  # as production's proxy: https://localhost:8443 (MK_LIVE_HTTPS_PORT) ends TLS with dev-cert's certificate, sends
+  # /jmap/ and /.well-known/jmap to mk-mail-live and everything else to webmail-live. Sign in there with a demo
+  # mailbox's password (var/demo/mailboxes.txt); the placeholder shows its JMAP session.
+  #   docker compose -p mailkern-demo -f compose.local.yml --profile mailserver up -d --build --wait mail-host-live
+  #
+  # webmail-live: the webmail image, hardened as in docker-compose.yml, reachable on this stack's network only.
+  webmail-live:
+    build:
+      context: ./webmail
+    profiles: ["mailserver"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m
+
+  # mail-host-live: nginx with webmail/local-mail-host.conf, the runbook's proxy block with this stack's names. It runs
+  # as uid 10001 to read dev-cert's key, with a read-only root; published on 127.0.0.1 only.
+  mail-host-live:
+    build:
+      context: ./webmail
+    profiles: ["mailserver"]
+    user: "10001:10001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m
+    volumes:
+      - ./webmail/local-mail-host.conf:/etc/nginx/nginx.conf:ro
+      - ./var/dev-tls:/run/mailkern-tls:ro
+    ports:
+      - "127.0.0.1:${MK_LIVE_HTTPS_PORT:-8443}:8443"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      webmail-live:
+        condition: service_healthy
+      mk-mail-live:
+        condition: service_started
+    stop_signal: SIGQUIT
+
+  # The mail server's e2e suite (M4.7, docs/MAILSERVER.md section 8): `php bin/test --testsuite mailserver-e2e` runs
+  # it in a project of its own, which bin/test removes afterwards with its volumes. Nothing is published.
+  #
+  # mailserver-e2e: the tests container. The suite starts the internal API in it (PHP's built-in server on 8081, the
+  # test database) and talks to mk-mail-e2e over SMTP, IMAPS, POP3S and JMAP. It reads mk-mail-e2e's store
+  # read-only, as uid 10001 like mk-mail, to compare the bytes on disk. bin/test starts the run with
+  # --use-aliases, so mk-mail-e2e finds the run's container by the name mailserver-e2e.
+  mailserver-e2e:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test
+    profiles: ["mailserver"]
+    environment:
+      <<: *test-environment
+      MAILSERVER_SERVICE_TOKEN: local-only-mailserver-service-token-0123456789
+      MAILSERVER_INTERNAL_PORT: "8081"
+      PHP_CLI_SERVER_WORKERS: "4"
+      MAILKERN_MAIL_E2E_HOST: mk-mail-e2e
+      MAILKERN_MAIL_E2E_STORE: /mk-mail-store
+      MAILKERN_MAIL_E2E_CLAMAV: clamav-e2e:3310
+    volumes:
+      - mk-mail-e2e-store:/mk-mail-store:ro
+    networks: [default, mail-e2e]
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clamav-e2e:
+        condition: service_healthy
+      mk-mail-e2e:
+        condition: service_healthy
+
+  # mk-mail-e2e: the mk-mail image, hardened as mk-mail is, on a network of its own with no way out (internal), so its
+  # SPF, DKIM and DMARC lookups never reach the internet; it reaches only mailserver-e2e. Its mailboxes come from the
+  # suite's internal API, which it asks only when mail or a login comes. The store is a tmpfs volume of the run,
+  # owned by uid 10001; the certificate is dev-cert's. Submission on 587 (M2.8) runs the SMTP intake tests that
+  # Haraka's e2e suite ran before.
+  mk-mail-e2e:
+    build:
+      context: ./mailserver
+      target: runtime
+    profiles: ["mailserver"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MK_MAIL_HOSTNAME: mk-mail-e2e
+      MK_MAIL_CONTROL_PLANE_URL: http://mailserver-e2e:8081
+      MAILSERVER_SERVICE_TOKEN: local-only-mailserver-service-token-0123456789
+      MK_MAIL_IMAPS_ADDR: ":993"
+      MK_MAIL_POP3S_ADDR: ":995"
+      MK_MAIL_SUBMISSION_ADDR: ":587"
+      MK_MAIL_JMAP_ADDR: ":8080"
+      MK_MAIL_JMAP_URL: https://mk-mail-e2e
+      MK_MAIL_CALDAV_ADDR: ":8444"
+      MK_MAIL_CARDDAV_ADDR: ":8445"
+      MK_MAIL_TLS_CERT_FILE: /run/mailkern-tls/cert.pem
+      MK_MAIL_TLS_KEY_FILE: /run/mailkern-tls/key.pem
+      # The virus scanner (docs/VIRUS-SCANNING.md): clamav-e2e below.
+      MK_MAIL_SCAN_ADDR: tcp://clamav-e2e:3310
+    volumes:
+      - mk-mail-e2e-store:/var/lib/mailkern-mail
+      - ./var/dev-tls:/run/mailkern-tls:ro
+    networks: [mail-e2e]
+    depends_on:
+      dev-cert:
+        condition: service_completed_successfully
+    stop_signal: SIGTERM
+
+  # clamav-e2e: the clamav image of docker-compose.yml with one signature, the MD5 hash of the EICAR test file, never
+  # the file itself (docs/VIRUS-SCANNING.md, section 11). clamd alone, as clamav from the start: no /init, no freshclam
+  # and no way out, so nothing is downloaded. It starts in about a second and uses about 10 MiB.
+  # A clamd that ends comes back after 20 seconds: the e2e suite stops it with clamd's own SHUTDOWN command, to play the
+  # scanner being away, as the suite's container cannot reach Docker. `php bin/test --clamav-image` checks it.
+  clamav-e2e:
+    build:
+      context: ./docker/clamav
+    profiles: ["mailserver"]
+    user: "100:101"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        echo 44d88612fea8a8f36de82e1278abb02f:68:Mailkern.Test.EICAR > /var/lib/clamav/mailkern-test.hdb;
+        while :; do clamd --foreground; sleep 20; done
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m
+      - /var/lib/clamav:size=1m,uid=100,gid=101,mode=0755
+    networks: [mail-e2e]
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    stop_grace_period: 1s
+
+  # clamav-full: the clamav service of docker-compose.yml as it is there, with the full signatures and freshclam, for a
+  # person to try by hand. It takes about 1 GiB of memory and asks the signature mirror for updates, so no test starts it.
+  #   docker compose -p mailkern-clamav -f compose.local.yml --profile clamav-full up -d --build --wait clamav-full
+  #   docker compose -p mailkern-clamav -f compose.local.yml exec -T clamav-full clamdscan --stream - < message.eml
+  clamav-full:
+    build:
+      context: ./docker/clamav
+    profiles: ["clamav-full"]
+    environment:
+      CLAMAV_NO_MILTERD: "true"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /run:size=8m
+      - /run/clamav:size=1m,uid=100,gid=101,mode=0775
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 360s
+    stop_grace_period: 30s
+
+networks:
+  # mail-e2e: mk-mail-e2e, mailserver-e2e and clamav-e2e only, with no route out.
+  mail-e2e:
+    internal: true
+
+volumes:
+  mariadb-data:
+  redis-data:
+  # clamav-full's signatures.
+  clamav-db:
+  # mk-mail-e2e's store, on a tmpfs: a run starts empty and leaves nothing on disk.
+  mk-mail-e2e-store:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=10001,gid=10001,mode=0700,size=256m"

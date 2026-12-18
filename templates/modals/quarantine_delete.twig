@@ -1,0 +1,10 @@
+{# Delete a held message (M1.11 part 3), from its row menu in the quarantine: says what happens before it does. #}
+<div class="card-body" data-confirm="delete">
+  <h2>Delete this held message?</h2>
+  <p class="muted mt-2">The mail server removes it for good; it never reaches the mailbox. Its trace keeps the record that it was held and deleted. This cannot be undone.</p>
+  <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+    <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+    <button class="btn-danger">Delete</button>
+  </form>
+</div>

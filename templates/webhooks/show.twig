@@ -1,0 +1,89 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One webhook endpoint: where it stands, its signing secret's dates, and its deliveries, newest first. Actions sit in the kebab menu. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Webhooks</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="break-words">{{ endpoint.name }}</h1>
+      <p class="muted mt-1"><code class="text-xs">{{ endpoint.id }}</code>{% if endpoint.deleted_at %} · <span class="badge-gray" data-deleted>Deleted {{ endpoint.deleted_at|when }} by {{ endpoint.deleted_by }}</span>{% endif %}</p>
+    </div>
+    {% if menu.links or menu.actions %}{{ ui.kebab_button('webhook', endpoint.name) }}{% endif %}
+  </div>
+
+  <div class="card mb-4" data-state="{{ endpoint.state }}"><div class="card-body">
+    <div class="flex flex-wrap items-center gap-3">
+      {{ ui.badge(endpoint.state, state_label) }}
+      <p data-state-reason>
+        {% if endpoint.deleted_at %}Deleted: nothing is sent to it; its pending deliveries wait until it is restored.
+        {% elseif endpoint.state == 'active' %}Events are sent to it as they happen.
+        {% elseif endpoint.state == 'paused' %}Paused: nothing is sent to it until it is resumed; its pending deliveries wait.
+        {% else %}Disabled after failing too long: nothing is sent to it until it is resumed; its pending deliveries wait.{% endif %}
+      </p>
+    </div>
+    {% if endpoint.disabled_reason %}<p class="alert-error mt-3" data-disabled-reason>{{ endpoint.disabled_reason }}</p>{% endif %}
+    {% if endpoint.failure_streak > 0 %}<p class="mt-3 text-sm" data-failure-streak>{{ endpoint.failure_streak }} failed attempt{{ endpoint.failure_streak == 1 ? '' : 's' }} in a row, failing since {{ endpoint.failing_since|when }}. 50 in a row or three days of failing disable the endpoint.</p>{% endif %}
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Endpoint</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-facts>
+      <div class="sm:col-span-2"><dt class="muted">URL</dt><dd><code class="text-xs break-all" data-url>{{ endpoint.url }}</code></dd></div>
+      <div class="sm:col-span-2"><dt class="muted">Events</dt><dd data-events>{% for t in endpoint.event_types %}<span class="badge-gray mr-1">{{ t == '*' ? 'Every event' : t }}</span>{% endfor %}</dd></div>
+      <div><dt class="muted">Last success</dt><dd>{{ endpoint.last_success_at ? endpoint.last_success_at|when : 'Not yet' }}</dd></div>
+      <div><dt class="muted">Last failure</dt><dd>{{ endpoint.last_failure_at ? endpoint.last_failure_at|when : 'None' }}</dd></div>
+      <div><dt class="muted">Deliveries</dt><dd data-delivery-counts>{{ endpoint.deliveries.succeeded }} succeeded, {{ endpoint.deliveries.pending }} pending, {{ endpoint.deliveries.exhausted }} exhausted</dd></div>
+      <div><dt class="muted">Signing secret</dt><dd>Stored encrypted; shown only when created or rotated{% if endpoint.secret_rotated_at %}. Rotated {{ endpoint.secret_rotated_at|when }}{% endif %}</dd></div>
+      <div><dt class="muted">Created</dt><dd>{{ endpoint.created_at|when }} by {{ endpoint.created_by }}</dd></div>
+    </dl>
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2>Deliveries</h2>
+        <p class="muted text-sm">Every event sent to this endpoint, newest first. Kept as they ended: a redelivery is a new delivery.</p>
+      </div>
+      <form method="get" action="{{ at }}" class="search-bar" role="search">
+        <select name="state" aria-label="Delivery state" data-filter="state">
+          <option value="">Any state</option>
+          {% for option, label in delivery_states %}<option value="{{ option }}" {{ delivery_state == option ? 'selected' : '' }}>{{ label }}</option>{% endfor %}
+        </select>
+        <input type="search" name="q" value="{{ q }}" placeholder="Delivery, event or message id" aria-label="Search deliveries" maxlength="100">
+        <button class="btn-secondary">Search</button>
+      </form>
+    </div>
+    {% if rows is empty %}
+      <p class="muted" data-empty>{{ q or delivery_state ? 'No deliveries match.' : 'No deliveries yet. Send a test event from the menu to try the endpoint.' }}</p>
+    {% else %}
+      <div class="overflow-x-auto">
+        <table class="table" data-resource="webhook_deliveries">
+          <thead><tr>
+            <th scope="col">Event</th><th scope="col">State</th><th scope="col">Attempts</th><th scope="col">Answer</th><th scope="col">Created</th>
+          </tr></thead>
+          <tbody>
+          {% for d in rows %}
+            <tr data-row="{{ d.id }}">
+              <td><a class="font-medium text-brand-700 hover:underline" href="{{ d.href }}">{{ d.event_type }}</a>{% if d.redelivery_of %} <span class="badge-gray" data-redelivery>Redelivery</span>{% endif %}<br><code class="muted text-xs">{{ d.id }}</code></td>
+              <td>{{ ui.badge(d.state, delivery_states[d.state] ?? null) }}</td>
+              <td>{{ d.attempt }}</td>
+              <td>{% if d.response_status %}<code class="text-xs">{{ d.response_status }}</code>{% elseif d.error %}<span class="muted text-xs">{{ d.error|length > 60 ? d.error|slice(0, 60) ~ '…' : d.error }}</span>{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+              <td class="whitespace-nowrap">{{ d.created_at|when }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if next_cursor %}<p class="mt-4"><a class="btn-secondary btn-sm" href="{{ at }}?{{ next_query }}">Next page</a></p>{% endif %}
+    {% endif %}
+  </div></div>
+{% endblock %}
+
+{% block menus %}
+  {% if menu.links or menu.actions %}{{ ui.kebab_menu('webhook', endpoint.name, menu.links, menu.actions) }}{% endif %}
+{% endblock %}
+
+{% block modals %}
+  {% if secret %}{{ include('modals/_secret.twig') }}{% endif %}
+{% endblock %}

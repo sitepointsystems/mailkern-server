@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("a=\r\nb=  \r\nc=3d=3D=G1=\rd\te \r\n=\n\xff=")
+byte('\x01')
+byte('\x05')

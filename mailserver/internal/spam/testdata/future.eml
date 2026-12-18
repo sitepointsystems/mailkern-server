@@ -1,0 +1,9 @@
+From: Sender <sender@example.org>
+From: Other <other@example.net>
+To: one@example.com
+Subject: mailkern from the future
+Date: Fri, 01 Jan 2027 10:00:00 +0000
+Message-ID: <future.1@example.org>
+Content-Type: text/plain; charset=utf-8
+
+Two From fields and a date weeks ahead.

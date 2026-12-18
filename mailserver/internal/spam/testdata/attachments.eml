@@ -1,0 +1,24 @@
+From: Sender <sender@example.org>
+To: one@example.com
+Subject: mailkern invoice
+Date: Sat, 05 Dec 2026 10:00:00 +0000
+Message-ID: <att.1@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b2"
+
+--b2
+Content-Type: text/plain; charset=iso-8859-1
+
+Please find the invoice attached.
+--b2
+Content-Type: application/octet-stream; name="invoice.pdf"
+Content-Disposition: attachment; filename="invoice.pdf"
+Content-Transfer-Encoding: base64
+
+TVpQAAIAAAAEAA8A//8AALgAAAAAAAAAQAAaAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+--b2
+Content-Type: application/x-iso9660-image; name="docs.img"
+Content-Disposition: attachment; filename="docs.img"
+
+CD001 directory: README.TXT;1 SETUP.EXE;1
+--b2--

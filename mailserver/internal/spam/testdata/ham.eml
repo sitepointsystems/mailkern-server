@@ -1,0 +1,18 @@
+From: Sender <sender@example.org>
+To: one@example.com
+Subject: mailkern ham
+Date: Sat, 05 Dec 2026 10:00:00 +0000
+Message-ID: <ham.1@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Hello, the meeting is at ten tomorrow. See you there.
+--b1
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Hello, the meeting is at ten tomorrow. See you there, and bring the notes from last week so we can go through them.</p>
+<p>The agenda is at <a href="https://example.org/agenda">https://www.example.org/agenda</a>.</p></body></html>
+--b1--

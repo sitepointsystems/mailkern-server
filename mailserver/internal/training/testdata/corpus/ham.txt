@@ -1,0 +1,41 @@
+# Our own ham corpus for the learning filter's tests (docs/MAILSERVER.md, M6: never real users' mail).
+# S: a subject, F: a sender, B: a sentence of a body. corpus_test.go draws messages from these with a seeded
+# generator. Every name and domain is made up; the domains are example ones.
+S: Agenda for Thursday's project meeting
+S: Draft of the quarterly budget review
+S: Minutes from the team retrospective
+S: Invoice 2026-114 for the November work
+S: Roadmap update and next milestones
+S: Schedule change for the design review
+S: Notes from the customer workshop
+S: Question about the deployment checklist
+S: Re: travel plans for the offsite
+S: Updated contract draft attached
+S: Weekly status report
+S: Lunch on Friday?
+F: colleague@example.com
+F: projects@example.com
+F: accounts@example.org
+F: team-lead@example.com
+F: office@example.org
+F: support@example.org
+B: Please find the agenda for Thursday's project meeting attached.
+B: I have updated the quarterly budget draft with the figures from finance.
+B: Could you review the minutes before I send them to the whole team?
+B: The invoice for the November work is attached; payment terms are thirty days.
+B: We moved the design review to Tuesday at ten because of the holiday.
+B: The roadmap now shows the next three milestones and their owners.
+B: Thanks for the notes from the workshop, they were very helpful.
+B: The deployment checklist is in the shared folder under operations.
+B: Let me know if the new schedule works for you and your colleagues.
+B: I added a section on risks and open questions to the draft.
+B: The retrospective went well; the action items are listed below.
+B: Can we discuss the contract changes on a short call tomorrow?
+B: The weekly status report covers testing, documentation and the release.
+B: Please book your travel for the offsite by the end of next week.
+B: I left comments in the document where the wording was unclear.
+B: Shall we have lunch on Friday to plan the next sprint?
+B: The meeting room on the second floor is booked for the afternoon.
+B: Attached is the spreadsheet with the hours per project.
+B: Our next release is planned for the second week of the month.
+B: See the summary at https://intranet.example.com/projects/status for details.

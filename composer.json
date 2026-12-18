@@ -1,0 +1,52 @@
+{
+    "name": "sitepointsystems/mailkern",
+    "description": "Mailkern: a multi-tenant sending server (HTTP API and SMTP) on the customer's own Amazon SES.",
+    "type": "project",
+    "license": "AGPL-3.0-only",
+    "require": {
+        "php": ">=8.5",
+        "ext-gd": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "ext-redis": "*",
+        "ext-sodium": "*",
+        "aws/aws-sdk-php": "^3.411",
+        "opis/json-schema": "^2.6",
+        "symfony/yaml": "^8.1",
+        "twig/twig": "^3.28"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13.3"
+    },
+    "autoload": {
+        "psr-4": {
+            "Mailkern\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Mailkern\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.5.10"
+        },
+        "sort-packages": true,
+        "optimize-autoloader": true
+    },
+    "scripts": {
+        "pre-autoload-dump": "Aws\\Script\\Composer\\Composer::removeUnusedServices",
+        "test": "php bin/test"
+    },
+    "extra": {
+        "aws/aws-sdk-php": [
+            "SesV2",
+            "Sns",
+            "Sts"
+        ]
+    }
+}

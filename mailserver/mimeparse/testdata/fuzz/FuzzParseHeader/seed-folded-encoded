@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("Subject: =?utf-8?B?w6k=?=\r\n =?utf-8?Q?a_b?=\r\nFrom: \"A, B\" <a@example.com>, =?iso-8859-1?q?Gr=FC=DFe?= <g@example.com>\r\nTo: Team: x@example.com;\r\n\r\nbody\r\n")

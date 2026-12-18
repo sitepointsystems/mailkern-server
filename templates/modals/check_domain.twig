@@ -1,0 +1,16 @@
+{# "Check now" from a row menu: says what the check does in SES and DNS before it runs. #}
+<div class="card-body" data-confirm="check">
+  {% if error %}
+    <h2>Check the domain</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Check "{{ name }}" now?</h2>
+    <p class="muted mt-2">Mailkern asks SES, through the connection "{{ connection }}", for the domain's DKIM status, creating the identity there if it does not exist yet, and looks up its DNS records. Nothing is sent and nothing changes at your DNS host.</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-primary">Check now</button>
+    </form>
+  {% endif %}
+</div>

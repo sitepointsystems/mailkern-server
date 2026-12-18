@@ -1,0 +1,64 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Applies pending migrations. Safe to run any number of times and from several containers at once:
+ * applied migrations are skipped and an advisory lock serialises concurrent runs.
+ *
+ *   php bin/migrate                  wait up to 90 seconds for the database, then migrate
+ *   php bin/migrate --wait=0         do not wait
+ *   php bin/migrate --status         list applied and pending migrations, change nothing
+ */
+
+use Mailkern\Kernel\Services;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$wait = 90;
+$statusOnly = false;
+foreach (array_slice($argv, 1) as $arg) {
+    if (preg_match('/^--wait=(\d+)$/', $arg, $m) === 1) {
+        $wait = (int) $m[1];
+    } elseif ($arg === '--status') {
+        $statusOnly = true;
+    } else {
+        fwrite(STDERR, "migrate: unknown argument '$arg'\n");
+        exit(2);
+    }
+}
+
+try {
+    $services = Services::fromEnvironment();
+    $db = $services->db();
+    $deadline = time() + $wait;
+    while (true) {
+        try {
+            $db->value('SELECT 1');
+            break;
+        } catch (\PDOException $e) {
+            $db->disconnect();
+            if (time() >= $deadline) {
+                throw new \RuntimeException("The database is not reachable after {$wait} seconds: " . $e->getMessage(), 0, $e);
+            }
+            sleep(1);
+        }
+    }
+    $migrator = $services->migrator();
+    if ($statusOnly) {
+        foreach (array_keys($migrator->applied()) as $name) {
+            echo "applied  $name\n";
+        }
+        foreach ($migrator->pending() as $name) {
+            echo "pending  $name\n";
+        }
+        exit(0);
+    }
+    $ran = $migrator->migrate();
+    echo $ran === [] ? "migrate: nothing to apply, the schema is current\n" : 'migrate: applied ' . implode(', ', $ran) . "\n";
+    exit(0);
+} catch (\Throwable $e) {
+    fwrite(STDERR, 'migrate: ' . $e->getMessage() . "\n");
+    exit(1);
+}

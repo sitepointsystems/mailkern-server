@@ -1,0 +1,37 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * The checks of the pre-push hook (.githooks/pre-push), fast ones only. Today: the Go checks of the mail server,
+ * gofmt -l and go vet on the Go packages the push changes (src/Testing/PrePushGoCheck.php). The full suites are
+ * `php bin/test` and `php bin/test --go`, and the merge gate runs them; the hook never does.
+ *
+ * Exit 0 lets the push go, 1 blocks it. A check that cannot run never blocks: it says it was skipped.
+ */
+
+use Mailkern\Testing\PrePushGoCheck;
+
+$root = dirname(__DIR__);
+// Loaded by path: on a host there may be no vendor/ directory at all.
+require $root . '/src/Testing/PrePushGoCheck.php';
+
+$run = static function (array $command, string $cwd): array {
+    $process = @proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $cwd);
+    if (!is_resource($process)) {
+        return [-1, ''];
+    }
+    fclose($pipes[0]);
+    $out = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $code = proc_close($process);
+    // A shell's "command not found" (127) is a program that could not be started, as on Windows.
+    return [$code === 127 ? -1 : $code, $out];
+};
+
+[$exit, $lines] = (new PrePushGoCheck($root, $run, sys_get_temp_dir()))->check();
+foreach ($lines as $line) {
+    echo $line . PHP_EOL;
+}
+exit($exit);

@@ -1,0 +1,135 @@
+{# Shared pieces of every page. Destructive actions exist only inside kebab_menu(): an architecture test checks it. #}
+
+{# action_modal: the create button opens its form in an in-app modal from that URL; action_href stays for browsers without scripting. #}
+{% macro page_header(title, subtitle, action_href, action_label, links = [], action_modal = null) %}
+  <div class="page-header">
+    <div class="min-w-0">
+      <h1>{{ title }}</h1>
+      {% if subtitle %}<p class="page-subtitle">{{ subtitle }}</p>{% endif %}
+    </div>
+    {% if action_href or links %}
+      <div class="flex flex-wrap gap-2" data-header-actions>
+        {% for l in links %}<a href="{{ l.href }}" class="btn-secondary" data-header-link="{{ l.key }}">{{ l.label }}</a>{% endfor %}
+        {% if action_href %}{{ _self.create_link(action_href, action_label, action_modal) }}{% endif %}
+      </div>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{# A person's picture (#737): the uploaded one when there is one (av.src, served only to signed-in people), otherwise
+   their initials on their disc. size: '', 'lg' or 'xl'. Decorative: the name always stands next to it. #}
+{% macro avatar(av, size = '', attrs = '') %}
+  <span class="avatar{% if size %} avatar-{{ size }}{% endif %} avatar-{{ av.tone|default('slate') }}" aria-hidden="true" {{ attrs|raw }}>
+    {%- if av.src|default(null) -%}
+      <img class="avatar-img" src="{{ av.src }}" alt="" width="256" height="256" decoding="async" data-avatar-img>
+    {%- else -%}
+      {{ av.initials|default('?') }}
+    {%- endif -%}
+  </span>
+{% endmacro %}
+
+{# An empty list or section (work item #740): a quiet card with what will show here and, where there is one, the
+   next action as a button (action: {href, label, modal?}, or null). The text stays the element's only words but
+   the action's, so a test can read it. data-empty marks it for the tests and proofs. #}
+{% macro empty_state(text, action = null, attrs = '') %}
+  <div class="card empty-state" data-empty {{ attrs|raw }}>
+    <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5h4.5l1.5 2.25h4.5l1.5-2.25h4.5M3.75 13.5 6 5.25h12l2.25 8.25M3.75 13.5v5.25h16.5V13.5"/></svg>
+    <p class="empty-state-text">{{ text }}</p>
+    {%- if action -%}
+      {% if action.primary ?? true %}{{ _self.create_link(action.href, action.label, action.modal ?? null) }}{% else %}<a href="{{ action.href }}" class="btn-secondary" data-empty-action>{{ action.label }}</a>{% endif %}
+    {%- endif -%}
+  </div>
+{% endmacro %}
+
+{# The create button, also used by an empty list. #}
+{# "Check now" outside a row menu (the tenant dashboard, #738): a link to the record's page that opens the section's own check dialog. Not destructive. #}
+{% macro check_now_link(href, modal) %}<a href="{{ href }}" class="btn-secondary btn-sm mt-2" data-modal-url="{{ modal }}" data-check-now>Check now</a>{% endmacro %}
+{# A plain link that opens a non-destructive modal (the virus policy, a virus hold's two-step release); without script it is the href. #}
+{% macro modal_link(href, modal, label, class, data) %}<a href="{{ href }}" class="{{ class }}" data-modal-url="{{ modal }}" data-{{ data }}>{{ label }}</a>{% endmacro %}
+{% macro create_link(href, label, modal = null) %}<a href="{{ href }}" class="btn-primary" data-create{% if modal %} data-modal-url="{{ modal }}"{% endif %}>{{ label }}</a>{% endmacro %}
+
+{# A row menu is two pieces. kebab_button(key, name) sits in the row. kebab_menu(key, name, links, actions)
+   goes into the page's `menus` block, which layout.twig renders at the end of <body>, outside every card
+   and table: a box with overflow-x: auto also clips vertically, so a menu inside a short table would be
+   cut off and give the card scrollbars. app.js places the open menu at a fixed position from its button.
+   An architecture test and the UI tests fail when a menu sits inside an element with an overflow rule.
+   links: [{label, href}], then a divider, then actions: [{key, label, modal, danger}] that open a modal. #}
+{% macro kebab_button(key, name) %}
+  <div class="kebab" data-kebab>
+    <button type="button" class="kebab-button" id="kb-{{ key }}" aria-haspopup="menu" aria-expanded="false" aria-controls="km-{{ key }}" aria-label="Actions for {{ name }}" data-kebab-toggle>⋮</button>
+  </div>
+{% endmacro %}
+
+{% macro kebab_menu(key, name, links, actions) %}
+  <div class="kebab-menu" id="km-{{ key }}" role="menu" aria-labelledby="kb-{{ key }}" aria-label="Actions for {{ name }}" data-kebab-menu data-kebab-for="{{ key }}" hidden>
+    {% for link in links %}<a role="menuitem" tabindex="-1" class="kebab-item" href="{{ link.href }}">{{ link.label }}</a>{% endfor %}
+    {% if links and actions %}<div class="kebab-divider" role="separator"></div>{% endif %}
+    {% for action in actions %}<button type="button" role="menuitem" tabindex="-1" class="kebab-item {{ action.danger ? 'kebab-item-danger' : '' }}" data-modal-url="{{ action.modal }}" data-action="{{ action.key }}">{{ action.label }}</button>{% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro field(f, values, errors) %}
+  {% set name = f.name %}
+  {% set value = values[name] ?? '' %}
+  {% set error = errors[name] ?? null %}
+  <div class="field" data-field="{{ name }}">
+    {% if f.type == 'checkbox' %}
+      <label class="flex items-center gap-2 font-normal"><input type="checkbox" name="{{ name }}" value="1" {{ value == '1' ? 'checked' : '' }}> {{ f.label }}</label>
+    {% elseif f.type == 'checkboxes' %}
+      <fieldset><legend class="mb-1 block text-sm font-medium text-ink-700">{{ f.label }}</legend>
+        {% for option, label in f.options %}
+          <label class="flex items-center gap-2 font-normal"><input type="checkbox" name="{{ name }}[]" value="{{ option }}" {{ option in (value is iterable ? value : []) ? 'checked' : '' }}> {{ label }}{% if f.show_value ?? true %} <code class="text-xs text-ink-500">{{ option }}</code>{% endif %}</label>
+          {% if (f.notices ?? {})[option] is defined %}<p class="alert-warn mb-2 mt-1 text-xs" data-notice-for="{{ option }}">{{ f.notices[option] }}</p>{% endif %}
+        {% endfor %}
+        {% if f.none is defined %}<p class="muted text-sm" data-none>{{ f.none }}</p>{% endif %}
+      </fieldset>
+    {% else %}
+      <label for="f-{{ name }}">{{ f.label }}</label>
+      {% if f.type == 'select' %}
+        <select id="f-{{ name }}" name="{{ name }}"{% if error %} aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>
+          {% for option, label in f.options %}<option value="{{ option }}" {{ value == option ? 'selected' : '' }}>{{ label }}</option>{% endfor %}
+        </select>
+        {% if f.none is defined %}<p class="alert-error mt-1 text-sm" data-none>{{ f.none }}</p>{% endif %}
+      {% elseif f.type in ['textarea', 'list', 'pairs'] %}
+        <textarea id="f-{{ name }}" name="{{ name }}" rows="{{ f.rows ?? 3 }}"
+          {% if f.required ?? false %}required{% endif %}
+          {% if f.type in ['list', 'pairs'] %}spellcheck="false"{% endif %}
+          {% if error %}aria-invalid="true" aria-describedby="e-{{ name }}"{% endif %}>{{ value }}</textarea>
+      {% else %}
+        <input id="f-{{ name }}" name="{{ name }}"
+          type="{{ f.type == 'datetime' ? 'datetime-local' : f.type }}"
+          {% if f.type != 'password' %}value="{{ value }}"{% endif %}
+          {% if f.required ?? false %}required{% endif %}
+          {% if f.max ?? false %}maxlength="{{ f.max }}"{% endif %}
+          {% if f.min ?? false %}minlength="{{ f.min }}"{% endif %}
+          {% if f.placeholder ?? false %}placeholder="{{ f.placeholder }}"{% endif %}
+          {% if f.type == 'password' %}autocomplete="{{ name == 'current_password' ? 'current-password' : 'new-password' }}"{% endif %}
+          {% if f.strength ?? false %}data-password-strength aria-describedby="h-{{ name }}{{ error ? ' e-' ~ name : '' }}"{% endif %}
+          {% if f.type == 'number' %}min="1" step="1" inputmode="numeric"{% endif %}
+          {% if error %}aria-invalid="true"{% if not (f.strength ?? false) %} aria-describedby="e-{{ name }}"{% endif %}{% endif %}>
+      {% endif %}
+    {% endif %}
+    {% if f.help ?? false %}<p class="muted mt-1 text-xs">{{ f.help }}</p>{% endif %}
+    {% if f.strength ?? false %}<p class="muted mt-1 text-xs" id="h-{{ name }}" data-password-hint aria-live="polite" hidden></p>{% endif %}
+    <p class="field-error" id="e-{{ name }}" data-error-for="{{ name }}" {{ error ? '' : 'hidden' }}>{{ error }}</p>
+  </div>
+{% endmacro %}
+
+{% macro badge(value, label = null) %}
+  {% set colour = {'active': 'badge-green', 'suspended': 'badge-amber', 'owner': 'badge-blue', 'member': 'badge-green',
+    'ready': 'badge-green', 'sandbox': 'badge-blue', 'feedback_pending': 'badge-amber', 'paused': 'badge-amber',
+    'credentials_invalid': 'badge-red', 'degraded': 'badge-red',
+    'verified': 'badge-green', 'verifying': 'badge-amber', 'failing': 'badge-red',
+    'found': 'badge-green', 'missing': 'badge-amber', 'mismatch': 'badge-red', 'complete': 'badge-green', 'incomplete': 'badge-amber',
+    'complained': 'badge-red', 'hard_bounced': 'badge-red', 'invalid': 'badge-amber', 'unsubscribed': 'badge-blue',
+    'queued': 'badge-blue', 'preparing': 'badge-blue', 'sending': 'badge-amber', 'accepted': 'badge-green',
+    'suppressed': 'badge-amber', 'rejected': 'badge-red', 'failed': 'badge-red',
+    'delivered': 'badge-green', 'delayed': 'badge-amber', 'soft_bounced': 'badge-amber',
+    'received': 'badge-blue', 'processed': 'badge-green', 'unmatched': 'badge-amber',
+    'disabled': 'badge-red', 'pending': 'badge-blue', 'succeeded': 'badge-green', 'exhausted': 'badge-red',
+    'tag': 'badge-blue', 'quarantine': 'badge-amber', 'pass': 'badge-green', 'fail': 'badge-red', 'softfail': 'badge-amber', 'none': 'badge-gray',
+    'waiting_for_sign_in': 'badge-blue', 'running': 'badge-blue', 'finished': 'badge-green', 'cancelled': 'badge-gray',
+    'virus': 'badge-red', 'infected': 'badge-red', 'clean': 'badge-green', 'unscanned': 'badge-amber',
+    'scanner_ok': 'badge-green', 'scanner_unreachable': 'badge-red', 'scanner_unknown': 'badge-gray', 'scanner_off': 'badge-gray'}[value] ?? 'badge-gray' %}
+  <span class="{{ colour }} badge-dot" data-badge="{{ value }}">{{ label ?? value|capitalize }}</span>
+{% endmacro %}

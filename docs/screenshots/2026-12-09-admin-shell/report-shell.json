@@ -1,0 +1,782 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "w1440: the operator lands on the platform dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w1440: the platform dashboard has its tiles",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the platform dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Enter opens the account menu and aria-expanded follows",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the focus is on the menu's first item",
+      "ok": true,
+      "detail": {
+        "focused": "Your profile"
+      }
+    },
+    {
+      "name": "w1440: the account menu is inside the window",
+      "ok": true,
+      "detail": {
+        "left": 1128,
+        "right": 1416,
+        "top": 51.664894104003906,
+        "bottom": 374.6648941040039,
+        "w": 1440,
+        "h": 900
+      }
+    },
+    {
+      "name": "w1440: the account menu holds profile, sessions, theme and sign out",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Your profile",
+          "Sessions",
+          "Light",
+          "Dark",
+          "Same as the system",
+          "Sign out"
+        ]
+      }
+    },
+    {
+      "name": "w1440: ArrowDown moves to Sessions",
+      "ok": true,
+      "detail": {
+        "focused": "Sessions"
+      }
+    },
+    {
+      "name": "w1440: the open account menu is opaque",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Escape closes the account menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: aria-expanded is false again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the focus is back on the account button",
+      "ok": true,
+      "detail": {
+        "focused": "account-button"
+      }
+    },
+    {
+      "name": "w1440: a click outside closes the account menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Dark from the menu turns the page dark and stays on it",
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w1440: back to the system's theme",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the tenant's name opens its dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w1440: the tenant's sections are in the sidebar, the dashboard first",
+      "ok": true,
+      "detail": {
+        "sections": [
+          "Dashboard",
+          "API keys",
+          "Members",
+          "SES connections",
+          "Domains",
+          "Mail domains",
+          "Mailboxes",
+          "Mail traces",
+          "Spam",
+          "Quarantine",
+          "Messages",
+          "SMTP",
+          "Suppressions",
+          "Webhooks",
+          "Usage",
+          "Child tenants",
+          "Audit log"
+        ]
+      }
+    },
+    {
+      "name": "w1440: the tab bar across the page is gone",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the header names the tenant",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Acme is among the operator's recent tenants",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the tenant dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the sidebar search finds a tenant",
+      "ok": true,
+      "detail": {
+        "path": "/tenants"
+      }
+    },
+    {
+      "name": "w1440: the owner lands on the tenant dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w1440: the owner's sidebar has no platform pages",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the owner's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the delete dialog is inside the window",
+      "ok": true,
+      "detail": {
+        "top": 364.5,
+        "bottom": 535.5,
+        "h": 900
+      }
+    },
+    {
+      "name": "w1440: the profile page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the owner reaches the child through the parent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the viewer lands on the tenant dashboard too",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w1440: the child's owner lands on the child",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEY2CGMC4HHZFDWEQ7YAMC"
+      }
+    },
+    {
+      "name": "w1440: and sees nothing of the parent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: viewing as the owner lands on their dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w1440: the menu has the way back and no theme",
+      "ok": true,
+      "detail": {
+        "asItems": [
+          "Your profile",
+          "Sessions",
+          "Return to my account"
+        ]
+      }
+    },
+    {
+      "name": "w1440: Return brings the operator back",
+      "ok": true,
+      "detail": {
+        "path": "/users"
+      }
+    },
+    {
+      "name": "w768: the operator lands on the platform dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w768: the platform dashboard has its tiles",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the platform dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: Enter opens the account menu and aria-expanded follows",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the focus is on the menu's first item",
+      "ok": true,
+      "detail": {
+        "focused": "Your profile"
+      }
+    },
+    {
+      "name": "w768: the account menu is inside the window",
+      "ok": true,
+      "detail": {
+        "left": 456,
+        "right": 744,
+        "top": 50.878543853759766,
+        "bottom": 373.87854385375977,
+        "w": 768,
+        "h": 1024
+      }
+    },
+    {
+      "name": "w768: the account menu holds profile, sessions, theme and sign out",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Your profile",
+          "Sessions",
+          "Light",
+          "Dark",
+          "Same as the system",
+          "Sign out"
+        ]
+      }
+    },
+    {
+      "name": "w768: ArrowDown moves to Sessions",
+      "ok": true,
+      "detail": {
+        "focused": "Sessions"
+      }
+    },
+    {
+      "name": "w768: the open account menu is opaque",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: Escape closes the account menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: aria-expanded is false again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the focus is back on the account button",
+      "ok": true,
+      "detail": {
+        "focused": "account-button"
+      }
+    },
+    {
+      "name": "w768: a click outside closes the account menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: Dark from the menu turns the page dark and stays on it",
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w768: back to the system's theme",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the tenant's name opens its dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w768: the tenant's sections are in the sidebar, the dashboard first",
+      "ok": true,
+      "detail": {
+        "sections": [
+          "Dashboard",
+          "API keys",
+          "Members",
+          "SES connections",
+          "Domains",
+          "Mail domains",
+          "Mailboxes",
+          "Mail traces",
+          "Spam",
+          "Quarantine",
+          "Messages",
+          "SMTP",
+          "Suppressions",
+          "Webhooks",
+          "Usage",
+          "Child tenants",
+          "Audit log"
+        ]
+      }
+    },
+    {
+      "name": "w768: the tab bar across the page is gone",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the header names the tenant",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: Acme is among the operator's recent tenants",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the tenant dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the sidebar search finds a tenant",
+      "ok": true,
+      "detail": {
+        "path": "/tenants"
+      }
+    },
+    {
+      "name": "w768: the owner lands on the tenant dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w768: the owner's sidebar has no platform pages",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the owner's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the delete dialog is inside the window",
+      "ok": true,
+      "detail": {
+        "top": 426.5,
+        "bottom": 597.5,
+        "h": 1024
+      }
+    },
+    {
+      "name": "w768: the profile page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the owner reaches the child through the parent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the viewer lands on the tenant dashboard too",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w768: the child's owner lands on the child",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEY2CGMC4HHZFDWEQ7YAMC"
+      }
+    },
+    {
+      "name": "w768: and sees nothing of the parent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: viewing as the owner lands on their dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w768: the menu has the way back and no theme",
+      "ok": true,
+      "detail": {
+        "asItems": [
+          "Your profile",
+          "Sessions",
+          "Return to my account"
+        ]
+      }
+    },
+    {
+      "name": "w768: Return brings the operator back",
+      "ok": true,
+      "detail": {
+        "path": "/users"
+      }
+    },
+    {
+      "name": "w390: the operator lands on the platform dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w390: the platform dashboard has its tiles",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the platform dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: Enter opens the account menu and aria-expanded follows",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the focus is on the menu's first item",
+      "ok": true,
+      "detail": {
+        "focused": "Your profile"
+      }
+    },
+    {
+      "name": "w390: the account menu is inside the window",
+      "ok": true,
+      "detail": {
+        "left": 86,
+        "right": 374,
+        "top": 50,
+        "bottom": 373,
+        "w": 390,
+        "h": 844
+      }
+    },
+    {
+      "name": "w390: the account menu holds profile, sessions, theme and sign out",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Your profile",
+          "Sessions",
+          "Light",
+          "Dark",
+          "Same as the system",
+          "Sign out"
+        ]
+      }
+    },
+    {
+      "name": "w390: ArrowDown moves to Sessions",
+      "ok": true,
+      "detail": {
+        "focused": "Sessions"
+      }
+    },
+    {
+      "name": "w390: the open account menu is opaque",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: Escape closes the account menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: aria-expanded is false again",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the focus is back on the account button",
+      "ok": true,
+      "detail": {
+        "focused": "account-button"
+      }
+    },
+    {
+      "name": "w390: a click outside closes the account menu",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: Dark from the menu turns the page dark and stays on it",
+      "ok": true,
+      "detail": {
+        "theme": "dark",
+        "path": "/dashboard"
+      }
+    },
+    {
+      "name": "w390: back to the system's theme",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the tenant's name opens its dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w390: the tenant's sections are in the sidebar, the dashboard first",
+      "ok": true,
+      "detail": {
+        "sections": [
+          "Dashboard",
+          "API keys",
+          "Members",
+          "SES connections",
+          "Domains",
+          "Mail domains",
+          "Mailboxes",
+          "Mail traces",
+          "Spam",
+          "Quarantine",
+          "Messages",
+          "SMTP",
+          "Suppressions",
+          "Webhooks",
+          "Usage",
+          "Child tenants",
+          "Audit log"
+        ]
+      }
+    },
+    {
+      "name": "w390: the tab bar across the page is gone",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the header names the tenant",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: Acme is among the operator's recent tenants",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the tenant dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the open sheet is fully in view",
+      "ok": true,
+      "detail": {
+        "left": 0,
+        "right": 256,
+        "w": 390
+      }
+    },
+    {
+      "name": "w390: the Menu button says the sheet is open",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: Escape closes the sheet",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: and the Menu button says so (QA report 18)",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the focus is back on the Menu button",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the open sheet is fully in view",
+      "ok": true,
+      "detail": {
+        "left": 0,
+        "right": 256,
+        "w": 390
+      }
+    },
+    {
+      "name": "w390: the sidebar search finds a tenant",
+      "ok": true,
+      "detail": {
+        "path": "/tenants"
+      }
+    },
+    {
+      "name": "w390: the owner lands on the tenant dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w390: the owner's sidebar has no platform pages",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the owner's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the open sheet is fully in view",
+      "ok": true,
+      "detail": {
+        "left": 0,
+        "right": 256,
+        "w": 390
+      }
+    },
+    {
+      "name": "w390: the delete dialog is inside the window",
+      "ok": true,
+      "detail": {
+        "top": 336.5,
+        "bottom": 507.5,
+        "h": 844
+      }
+    },
+    {
+      "name": "w390: the profile page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the owner reaches the child through the parent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the viewer lands on the tenant dashboard too",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w390: the child's owner lands on the child",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEY2CGMC4HHZFDWEQ7YAMC"
+      }
+    },
+    {
+      "name": "w390: and sees nothing of the parent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: viewing as the owner lands on their dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9EEXXYMKDT5659AY2SE4CZ9"
+      }
+    },
+    {
+      "name": "w390: the menu has the way back and no theme",
+      "ok": true,
+      "detail": {
+        "asItems": [
+          "Your profile",
+          "Sessions",
+          "Return to my account"
+        ]
+      }
+    },
+    {
+      "name": "w390: Return brings the operator back",
+      "ok": true,
+      "detail": {
+        "path": "/users"
+      }
+    },
+    {
+      "name": "no browser dialog appeared",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

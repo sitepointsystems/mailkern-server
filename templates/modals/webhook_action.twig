@@ -1,0 +1,17 @@
+{# Send test event, Rotate secret, Pause, Resume (an endpoint) and Redeliver (a delivery): what it does, then the button. #}
+<div class="card-body" data-confirm="{{ action_key }}">
+  {% if error %}
+    <h2>{{ button }}</h2>
+    <p class="alert-error mt-3">{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>{{ heading }}</h2>
+    <p class="muted mt-2">{{ text }}</p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      {% if version %}<input type="hidden" name="_version" value="{{ version }}">{% endif %}
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="{{ danger ? 'btn-danger' : 'btn-primary' }}">{{ button }}</button>
+    </form>
+  {% endif %}
+</div>

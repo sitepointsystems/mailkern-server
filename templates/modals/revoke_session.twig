@@ -1,0 +1,9 @@
+<div class="card-body" data-confirm="revoke">
+  <h2>Sign out this session?</h2>
+  <p class="muted mt-2">The browser using it is signed out at once and has to sign in again. This cannot be undone.</p>
+  <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+    <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+    <button class="btn-danger">Sign out session</button>
+  </form>
+</div>

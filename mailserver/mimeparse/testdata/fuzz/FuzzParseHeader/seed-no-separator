@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte(" leading fold\r\nSubject : obsolete\r\nnot a field line\r\nX: y\r\n")

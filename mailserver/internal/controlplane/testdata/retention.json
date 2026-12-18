@@ -1,0 +1,8 @@
+{
+  "tenant_id": "tnt_01KBQ8ZJ2M4V7T0E9XW5Y3N6RA",
+  "trash_days": 30,
+  "junk_days": 30,
+  "mail_days": 0,
+  "hold": false,
+  "held_mailboxes": ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"]
+}

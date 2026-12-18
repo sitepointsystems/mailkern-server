@@ -1,0 +1,531 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "w1440: the owner lands on the tenant dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K682EKH51R89NXX53E4F84"
+      }
+    },
+    {
+      "name": "w1440: every tile is there, no Get started",
+      "ok": true,
+      "detail": {
+        "tiles": [
+          "sending",
+          "health",
+          "mailboxes",
+          "quarantine",
+          "traces",
+          "audit"
+        ]
+      }
+    },
+    {
+      "name": "w1440: 14 bars",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the bars are drawn, the busiest the tallest",
+      "ok": true,
+      "detail": {
+        "bars": [
+          14.41998291015625,
+          21.55999755859375,
+          10.779998779296875,
+          0,
+          0,
+          28.839996337890625,
+          37.239990234375,
+          33.600006103515625,
+          31.220001220703125,
+          3.6400146484375,
+          0,
+          42,
+          50.399993896484375,
+          8.959991455078125
+        ]
+      }
+    },
+    {
+      "name": "w1440: the shares",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: health names what needs a look",
+      "ok": true,
+      "detail": {
+        "t": [
+          "2 of 2 need a look."
+        ]
+      }
+    },
+    {
+      "name": "w1440: four mailboxes, one paused, one paused for sending",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: one message in quarantine",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: three recent traces with their outcome in words",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Rejected",
+          "Quarantined",
+          "Accepted"
+        ]
+      }
+    },
+    {
+      "name": "w1440: recent audit entries",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the owner's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: Check now is offered",
+      "ok": true,
+      "detail": {
+        "checks": 2
+      }
+    },
+    {
+      "name": "w1440: the Check now dialog is inside the window",
+      "ok": true,
+      "detail": {
+        "top": 364.5,
+        "bottom": 535.5,
+        "left": 464,
+        "right": 976,
+        "w": 1440,
+        "h": 900
+      }
+    },
+    {
+      "name": "w1440: Escape closes the dialog",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the focus is back on Check now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the dashboard in dark",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the viewer lands on the dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K682EKH51R89NXX53E4F84"
+      }
+    },
+    {
+      "name": "w1440: the viewer has no Check now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: nor quarantine or traces (for owners)",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the viewer's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the empty tenant's owner lands on its dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K686HF0D920MB5HCX50TBZ"
+      }
+    },
+    {
+      "name": "w1440: Get started with three steps to do",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the empty dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a step opens its section",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K686HF0D920MB5HCX50TBZ/mail-domains"
+      }
+    },
+    {
+      "name": "w768: the owner lands on the tenant dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K682EKH51R89NXX53E4F84"
+      }
+    },
+    {
+      "name": "w768: every tile is there, no Get started",
+      "ok": true,
+      "detail": {
+        "tiles": [
+          "sending",
+          "health",
+          "mailboxes",
+          "quarantine",
+          "traces",
+          "audit"
+        ]
+      }
+    },
+    {
+      "name": "w768: 14 bars",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the bars are drawn, the busiest the tallest",
+      "ok": true,
+      "detail": {
+        "bars": [
+          14.41998291015625,
+          21.55999755859375,
+          10.779998779296875,
+          0,
+          0,
+          28.839996337890625,
+          37.239990234375,
+          33.600006103515625,
+          31.220001220703125,
+          3.6400146484375,
+          0,
+          42,
+          50.399993896484375,
+          8.959991455078125
+        ]
+      }
+    },
+    {
+      "name": "w768: the shares",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: health names what needs a look",
+      "ok": true,
+      "detail": {
+        "t": [
+          "2 of 2 need a look."
+        ]
+      }
+    },
+    {
+      "name": "w768: four mailboxes, one paused, one paused for sending",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: one message in quarantine",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: three recent traces with their outcome in words",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Rejected",
+          "Quarantined",
+          "Accepted"
+        ]
+      }
+    },
+    {
+      "name": "w768: recent audit entries",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the owner's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: Check now is offered",
+      "ok": true,
+      "detail": {
+        "checks": 2
+      }
+    },
+    {
+      "name": "w768: the Check now dialog is inside the window",
+      "ok": true,
+      "detail": {
+        "top": 426.5,
+        "bottom": 597.5,
+        "left": 128,
+        "right": 640,
+        "w": 768,
+        "h": 1024
+      }
+    },
+    {
+      "name": "w768: Escape closes the dialog",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the focus is back on Check now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the dashboard in dark",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the viewer lands on the dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K682EKH51R89NXX53E4F84"
+      }
+    },
+    {
+      "name": "w768: the viewer has no Check now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: nor quarantine or traces (for owners)",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the viewer's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the empty tenant's owner lands on its dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K686HF0D920MB5HCX50TBZ"
+      }
+    },
+    {
+      "name": "w768: Get started with three steps to do",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the empty dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: a step opens its section",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K686HF0D920MB5HCX50TBZ/mail-domains"
+      }
+    },
+    {
+      "name": "w390: the owner lands on the tenant dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K682EKH51R89NXX53E4F84"
+      }
+    },
+    {
+      "name": "w390: every tile is there, no Get started",
+      "ok": true,
+      "detail": {
+        "tiles": [
+          "sending",
+          "health",
+          "mailboxes",
+          "quarantine",
+          "traces",
+          "audit"
+        ]
+      }
+    },
+    {
+      "name": "w390: 14 bars",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the bars are drawn, the busiest the tallest",
+      "ok": true,
+      "detail": {
+        "bars": [
+          14.41998291015625,
+          21.55999755859375,
+          10.779998779296875,
+          0,
+          0,
+          28.839996337890625,
+          37.239990234375,
+          33.600006103515625,
+          31.220001220703125,
+          3.6400146484375,
+          0,
+          42,
+          50.399993896484375,
+          8.959991455078125
+        ]
+      }
+    },
+    {
+      "name": "w390: the shares",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: health names what needs a look",
+      "ok": true,
+      "detail": {
+        "t": [
+          "2 of 2 need a look."
+        ]
+      }
+    },
+    {
+      "name": "w390: four mailboxes, one paused, one paused for sending",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: one message in quarantine",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: three recent traces with their outcome in words",
+      "ok": true,
+      "detail": {
+        "t": [
+          "Rejected",
+          "Quarantined",
+          "Accepted"
+        ]
+      }
+    },
+    {
+      "name": "w390: recent audit entries",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the owner's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: Check now is offered",
+      "ok": true,
+      "detail": {
+        "checks": 2
+      }
+    },
+    {
+      "name": "w390: the Check now dialog is inside the window",
+      "ok": true,
+      "detail": {
+        "top": 313,
+        "bottom": 531,
+        "left": 16,
+        "right": 374,
+        "w": 390,
+        "h": 844
+      }
+    },
+    {
+      "name": "w390: Escape closes the dialog",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the focus is back on Check now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the dashboard in dark",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the viewer lands on the dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K682EKH51R89NXX53E4F84"
+      }
+    },
+    {
+      "name": "w390: the viewer has no Check now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: nor quarantine or traces (for owners)",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the viewer's dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the empty tenant's owner lands on its dashboard",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K686HF0D920MB5HCX50TBZ"
+      }
+    },
+    {
+      "name": "w390: Get started with three steps to do",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the empty dashboard fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: a step opens its section",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M9K686HF0D920MB5HCX50TBZ/mail-domains"
+      }
+    },
+    {
+      "name": "no browser dialog appeared",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

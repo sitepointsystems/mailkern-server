@@ -1,0 +1,68 @@
+# Fuzzing of the mail server's parsers (M0 slice 4, docs/MAILSERVER.md section 7): 30 seconds per fuzz target,
+# weekly (Sunday 02:17 UTC) and by hand (GitHub -> Actions -> Go fuzz -> Run workflow), never on pull requests or pushes.
+#
+# The first job asks Go for the targets (`php bin/test --go-fuzz-targets`, which runs `go test -list ^Fuzz ./...`),
+# so a new FuzzXxx is picked up without editing this file. The second job runs one target per matrix entry with
+# `php bin/test --go-fuzz`, the same command a developer runs. When a target fails, the failing input Go wrote is
+# kept as a workflow artifact: add it to the package's testdata/fuzz/<target>/ so it stays a seed for ever.
+name: Go fuzz
+
+on:
+  schedule:
+    - cron: '17 2 * * 0'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: php bin/test --go-fuzz-targets
+        id: list
+        run: |
+          set -o pipefail
+          php bin/test --go-fuzz-targets | tee fuzz-targets.txt
+          tail -n 1 fuzz-targets.txt | grep -q 'MAILKERN-TESTS: status=passed'
+          echo "matrix=$(sed -n 's/^MAILKERN-FUZZ-TARGETS: //p' fuzz-targets.txt)" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    name: fuzz ${{ matrix.package }} ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: php bin/test --go-fuzz ${{ matrix.package }} ${{ matrix.target }} 30
+        env:
+          FUZZ_PACKAGE: ${{ matrix.package }}
+          FUZZ_TARGET: ${{ matrix.target }}
+        run: |
+          set -o pipefail
+          mkdir -p fuzz-corpus
+          php bin/test --go-fuzz "$FUZZ_PACKAGE" "$FUZZ_TARGET" 30 fuzz-corpus | tee fuzz-output.txt
+          tail -n 1 fuzz-output.txt | grep -q 'MAILKERN-TESTS: status=passed'
+
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: fuzz-corpus/
+          if-no-files-found: ignore
+          retention-days: 30

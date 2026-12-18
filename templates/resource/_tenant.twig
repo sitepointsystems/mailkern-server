@@ -1,0 +1,28 @@
+{# The tenant a page belongs to: breadcrumb (operators go back to Tenants; a child tenant shows its parent to operators and the parent's members), the member's role and the tenant's notices. Its sections are in the sidebar (layout.twig, work item #719). #}
+<p class="muted mb-2" data-breadcrumb>
+  {% for c in parent.crumbs ?? [] %}<a class="underline" href="{{ c.href }}">{{ c.label }}</a> / {% endfor %}{{ parent.name }}
+  {% if parent.role %}<span class="badge-gray ml-2" data-role>{{ parent.role|capitalize }}</span>{% endif %}
+</p>
+{% if parent.notices is defined and parent.notices %}
+  {# Work item #304: what Mailkern has to tell the tenant's owners, until it is dismissed or resolved. #}
+  {% set back = (parent.tabs|filter(t => t.key == parent.tab)|first).href ?? '' %}
+  <div class="mb-4 space-y-2" data-notices>
+    {% for n in parent.notices %}
+      <div class="flex flex-col gap-3 rounded-md border border-warn-border bg-warn-bg px-4 py-3 text-sm text-warn-fg sm:flex-row sm:items-start sm:justify-between" role="status" data-notice="{{ n.id }}">
+        <div class="min-w-0 flex-1 break-words">
+          <p class="font-semibold" data-notice-title>{{ n.title }}</p>
+          <p class="mt-1" data-notice-body>{{ n.body }}</p>
+          <p class="mt-1 text-xs opacity-80">{{ n.created_at|when }}{% if n.email.state == 'sent' %} · also sent by e-mail to the owners{% endif %}</p>
+        </div>
+        <div class="flex shrink-0 gap-2">
+          <a class="btn-secondary btn-sm" href="{{ n.href }}" data-notice-open>Open endpoint</a>
+          <form method="post" action="{{ n.dismiss }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+            <input type="hidden" name="return" value="{{ back }}">
+            <button class="btn-ghost btn-sm" data-notice-dismiss>Dismiss</button>
+          </form>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}

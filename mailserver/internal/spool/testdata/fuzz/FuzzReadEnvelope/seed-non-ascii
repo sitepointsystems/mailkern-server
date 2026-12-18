@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"version\":1,\"id\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ\",\"helo\":\"caf\xc3\xa9\",\"mail_from\":\"\xff\xfe@example.org\",\"recipients\":[\"\\u00e6@example.com\"]}")

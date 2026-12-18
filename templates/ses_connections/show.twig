@@ -1,0 +1,55 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One SES connection: its state and what to do next, what the last check read from AWS, and the IAM policy. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">SES connections</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h1>{{ connection.name }}</h1>
+      <p class="muted mt-1"><code class="text-xs">{{ connection.id }}</code> · {{ connection.region }}</p>
+    </div>
+    {% if can_write %}
+      <div class="flex gap-2">
+        <a href="{{ at }}/edit" class="btn-secondary">Edit</a>
+        <form method="post" action="{{ at }}/check" data-check-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <button class="btn-primary">Check now</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card mb-4" data-state="{{ connection.state }}"><div class="card-body">
+    <div class="flex flex-wrap items-center gap-3">
+      {{ ui.badge(connection.state, state_label) }}
+      <p data-state-reason>{{ connection.state_reason }}</p>
+    </div>
+    {% if connection.last_error %}<div class="alert-error mt-3" role="alert" data-last-error>Last check: {{ connection.last_error }}</div>{% endif %}
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">What the last check found</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-facts>
+      <div><dt class="muted">Last checked</dt><dd>{{ connection.last_checked_at ? connection.last_checked_at|when : 'Not yet' }}</dd></div>
+      <div><dt class="muted">Access key ID</dt><dd>{% if connection.access_key_id %}<code class="text-xs break-all">{{ connection.access_key_id }}</code>{% else %}None yet{% endif %}</dd></div>
+      <div><dt class="muted">AWS account</dt><dd>{{ connection.aws_account_id ?? 'Not known yet' }}</dd></div>
+      <div><dt class="muted">Sandbox</dt><dd>{{ connection.sandbox is null ? 'Not known yet' : (connection.sandbox ? 'Yes, sending only to verified addresses' : 'No, production access') }}</dd></div>
+      <div><dt class="muted">Sending enabled by AWS</dt><dd>{{ connection.sending_enabled is null ? 'Not known yet' : (connection.sending_enabled ? 'Yes' : 'No') }}</dd></div>
+      <div><dt class="muted">Sent in the last 24 hours</dt><dd>{% if connection.quota.max_24h_send is not null %}{{ connection.quota.sent_last_24h ?? 0 }} of {{ connection.quota.max_24h_send }}{% else %}Not known yet{% endif %}</dd></div>
+      <div><dt class="muted">Maximum send rate</dt><dd>{{ connection.quota.max_send_rate is not null ? connection.quota.max_send_rate ~ ' per second' : 'Not known yet' }}</dd></div>
+      <div><dt class="muted">Configuration set</dt><dd><code class="text-xs">{{ connection.configuration_set }}</code></dd></div>
+      <div class="sm:col-span-2"><dt class="muted">Feedback topic (SNS)</dt><dd>{% if connection.sns_topic_arn %}<code class="text-xs break-all">{{ connection.sns_topic_arn }}</code>{% else %}Not set up yet{% endif %}</dd></div>
+      <div data-feedback-subscription="{{ connection.feedback_subscription }}"><dt class="muted">Feedback subscription</dt><dd>
+        {% if connection.feedback_subscription == 'confirmed' %}Confirmed {{ connection.feedback_confirmed_at|when }}: bounces and complaints arrive
+        {% elseif connection.feedback_subscription == 'pending_confirmation' %}Asked {{ connection.feedback_subscribed_at|when }}, waiting for Amazon SNS to confirm
+        {% else %}Not subscribed yet: a check subscribes Mailkern once the topic exists and Mailkern's public address is known{% endif %}
+        {% if feedback_events_href %} · <a class="underline" href="{{ feedback_events_href }}">Feedback events</a>{% endif %}
+      </dd></div>
+      <div><dt class="muted">Paused</dt><dd>{{ connection.paused ? 'Yes' : 'No' }}{% if connection.paused_reason %}<span class="block text-sm" data-paused-reason>{{ connection.paused_reason }}</span>{% endif %}</dd></div>
+      <div><dt class="muted">Secret access key</dt><dd>{{ connection.has_secret ? 'Stored encrypted; it cannot be shown' : 'None' }}</dd></div>
+    </dl>
+  </div></div>
+
+  {{ include('ses_connections/_policy.twig') }}
+{% endblock %}

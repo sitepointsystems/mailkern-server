@@ -1,0 +1,64 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One message: who, what and where it stands, then its timeline (each call to SES and each event, oldest first). Actions sit in the kebab menu. #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Messages</a></p>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="break-words">{{ message.subject }}</h1>
+      <p class="muted mt-1"><code class="text-xs">{{ message.id }}</code>{% if message.deleted_at %} · <span class="badge-gray" data-deleted>Deleted {{ message.deleted_at|when }} by {{ message.deleted_by }}</span>{% endif %}</p>
+    </div>
+    {% if menu.links or menu.actions %}{{ ui.kebab_button('message', message.to ?? message.id) }}{% endif %}
+  </div>
+
+  <div class="card mb-4" data-state="{{ message.state }}"><div class="card-body">
+    <div class="flex flex-wrap items-center gap-3">
+      {{ ui.badge(message.state, state_label) }}
+      {# The reason only where it says more than the state does (QA report 21: not "Cancelled" and then "cancelled"). #}
+      {% if reason_label %}<span class="muted text-sm" data-reason>{{ reason_label }}</span>{% endif %}
+    </div>
+    {% if message.last_error %}<p class="mt-3 {{ message.state in ['failed', 'rejected'] ? 'alert-error' : '' }}" data-last-error>{{ message.last_error }}</p>{% endif %}
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Message</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-facts>
+      <div><dt class="muted">To</dt><dd class="break-all">{{ message.to ?? 'Cannot be read (the server key changed)' }}</dd></div>
+      <div><dt class="muted">From</dt><dd class="break-all">{% if domain_href %}<a class="underline" href="{{ domain_href }}">{{ message.from }}</a>{% else %}{{ message.from }}{% endif %}</dd></div>
+      <div><dt class="muted">Submitted</dt><dd>{{ message.created_at|when }} by {{ message.created_by }}</dd></div>
+      <div><dt class="muted">Send at</dt><dd>{{ message.scheduled_at ? message.scheduled_at|when : 'As soon as possible' }}</dd></div>
+      <div><dt class="muted">Accepted by SES</dt><dd data-accepted>{{ message.accepted_at ? message.accepted_at|when : (message.state in ['queued', 'preparing', 'sending'] ? 'Not yet' : 'No: it was not sent') }}</dd></div>
+      <div><dt class="muted">SES message id</dt><dd>{% if message.provider_message_id %}<code class="text-xs break-all">{{ message.provider_message_id }}</code>{% else %}None yet{% endif %}</dd></div>
+      <div><dt class="muted">Calls to SES</dt><dd>{{ message.attempts }}</dd></div>
+      <div><dt class="muted">Size</dt><dd>{{ (message.size_bytes / 1024)|round(1) }} KB</dd></div>
+      <div><dt class="muted">Submission</dt><dd><code class="text-xs">{{ message.submission_id }}</code></dd></div>
+      {% if trace_href %}<div><dt class="muted">Mail trace</dt><dd><a class="underline" href="{{ trace_href }}" data-trace-link><code class="text-xs">{{ message.trace_id }}</code></a></dd></div>{% endif %}
+      <div><dt class="muted">Tags</dt><dd data-tags>{% for name, value in tags %}<span class="badge-gray mr-1">{{ name }}={{ value }}</span>{% else %}None{% endfor %}</dd></div>
+    </dl>
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">Timeline</h2>
+    <p class="muted mb-3 text-sm">Everything that happened to this message, oldest first. Kept as it was written.</p>
+    {% if timeline is empty %}
+      <p class="muted" data-no-timeline>Nothing yet.</p>
+    {% else %}
+      <ol class="space-y-3" data-timeline>
+        {% for item in timeline %}
+          <li class="border-l-2 {{ item.kind == 'attempt' ? 'border-brand-300' : 'border-ink-200' }} pl-3" data-timeline-item="{{ item.type }}">
+            <p class="text-sm"><span class="font-medium">{{ timeline_labels[item.type] ?? item.type }}</span>{% if item.attempt %} <span class="muted">(call {{ item.attempt }})</span>{% endif %} <span class="muted whitespace-nowrap">· {{ item.at|when }}</span></p>
+            {% if item.error_category %}<p class="muted text-xs">Error: {{ item.error_category }}</p>{% endif %}
+            {% for key, value in item.detail %}
+              <p class="muted text-xs break-all">{{ key|replace({'_': ' '})|capitalize }}: {{ value is iterable ? value|join(', ') : value }}</p>
+            {% endfor %}
+          </li>
+        {% endfor %}
+      </ol>
+    {% endif %}
+  </div></div>
+{% endblock %}
+
+{% block menus %}
+  {% if menu.links or menu.actions %}{{ ui.kebab_menu('message', message.to ?? message.id, menu.links, menu.actions) }}{% endif %}
+{% endblock %}

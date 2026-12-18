@@ -1,0 +1,36 @@
+{
+  "reports": [
+    {
+      "id": "rpt_01KC0Q3W5Z9N7RB4XAV2D6HJTM",
+      "kind": "failed",
+      "mailbox": "one@mail.example.com",
+      "recipient": "friend@example.net",
+      "status": "5.1.1",
+      "diagnostic": "smtp; 550 5.1.1 user unknown",
+      "occurred_at": "2026-12-06T11:59:00.000Z",
+      "message": {
+        "id": "msg_01KC0Q3W5Z9N7RB4XAV2D6HJTN",
+        "message_id": "<tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.1@mail.example.com>",
+        "subject": "Hello",
+        "sent_at": "2026-12-06T11:00:00.000Z"
+      },
+      "headers": "From: one@mail.example.com\r\nTo: friend@example.net\r\nSubject: Hello\r\n"
+    },
+    {
+      "id": "rpt_01KC0Q3W5Z9N7RB4XAV2D6HJTP",
+      "kind": "delayed",
+      "mailbox": "one@mail.example.com",
+      "recipient": "slow@example.org",
+      "status": "4.0.0",
+      "diagnostic": null,
+      "occurred_at": "2026-12-07T12:00:00.000Z",
+      "message": {
+        "id": "msg_01KC0Q3W5Z9N7RB4XAV2D6HJTQ",
+        "message_id": "",
+        "subject": "",
+        "sent_at": "2026-12-06T11:00:00.000Z"
+      },
+      "headers": null
+    }
+  ]
+}

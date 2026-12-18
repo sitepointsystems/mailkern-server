@@ -1,0 +1,51 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * The container health checks. Core PHP only: no sockets extension, no database or Redis client, so a
+ * check never hangs on a dependency and never reports a dependency's outage as the container's own.
+ *
+ *   php bin/healthcheck tcp 127.0.0.1:8080 127.0.0.1:9000    every target accepts a TCP connection
+ *   php bin/healthcheck heartbeat worker [max-age-seconds]   the role's heartbeat file is fresh (default 300)
+ *
+ * Exit 0 when healthy, 1 when not, 2 on a usage error. One line on stdout says why.
+ */
+
+require dirname(__DIR__) . '/src/Health/TcpProbe.php';
+require dirname(__DIR__) . '/src/Health/Heartbeat.php';
+
+use Mailkern\Health\Heartbeat;
+use Mailkern\Health\TcpProbe;
+
+$mode = $argv[1] ?? '';
+$args = array_slice($argv, 2);
+
+try {
+    if ($mode === 'tcp' && $args !== []) {
+        foreach ($args as $target) {
+            [$host, $port] = TcpProbe::parseTarget($target);
+            if (!TcpProbe::accepts($host, $port)) {
+                echo "unhealthy: nothing accepts connections on $target\n";
+                exit(1);
+            }
+        }
+        echo 'healthy: ' . implode(', ', $args) . " accept connections\n";
+        exit(0);
+    }
+    if ($mode === 'heartbeat' && count($args) >= 1 && count($args) <= 2) {
+        $maxAge = isset($args[1]) && ctype_digit($args[1]) ? (int) $args[1] : 300;
+        if (!Heartbeat::forRole($args[0])->isFresh($maxAge)) {
+            echo "unhealthy: the {$args[0]} heartbeat is missing or older than {$maxAge}s\n";
+            exit(1);
+        }
+        echo "healthy: the {$args[0]} heartbeat is fresh\n";
+        exit(0);
+    }
+} catch (\InvalidArgumentException $e) {
+    echo 'usage error: ' . $e->getMessage() . "\n";
+    exit(2);
+}
+echo "usage: healthcheck tcp HOST:PORT [HOST:PORT...] | healthcheck heartbeat ROLE [MAX_AGE_SECONDS]\n";
+exit(2);

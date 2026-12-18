@@ -1,0 +1,13 @@
+{
+  "events": [
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345", "seq": 1, "at": "2026-12-06T12:00:00.000001Z", "event": "connected", "data": {"remote_ip": "192.0.2.10", "remote_port": 40123, "listener": "0.0.0.0:25", "submission": false, "tls": false}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345", "seq": 2, "at": "2026-12-06T12:00:00.1Z", "event": "helo", "data": {"name": "client.example.net", "esmtp": true}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345.1", "seq": 1, "at": "2026-12-06T12:00:00.2Z", "event": "mail_from", "address": "friend@example.net", "data": {"null": false, "body": "8BITMIME", "declared_size": 0}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345.1", "seq": 2, "at": "2026-12-06T12:00:00.3Z", "event": "rcpt", "address": "one@mail.example.com", "data": {"code": 250, "status": "2.1.5", "reason": "OK"}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345.1", "seq": 3, "at": "2026-12-06T12:00:00.4Z", "event": "rcpt", "address": "nobody@mail.example.com", "data": {"code": 550, "status": "5.1.1", "reason": "No such user here"}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345.1", "seq": 4, "at": "2026-12-06T12:00:01Z", "event": "data_received", "data": {"size": 1234}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345.1", "seq": 5, "at": "2026-12-06T12:00:01.1Z", "event": "spam_verdict", "data": {"score": "1.5", "rules": [{"rule": "MISSING_DATE", "score": "1.5"}], "outcome": "tag", "thresholds": {"tag": "1.0", "quarantine": "10.0", "reject": "20.0"}, "header_fields": 8, "defects": [], "message_id": "trace-example@client.example.net"}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345.1", "seq": 6, "at": "2026-12-06T12:00:01.2Z", "event": "accepted", "data": {"code": 250, "status": "2.0.0", "reason": "OK queued as tr_ABCDEFGHIJKLMNOPQRSTUV2345.1"}},
+    {"trace_id": "tr_ABCDEFGHIJKLMNOPQRSTUV2345.1", "seq": 1048576, "at": "2026-12-06T12:00:02Z", "event": "stored", "tenant": "unknown-store-id", "data": {"folder": "Junk", "uid": 1, "blob_size": 1400, "mailbox": "unknown-mailbox-store-id"}}
+  ]
+}

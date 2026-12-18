@@ -1,0 +1,459 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "w1440: without a picture the header shows the initials",
+      "ok": true,
+      "detail": {
+        "text": "OO"
+      }
+    },
+    {
+      "name": "w1440: the profile has the picture card with its upload",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: nothing to remove yet",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the profile fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: a GIF is refused in the page",
+      "ok": true,
+      "detail": {
+        "text": "Only PNG, JPEG and WebP pictures can be used."
+      }
+    },
+    {
+      "name": "w1440: the refused file is taken out of the field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: choosing a PNG shows its preview and clears the error",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the preview is a round 96 px disc",
+      "ok": true,
+      "detail": {
+        "src": "data:image/png;base64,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",
+        "w": 900,
+        "h": 600,
+        "shown": 96
+      }
+    },
+    {
+      "name": "w1440: Save goes back to the profile with a toast",
+      "ok": true,
+      "detail": {
+        "path": "/profile"
+      }
+    },
+    {
+      "name": "w1440: the header shows the picture, loaded at 256 by 256",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/0312602599a6adb2",
+        "w": 256,
+        "h": 256,
+        "shown": 32
+      }
+    },
+    {
+      "name": "w1440: the profile shows the saved picture",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/0312602599a6adb2",
+        "w": 256,
+        "h": 256,
+        "shown": 96
+      }
+    },
+    {
+      "name": "w1440: Remove is offered now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the profile with a picture fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: the picture is WebP, cached privately for a year",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "headers": {
+          "cache-control": "private, max-age=31536000, immutable",
+          "content-disposition": "inline; filename=\"picture.webp\"",
+          "content-security-policy": "default-src 'none'",
+          "content-type": "image/webp",
+          "date": "Thu, 10 Dec 2026 05:16:50 GMT",
+          "host": "mailkern-proof-fa2586b3-web:8000",
+          "x-content-type-options": "nosniff",
+          "x-request-id": "bde69db1b3513e0f"
+        }
+      }
+    },
+    {
+      "name": "w1440: the account menu shows the picture",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/0312602599a6adb2",
+        "w": 256,
+        "h": 256,
+        "shown": 40
+      }
+    },
+    {
+      "name": "w1440: a tenant page shows the picture in the header",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/0312602599a6adb2",
+        "w": 256,
+        "h": 256,
+        "shown": 32
+      }
+    },
+    {
+      "name": "w1440: the tenant page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w1440: without a session the picture URL leads to sign-in",
+      "ok": true,
+      "detail": {
+        "path": "/sign-in"
+      }
+    },
+    {
+      "name": "w1440: Remove brings the initials back",
+      "ok": true,
+      "detail": {
+        "text": "OO"
+      }
+    },
+    {
+      "name": "w1440: the old picture URL is gone on the server",
+      "ok": true,
+      "detail": {
+        "gone": 404
+      }
+    },
+    {
+      "name": "w768: without a picture the header shows the initials",
+      "ok": true,
+      "detail": {
+        "text": "OO"
+      }
+    },
+    {
+      "name": "w768: the profile has the picture card with its upload",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: nothing to remove yet",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the profile fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: a GIF is refused in the page",
+      "ok": true,
+      "detail": {
+        "text": "Only PNG, JPEG and WebP pictures can be used."
+      }
+    },
+    {
+      "name": "w768: the refused file is taken out of the field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: choosing a PNG shows its preview and clears the error",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the preview is a round 96 px disc",
+      "ok": true,
+      "detail": {
+        "src": "data:image/png;base64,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",
+        "w": 900,
+        "h": 600,
+        "shown": 96
+      }
+    },
+    {
+      "name": "w768: Save goes back to the profile with a toast",
+      "ok": true,
+      "detail": {
+        "path": "/profile"
+      }
+    },
+    {
+      "name": "w768: the header shows the picture, loaded at 256 by 256",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/f8aaad1749dea566",
+        "w": 256,
+        "h": 256,
+        "shown": 32
+      }
+    },
+    {
+      "name": "w768: the profile shows the saved picture",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/f8aaad1749dea566",
+        "w": 256,
+        "h": 256,
+        "shown": 96
+      }
+    },
+    {
+      "name": "w768: Remove is offered now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the profile with a picture fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: the picture is WebP, cached privately for a year",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "headers": {
+          "cache-control": "private, max-age=31536000, immutable",
+          "content-disposition": "inline; filename=\"picture.webp\"",
+          "content-security-policy": "default-src 'none'",
+          "content-type": "image/webp",
+          "date": "Thu, 10 Dec 2026 05:17:02 GMT",
+          "host": "mailkern-proof-fa2586b3-web:8000",
+          "x-content-type-options": "nosniff",
+          "x-request-id": "6907bc983404107e"
+        }
+      }
+    },
+    {
+      "name": "w768: the account menu shows the picture",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/f8aaad1749dea566",
+        "w": 256,
+        "h": 256,
+        "shown": 40
+      }
+    },
+    {
+      "name": "w768: a tenant page shows the picture in the header",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/f8aaad1749dea566",
+        "w": 256,
+        "h": 256,
+        "shown": 32
+      }
+    },
+    {
+      "name": "w768: the tenant page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w768: without a session the picture URL leads to sign-in",
+      "ok": true,
+      "detail": {
+        "path": "/sign-in"
+      }
+    },
+    {
+      "name": "w768: Remove brings the initials back",
+      "ok": true,
+      "detail": {
+        "text": "OO"
+      }
+    },
+    {
+      "name": "w768: the old picture URL is gone on the server",
+      "ok": true,
+      "detail": {
+        "gone": 404
+      }
+    },
+    {
+      "name": "w390: without a picture the header shows the initials",
+      "ok": true,
+      "detail": {
+        "text": "OO"
+      }
+    },
+    {
+      "name": "w390: the profile has the picture card with its upload",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: nothing to remove yet",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the profile fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: a GIF is refused in the page",
+      "ok": true,
+      "detail": {
+        "text": "Only PNG, JPEG and WebP pictures can be used."
+      }
+    },
+    {
+      "name": "w390: the refused file is taken out of the field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: choosing a PNG shows its preview and clears the error",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the preview is a round 96 px disc",
+      "ok": true,
+      "detail": {
+        "src": "data:image/png;base64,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",
+        "w": 900,
+        "h": 600,
+        "shown": 96
+      }
+    },
+    {
+      "name": "w390: Save goes back to the profile with a toast",
+      "ok": true,
+      "detail": {
+        "path": "/profile"
+      }
+    },
+    {
+      "name": "w390: the header shows the picture, loaded at 256 by 256",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/c7dc9db6f5252b6d",
+        "w": 256,
+        "h": 256,
+        "shown": 32
+      }
+    },
+    {
+      "name": "w390: the profile shows the saved picture",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/c7dc9db6f5252b6d",
+        "w": 256,
+        "h": 256,
+        "shown": 96
+      }
+    },
+    {
+      "name": "w390: Remove is offered now",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the profile with a picture fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: the picture is WebP, cached privately for a year",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "headers": {
+          "cache-control": "private, max-age=31536000, immutable",
+          "content-disposition": "inline; filename=\"picture.webp\"",
+          "content-security-policy": "default-src 'none'",
+          "content-type": "image/webp",
+          "date": "Thu, 10 Dec 2026 05:17:14 GMT",
+          "host": "mailkern-proof-fa2586b3-web:8000",
+          "x-content-type-options": "nosniff",
+          "x-request-id": "a6f7e5a321da9e21"
+        }
+      }
+    },
+    {
+      "name": "w390: the account menu shows the picture",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/c7dc9db6f5252b6d",
+        "w": 256,
+        "h": 256,
+        "shown": 40
+      }
+    },
+    {
+      "name": "w390: a tenant page shows the picture in the header",
+      "ok": true,
+      "detail": {
+        "src": "/profile/picture/c7dc9db6f5252b6d",
+        "w": 256,
+        "h": 256,
+        "shown": 32
+      }
+    },
+    {
+      "name": "w390: the tenant page fits",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "w390: without a session the picture URL leads to sign-in",
+      "ok": true,
+      "detail": {
+        "path": "/sign-in"
+      }
+    },
+    {
+      "name": "w390: Remove brings the initials back",
+      "ok": true,
+      "detail": {
+        "text": "OO"
+      }
+    },
+    {
+      "name": "w390: the old picture URL is gone on the server",
+      "ok": true,
+      "detail": {
+        "gone": 404
+      }
+    },
+    {
+      "name": "no browser dialog appeared",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

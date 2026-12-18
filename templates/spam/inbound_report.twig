@@ -1,0 +1,68 @@
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One DMARC or TLS report read in (M6.5): who reported, about which domain and time, the totals and the rows. Every value came from another server's report: shown as text, never as a link. #}
+{% block content %}
+  {{ include('resource/_tenant.twig') }}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Spam</a></p>
+  <div class="mb-6">
+    <h1 class="break-words" data-heading>{{ kind_label }} report for {{ report.policy_domain }}</h1>
+    <p class="muted mt-1">From <span class="break-all" data-org>{{ report.org_name }}</span> · {{ report.begin_at|when }} to {{ report.end_at|when }} · arrived in <span class="break-all" data-mailbox>{{ report.mailbox_address }}</span></p>
+  </div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">Summary</h2>
+    <p class="muted mb-3 text-xs">As the reporting server says. A report is another server's account of the mail it saw; it is not checked against your own records.</p>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-3" data-summary>
+      <div><dt class="muted">{{ report.kind == 'dmarc' ? 'Messages' : 'Sessions' }}</dt><dd class="tabular-nums" data-total>{{ report.messages }}</dd></div>
+      <div><dt class="muted">{{ report.kind == 'dmarc' ? 'Passed DMARC' : 'Encrypted' }}</dt><dd class="tabular-nums" data-passed>{{ report.passed }}</dd></div>
+      <div><dt class="muted">Failed</dt><dd class="tabular-nums" data-failed>{{ report.failed }}</dd></div>
+      <div><dt class="muted">{{ report.kind == 'dmarc' ? 'Published policy' : 'Policy' }}</dt><dd>{{ report.policy ?: '—' }}</dd></div>
+      <div><dt class="muted">Report id</dt><dd class="break-all">{{ report.report_id }}</dd></div>
+      <div><dt class="muted">{{ report.kind == 'dmarc' ? 'Records' : 'Failure details' }}</dt><dd class="tabular-nums">{{ report.records }}{% if report.skipped > 0 %} ({{ report.skipped }} out of their form, not counted){% endif %}</dd></div>
+    </dl>
+    {% if report.kind == 'dmarc' %}
+      <p class="muted mt-3 text-xs">Passed means DKIM or SPF passed and was aligned with the From domain, as the reporting server evaluated it.</p>
+    {% endif %}
+  </div></div>
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">{{ report.kind == 'dmarc' ? 'Sending servers' : 'Failures' }}</h2>
+    {% if report.rows is empty %}
+      <p class="muted text-sm" data-rows-empty>{{ report.kind == 'dmarc' ? 'The report lists no servers.' : 'No failures were reported.' }}</p>
+    {% else %}
+      <p class="muted mb-3 text-xs">Largest first.{% if report.rows_dropped > 0 %} {{ report.rows_dropped }} more rows are not kept: at most 500 are.{% endif %}</p>
+      <div class="overflow-x-auto">
+        <table class="table" data-rows>
+          {% if report.kind == 'dmarc' %}
+            <thead><tr><th scope="col">Server IP</th><th scope="col">Messages</th><th scope="col">Disposition</th><th scope="col">DKIM</th><th scope="col">SPF</th><th scope="col">From domain</th></tr></thead>
+            <tbody>
+            {% for row in report.rows %}
+              <tr data-row>
+                <td class="tabular-nums">{{ row.source_ip ?? '—' }}</td>
+                <td class="tabular-nums">{{ row.count }}</td>
+                <td>{{ row.disposition ?? '—' }}</td>
+                <td>{{ ui.badge(row.dkim is defined and row.dkim == 'pass' ? 'delivered' : 'rejected', row.dkim ?? '—') }}</td>
+                <td>{{ ui.badge(row.spf is defined and row.spf == 'pass' ? 'delivered' : 'rejected', row.spf ?? '—') }}</td>
+                <td class="break-all">{{ row.header_from ?? '—' }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          {% else %}
+            <thead><tr><th scope="col">Result</th><th scope="col">Sessions</th><th scope="col">Sending server</th><th scope="col">Receiving MX</th><th scope="col">Receiving IP</th></tr></thead>
+            <tbody>
+            {% for row in report.rows %}
+              <tr data-row>
+                <td>{{ row.result ?? '—' }}</td>
+                <td class="tabular-nums">{{ row.count }}</td>
+                <td class="tabular-nums">{{ row.source_ip ?? '—' }}</td>
+                <td class="break-all">{{ row.receiving_mx ?? '—' }}</td>
+                <td class="tabular-nums">{{ row.receiving_ip ?? '—' }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          {% endif %}
+        </table>
+      </div>
+    {% endif %}
+  </div></div>
+{% endblock %}

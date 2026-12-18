@@ -1,0 +1,88 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Operator commands, run on the server (in the web container).
+ *
+ *   php bin/mailkern user:create-operator EMAIL "NAME"
+ *       Creates a platform operator and prints an initial password to sign in with (change it under
+ *       Your profile). This is how the first person gets into a new installation. Further users are
+ *       created in the admin UI, the API or MCP.
+ *
+ *   php bin/mailkern mail:demo-setup DOMAIN ["TENANT NAME"] [MAILBOX ...]
+ *       The demo's mail setup (work item #417): the tenant (default MailKern), DOMAIN as its mail domain,
+ *       and mailboxes in it (default demo1 and demo2). Running it again reuses what exists. A new mailbox
+ *       gets a generated password, printed here once and stored only as its hash; an existing mailbox
+ *       keeps its password, which is not printed. Change a password in the admin UI, the API or MCP.
+ *
+ *   php bin/mailkern demo:control-plane-seed
+ *       The control-plane demo (work item #1490): the fictional tenant Brightlane with three .example mail
+ *       domains (DNS checked against a made-up zone, never the network), mailboxes, members of each role, a
+ *       litigation hold, two Microsoft 365 imports (one with the Online Archive) and their audit log. For the
+ *       marketing screenshots. No password is printed: the demo's people and mailboxes get passwords that are
+ *       thrown away. Running it again changes nothing that exists.
+ */
+
+use Mailkern\Kernel\Failure;
+use Mailkern\Kernel\Services;
+use Mailkern\MailServer\DemoSetup;
+use Mailkern\Tenancy\Actor;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$command = $argv[1] ?? '';
+$usage = "usage: php bin/mailkern user:create-operator EMAIL \"NAME\"\n"
+    . "       php bin/mailkern mail:demo-setup DOMAIN [\"TENANT NAME\"] [MAILBOX ...]\n"
+    . "       php bin/mailkern demo:control-plane-seed\n";
+if (!($command === 'user:create-operator' && count($argv) === 4) && !($command === 'mail:demo-setup' && count($argv) >= 3) && !($command === 'demo:control-plane-seed' && count($argv) === 2)) {
+    fwrite(STDERR, $usage);
+    exit(2);
+}
+
+try {
+    $services = Services::fromEnvironment();
+    if ($command === 'demo:control-plane-seed') {
+        $result = $services->controlPlaneDemo()->run();
+        echo "Tenant Brightlane ({$result['tenant']}): {$result['mailboxes']} mailboxes.\n";
+        foreach ($result['domains'] as $domain => $status) {
+            echo "Mail domain $domain: DNS $status.\n";
+        }
+        echo 'Members: ' . implode(', ', $result['members']) . ".\n";
+        echo "Litigation hold on {$result['hold']}.\n";
+        echo 'Microsoft 365 imports: ' . implode(', ', $result['imports']) . ".\n";
+        echo "All of it is fictional. No password was printed or kept in clear.\n";
+        exit(0);
+    }
+    if ($command === 'mail:demo-setup') {
+        $result = $services->demoSetup()->run($argv[2], $argv[3] ?? DemoSetup::DEFAULT_TENANT, count($argv) > 4 ? array_slice($argv, 4) : DemoSetup::DEFAULT_MAILBOXES);
+        echo ($result['tenant']['created'] ? 'Created' : 'Found') . " tenant {$result['tenant']['name']} ({$result['tenant']['id']}).\n";
+        echo ($result['domain']['created'] ? 'Added' : 'Found') . " mail domain {$result['domain']['domain']} ({$result['domain']['id']}).\n";
+        foreach ($result['mailboxes'] as $mailbox) {
+            echo $mailbox['password'] === null
+                ? "Found mailbox {$mailbox['address']} ({$mailbox['id']}); its password is unchanged.\n"
+                : "Added mailbox {$mailbox['address']} ({$mailbox['id']}). Password: {$mailbox['password']}\n";
+        }
+        echo "New passwords are shown only now. Mail clients log in with the address and the password.\n";
+        exit(0);
+    }
+    // No password given: Mailkern makes an initial password, shown here once, to be replaced at first sign-in.
+    $created = $services->userService()->createAccount(Actor::system(), [
+        'email' => $argv[2],
+        'name' => $argv[3],
+        'is_operator' => true,
+    ]);
+    $user = $created->user;
+    echo "Created operator {$user->email} ({$user->publicId}).\n";
+    echo "Initial password: {$created->initialPassword}\n";
+    echo "It is shown only now. At the first sign-in you choose your own password.\n";
+    exit(0);
+} catch (Failure $failure) {
+    $details = array_map(static fn (array $e): string => '  ' . ltrim($e['pointer'], '/') . ': ' . $e['message'], $failure->extra['errors'] ?? []);
+    fwrite(STDERR, 'mailkern: ' . $failure->detail . "\n" . implode("\n", $details) . ($details === [] ? '' : "\n"));
+    exit(1);
+} catch (\Throwable $e) {
+    fwrite(STDERR, 'mailkern: ' . $e::class . ': ' . $e->getMessage() . "\n");
+    exit(1);
+}

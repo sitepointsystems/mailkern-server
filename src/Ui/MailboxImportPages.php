@@ -1,0 +1,310 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+namespace Mailkern\Ui;
+
+use Mailkern\Api\ApiResult;
+use Mailkern\Http\Request;
+use Mailkern\Http\Response;
+use Mailkern\MailServer\Import\MailServerMicrosoft365Source;
+use Mailkern\Tenancy\Scope;
+
+/**
+ * "Import mail" on a mailbox (M8.5 slice I4, work item #898): the page where the tenant's owners bring a mailbox's mail
+ * over from Microsoft 365 or another IMAP server, all through the API (mailbox_imports.*), which only owners reach.
+ *
+ * - With no import under way it shows the form: Microsoft 365 (a sign-in with a code) or an IMAP server (host, port,
+ *   user name, password).
+ * - While a Microsoft 365 import waits for its sign-in, it shows the code, where to enter it and until when, with a
+ *   copy button.
+ * - While an import is queued, running or paused, it shows its progress (folders done of all, messages, bytes, errors)
+ *   and its last error, and Pause, Resume and Cancel (Cancel behind a modal). The page reloads itself every few
+ *   seconds while something is happening.
+ * - When the last one has ended: a report of it (what came over, the errors, why it ended) and "Catch up", which starts
+ *   the same import again; the engine's ledger in the mailbox keeps anything from being stored twice, so only what is
+ *   new at the source comes over. For IMAP the password is asked again: it was dropped when the import ended.
+ *
+ * Below, every import of the mailbox, newest first. An error is the engine's own description, never content of a
+ * message; a password typed into the form is never put back into the page.
+ */
+final class MailboxImportPages
+{
+    public const array SOURCE_LABELS = ['microsoft_365' => 'Microsoft 365', 'imap' => 'IMAP server'];
+
+    public const array STATE_LABELS = [
+        'waiting_for_sign_in' => 'Waiting for the sign-in',
+        'queued' => 'Queued',
+        'running' => 'Running',
+        'paused' => 'Paused',
+        'finished' => 'Finished',
+        'cancelled' => 'Cancelled',
+        'failed' => 'Failed',
+    ];
+
+    /** What a state_reason means for the person on the page, and what to do next. */
+    public const array REASONS = [
+        'by_person' => 'A person did this here or through the API.',
+        'quota_full' => 'The mailbox is full. Raise its quota or make room in it, then resume: the import goes on where it stopped.',
+        'sign_in_declined' => 'The sign-in was declined at the source. Start again for a new code.',
+        'sign_in_expired' => 'The code was not entered in time. Start again for a new code.',
+        'sign_in_refused' => 'The source refused the sign-in. Check the account and start again.',
+        'sign_in_revoked' => 'The source no longer accepts the sign-in (it was revoked, or the password changed). Start again to sign in anew: what came over stays and is not imported twice.',
+        'certificate_refused' => 'The IMAP server\'s certificate is not valid for its name.',
+        'tls_unavailable' => 'The IMAP server does not speak TLS on that port. Mailkern imports over TLS only (usually port 993).',
+        'address_refused' => 'The host is not on the internet (a local or private address).',
+        'source_unavailable' => 'The source could not be reached, time after time. Start again later: the import goes on where it stopped.',
+        'incomplete' => 'The import stopped too often before the end. Start again later: it goes on where it stopped.',
+        'ledger_damaged' => 'The import\'s record in the mailbox is damaged. Ask the operator before you start again.',
+        'too_many_folders' => 'The source has more folders than one import takes.',
+        'mailbox_deleted' => 'The mailbox was deleted.',
+        'admin_consent_required' => MailServerMicrosoft365Source::CONSENT,
+    ];
+
+    /**
+     * #1117: what a state_reason means for an import that included the Online Archive, where it differs. Its sign-in
+     * asks User.Read.All, which only an administrator can grant: Microsoft may say so and end the sign-in, or show the
+     * person "Need admin approval" and let the code run out, so a declined or expired sign-in names it too.
+     */
+    public const array ARCHIVE_REASONS = [
+        'admin_consent_required' => MailServerMicrosoft365Source::ARCHIVE_CONSENT,
+        'sign_in_declined' => 'The sign-in was declined at the source. If Microsoft said "Need admin approval", that is the Online Archive\'s permission (User.Read.All), which only an administrator can grant: ask a Microsoft 365 administrator to grant admin consent for the app, or start again without the Online Archive.',
+        'sign_in_expired' => 'The code was not entered in time. If Microsoft said "Need admin approval", that is the Online Archive\'s permission (User.Read.All), which only an administrator can grant: ask a Microsoft 365 administrator to grant admin consent for the app, or start again without the Online Archive.',
+    ];
+
+    /** The checkbox on the Microsoft 365 card (#1117), off unless ticked. */
+    public const string ARCHIVE_FIELD = 'include_archive';
+
+    /** The states an import has not ended in (MailboxImport::LIVE). */
+    private const array LIVE = ['waiting_for_sign_in', 'queued', 'running', 'paused'];
+
+    /** Seconds between the page's own reloads while an import is waiting, queued or running. */
+    public const int REFRESH_SECONDS = 10;
+    public const int HISTORY = 20;
+    private const int IMAP_PORT = 993;
+
+    public function __construct(private readonly ResourcePages $mailboxes, private readonly Pages $pages)
+    {
+    }
+
+    /** @return list<array{0: string, 1: string, 2: string}> */
+    public function routes(): array
+    {
+        $base = $this->mailboxes->definition()->routeBase . '/{mailbox}/import';
+        return [
+            ['GET', $base, 'show'],
+            ['POST', $base, 'start'],
+            ['POST', "$base/{import}/pause", 'pause'],
+            ['POST', "$base/{import}/resume", 'resume'],
+            ['GET', "$base/{import}/cancel", 'cancelModal'],
+            ['POST', "$base/{import}/cancel", 'cancel'],
+        ];
+    }
+
+    /**
+     * The page. ?catch_up=<import> fills the IMAP form with the account of that ended import.
+     *
+     * @param array<string, string> $params
+     * @param array<string, mixed> $extra
+     */
+    public function show(Request $r, array $params, UiContext $ctx, array $extra = []): Response
+    {
+        $ids = ['tenant' => $params['tenant'], 'mailbox' => $params['mailbox']];
+        $mailbox = $ctx->call('mailboxes.get', $ids);
+        if (!$mailbox->ok()) {
+            return $this->pages->failure($ctx, $mailbox);
+        }
+        $list = $ctx->call('mailbox_imports.list', $ids, ['limit' => self::HISTORY]);
+        if (!$list->ok()) {
+            return $this->pages->failure($ctx, $list);
+        }
+        $imports = array_map(static fn (array $i): array => $i + ['reason_text' => self::reasonText($i)], $list->body['data'] ?? []);
+        // A mailbox has at most one import that has not ended (the API's rule): that one, else the newest for its report
+        $current = null;
+        foreach ($imports as $i) {
+            $current ??= in_array($i['state'], self::LIVE, true) ? $i : null;
+        }
+        $last = $current === null ? $imports[0] ?? null : null;
+        $form = ['source' => 'microsoft_365', 'host' => '', 'port' => '', 'username' => '', 'include_archive' => false];
+        $catchUp = null;
+        $wanted = (string) ($r->query['catch_up'] ?? '');
+        foreach ($current === null && $wanted !== '' ? $imports : [] as $i) {
+            if ($i['id'] === $wanted && $i['source'] === 'imap') {
+                $catchUp = $i;
+                $form = ['source' => 'imap'] + self::imapAccount((string) ($i['source_account'] ?? ''));
+            }
+        }
+        $at = $this->mailboxAt($params);
+        $live = $current !== null && in_array($current['state'], ['waiting_for_sign_in', 'queued', 'running'], true);
+        return $this->pages->page($ctx, 'mailboxes/import.twig', $extra + [
+            'title' => 'Import mail into ' . $mailbox->body['address'],
+            'mailbox' => $mailbox->body,
+            'imports' => $imports,
+            'current' => $current,
+            'last' => $last,
+            'catch_up' => $catchUp,
+            'form' => $form,
+            'errors' => [],
+            'refresh' => $live ? self::REFRESH_SECONDS : null,
+            'source_labels' => self::SOURCE_LABELS,
+            'state_labels' => self::STATE_LABELS,
+            'reasons' => self::REASONS,
+            'base' => $this->mailboxes->definition()->basePath($params),
+            'sources_href' => '/tenants/' . rawurlencode($params['tenant']) . '/import-sources',
+            'mailbox_at' => $at,
+            'at' => "$at/import",
+            'can_write' => $ctx->can(Scope::MAILBOX_IMPORTS_WRITE, $params['tenant']) && $mailbox->body['deleted_at'] === null,
+            'parent' => $this->pages->tenantContext($ctx, $params['tenant'], 'mailboxes'),
+            'active_nav' => Pages::tenantNav($ctx, $params['tenant']),
+        ], $extra['status'] ?? 200);
+    }
+
+    /**
+     * Start an import (or catch up: the same thing, the ledger keeps out what came over already). A refusal is said on
+     * the form, what was typed kept but the password.
+     *
+     * @param array<string, string> $params
+     */
+    public function start(Request $r, array $params, UiContext $ctx): Response
+    {
+        $source = $r->formString('source');
+        $body = ['source' => $source];
+        if ($source === 'microsoft_365' && $r->formString(self::ARCHIVE_FIELD) === '1') {
+            $body['include_archive'] = true; // #1117: only when ticked; an import without it is sent as before
+        }
+        $form = ['source' => $source, 'host' => trim($r->formString('host')), 'port' => trim($r->formString('port')), 'username' => trim($r->formString('username')), 'include_archive' => isset($body['include_archive'])];
+        if ($source === 'imap') {
+            $imap = ['host' => $form['host'], 'username' => $form['username'], 'password' => $r->formString('password')];
+            if ($form['port'] !== '') {
+                // A port that is not a number goes as text, so the API's own message names it.
+                $imap['port'] = ctype_digit($form['port']) && strlen($form['port']) <= 5 ? (int) $form['port'] : $form['port'];
+                // A person who types another port than 993 asks for it (#1054); the API's limit and its one answer
+                // for a failure on another port still hold.
+                if (is_int($imap['port']) && $imap['port'] !== self::IMAP_PORT) {
+                    $imap['allow_any_port'] = true;
+                }
+            }
+            $body['imap'] = $imap;
+        }
+        $result = $ctx->call('mailbox_imports.create', ['tenant' => $params['tenant'], 'mailbox' => $params['mailbox']], [], $body);
+        if (!$result->ok() && !in_array($result->status, [409, 422, 429, 503], true)) {
+            return $this->pages->failure($ctx, $result);
+        }
+        if (!$result->ok()) {
+            $get = new Request('GET', $r->path, $r->requestId, $r->headers);
+            // No refresh: this page is the answer to a POST, and its refusal stays until the person moves on.
+            return $this->show($get, $params, $ctx, ['form' => $form, 'errors' => self::errors($result), 'status' => $result->status, 'refresh' => null]);
+        }
+        $this->pages->notify($ctx, 'ok', $result->body['state'] === 'waiting_for_sign_in'
+            ? 'Import started. Enter the code below at Microsoft to let Mailkern read the mailbox.'
+            : 'Import started: the login worked, and the mail server begins within a minute.');
+        return Response::redirect($this->at($params));
+    }
+
+    /** @param array<string, string> $params */
+    public function pause(Request $r, array $params, UiContext $ctx): Response
+    {
+        return $this->change($params, $ctx, 'mailbox_imports.pause', 'Import paused. Nothing more comes over until you resume it; what came over stays.');
+    }
+
+    /** @param array<string, string> $params */
+    public function resume(Request $r, array $params, UiContext $ctx): Response
+    {
+        return $this->change($params, $ctx, 'mailbox_imports.resume', 'Import resumed: it goes on where it stopped, within a minute.');
+    }
+
+    /**
+     * Cancel, from its modal: says what happens before it does.
+     *
+     * @param array<string, string> $params
+     */
+    public function cancelModal(Request $r, array $params, UiContext $ctx): Response
+    {
+        $import = $ctx->call('mailbox_imports.get', $params);
+        $live = $import->ok() && in_array($import->body['state'], self::LIVE, true);
+        return $this->pages->fragment($ctx, 'modals/mailbox_import_cancel.twig', [
+            'import' => $live ? $import->body : null,
+            'source_labels' => self::SOURCE_LABELS,
+            'error' => $live ? null : ($import->ok() ? 'This import has ended already.' : (string) ($import->body['detail'] ?? 'This import is not there any more.')),
+            'action' => $this->at($params) . '/' . rawurlencode($params['import']) . '/cancel',
+        ]);
+    }
+
+    /** @param array<string, string> $params */
+    public function cancel(Request $r, array $params, UiContext $ctx): Response
+    {
+        return $this->change($params, $ctx, 'mailbox_imports.cancel', 'Import cancelled, and its sign-in dropped. What came over stays in the mailbox; nothing was deleted at the source.');
+    }
+
+    /** @param array<string, string> $params */
+    private function change(array $params, UiContext $ctx, string $operation, string $done): Response
+    {
+        $result = $ctx->call($operation, $params);
+        $this->pages->notify($ctx, $result->ok() ? 'ok' : 'error', $result->ok() ? $done : (string) ($result->body['detail'] ?? 'That did not work.'));
+        return Response::redirect($this->at($params));
+    }
+
+    /**
+     * The API's refusal by form field: host, port, username, password, or '' for the whole form (a source not
+     * available here, an import already under way).
+     *
+     * @return array<string, string>
+     */
+    private static function errors(ApiResult $result): array
+    {
+        $all = FormInput::errors($result);
+        $errors = [];
+        foreach ($all as $field => $message) {
+            // /imap/host comes as both "imap" and "host": the field's own is the one shown
+            if (in_array($field, ['host', 'port', 'username', 'password', 'source'], true)) {
+                $errors[$field] = $message;
+            }
+        }
+        return $errors === [] ? ['' => (string) reset($all)] : $errors;
+    }
+
+    /**
+     * What an import's state_reason means for the person on the page: the Online Archive's own words for an import
+     * that included it (#1117), else the usual ones; null without a reason.
+     *
+     * @param array<string, mixed> $import
+     */
+    public static function reasonText(array $import): ?string
+    {
+        $reason = $import['state_reason'] ?? null;
+        if (!is_string($reason)) {
+            return null;
+        }
+        if (($import['include_archive'] ?? false) === true && isset(self::ARCHIVE_REASONS[$reason])) {
+            return self::ARCHIVE_REASONS[$reason];
+        }
+        return self::REASONS[$reason] ?? $reason;
+    }
+
+    /**
+     * The host, port and user name of an IMAP import's account, "<host>[:<port>]/<user name>".
+     *
+     * @return array{host: string, port: string, username: string}
+     */
+    public static function imapAccount(string $account): array
+    {
+        [$server, $username] = str_contains($account, '/') ? explode('/', $account, 2) : [$account, ''];
+        [$host, $port] = preg_match('/^(.+):(\d{1,5})$/', $server, $m) === 1 ? [$m[1], $m[2]] : [$server, ''];
+        return ['host' => $host, 'port' => $port === (string) self::IMAP_PORT ? '' : $port, 'username' => $username];
+    }
+
+    /** @param array<string, string> $params */
+    private function mailboxAt(array $params): string
+    {
+        return $this->mailboxes->definition()->basePath($params) . '/' . rawurlencode($params['mailbox']);
+    }
+
+    /** @param array<string, string> $params */
+    private function at(array $params): string
+    {
+        return $this->mailboxAt($params) . '/import';
+    }
+}

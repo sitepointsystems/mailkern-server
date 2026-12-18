@@ -1,0 +1,23 @@
+From: Accounts <accounts@example.org>
+To: user@example.com
+Subject: Invoice and budget figures for the quarter
+Date: Tue, 01 Dec 2026 13:00:00 +0000
+Message-ID: <holdout-ham-2@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b2"
+
+--b2
+Content-Type: text/plain; charset=utf-8
+
+Attached is the invoice for the project work, and the spreadsheet with
+the quarterly budget figures. Payment terms are thirty days as agreed in
+the contract. Let me know if the schedule for the review works for you.
+
+--b2
+Content-Type: application/pdf; name="invoice.pdf"
+Content-Disposition: attachment; filename="invoice.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcTl8uXrp/Og0MTGCg==
+
+--b2--

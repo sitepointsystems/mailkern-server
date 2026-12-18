@@ -1,0 +1,13 @@
+From: Tester <tester@example.org>
+To: one@example.com
+Subject: mailkern gtube in quoted-printable
+Date: Sat, 05 Dec 2026 10:00:00 +0000
+Message-ID: <gtube.1@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: quoted-printable
+
+This is the GTUBE, the Generic Test for Unsolicited Bulk Email, split by a soft line break:
+
+XJS*C4JDBQADN1.NSBN3*2IDNEN*GTUBE-STANDARD-ANTI=
+-UBE-TEST-EMAIL*C.34X

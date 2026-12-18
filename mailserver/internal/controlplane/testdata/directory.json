@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"address": "one@mail.example.com", "aliases": ["hello@mail.example.com"]},
+    {"address": "two@mail.example.com", "aliases": []}
+  ]
+}

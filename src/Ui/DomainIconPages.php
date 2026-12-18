@@ -1,0 +1,156 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+namespace Mailkern\Ui;
+
+use Mailkern\Api\ApiResult;
+use Mailkern\Http\Request;
+use Mailkern\Http\Response;
+use Mailkern\Tenancy\Scope;
+
+/**
+ * "Domain icons" of a tenant (#1425): its owners turn the icons from logo.dev on or off, set the monthly credit cap and
+ * paste the tenant's own logo.dev secret key, with what turning it on sends to logo.dev said beside the switch.
+ * Everything goes through domain_icons.get, .update and .key_delete, which only owners reach.
+ *
+ * The key field is always empty: the page says only that a key is set, since when and by whom, never the key. A save
+ * with the field empty keeps the key as it is. A form refused or answered with an error is shown again with the key
+ * field empty, so the key is not written back into the page.
+ */
+final class DomainIconPages
+{
+    /** A save from a version that moved on: the words of a stale tenant edit (ResourcePages::update). */
+    public const string STALE = 'Someone changed this setting after you opened it. Check the values below and save again.';
+
+    public function __construct(private readonly Pages $pages)
+    {
+    }
+
+    /** @return list<array{0: string, 1: string, 2: string}> */
+    public function routes(): array
+    {
+        return [
+            ['GET', '/tenants/{tenant}/domain-icons', 'index'],
+            ['POST', '/tenants/{tenant}/domain-icons', 'save'],
+            ['POST', '/tenants/{tenant}/domain-icons/key-remove', 'removeKey'],
+        ];
+    }
+
+    /** @param array<string, string> $params */
+    public function index(Request $r, array $params, UiContext $ctx): Response
+    {
+        return $this->render($params['tenant'], $ctx);
+    }
+
+    /**
+     * Saves the switch, the cap and, when one was pasted, the key, with the version the page showed.
+     *
+     * @param array<string, string> $params
+     */
+    public function save(Request $r, array $params, UiContext $ctx): Response
+    {
+        $tenant = $params['tenant'];
+        $form = [
+            'enabled' => $r->formString('enabled') === '1',
+            'source' => $r->formString('source') === 'cdn_test' ? 'cdn_test' : 'api',
+            'monthly_credit_cap' => trim($r->formString('monthly_credit_cap')),
+            'monthly_request_cap' => trim($r->formString('monthly_request_cap')),
+        ];
+        $number = static fn (string $v): ?int => match (true) {
+            $v === '' => null,
+            preg_match('/\A\d{1,9}\z/', $v) === 1 => (int) $v,
+            default => -1, // refused by the service, under its field
+        };
+        $body = ['enabled' => $form['enabled'], 'source' => $form['source'], 'monthly_credit_cap' => $number($form['monthly_credit_cap'])];
+        if ($form['source'] === 'cdn_test' || $r->formString('monthly_request_cap') !== '') {
+            $body['monthly_request_cap'] = $number($form['monthly_request_cap']);
+        }
+        $key = trim($r->formString('key'));
+        if ($key !== '') {
+            $body['key'] = $key;
+        }
+        $result = $ctx->call('domain_icons.update', ['tenant' => $tenant], [], $body, ['if-match' => '"v' . (int) $r->formString('_version') . '"']);
+        $version = (int) $r->formString('_version');
+        if ($result->status === 422) {
+            return $this->render($tenant, $ctx, $form, self::errors($result), $version, 422);
+        }
+        if ($result->status === 412) {
+            return $this->render($tenant, $ctx, errors: ['' => self::STALE], status: 412);
+        }
+        if ($result->status === 429 || $result->status === 503 || $result->status === 409) {
+            return $this->render($tenant, $ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status);
+        }
+        if (!$result->ok()) {
+            return $this->pages->failure($ctx, $result);
+        }
+        $this->pages->notify($ctx, 'ok', match (true) {
+            !$result->body['enabled'] => 'Domain icons saved. They are off: nothing is sent to logo.dev.',
+            !$result->body['key']['set'] => 'Domain icons saved. They are on, but nothing is looked up until you add your logo.dev secret key.',
+            default => 'Domain icons saved. The mail server looks up the icons of the domains it has none for, a few at a time.',
+        });
+        return Response::redirect(self::base($tenant));
+    }
+
+    /** @param array<string, string> $params */
+    public function removeKey(Request $r, array $params, UiContext $ctx): Response
+    {
+        $tenant = $params['tenant'];
+        $result = $ctx->call('domain_icons.key_delete', ['tenant' => $tenant]);
+        if (!$result->ok()) {
+            return $this->pages->failure($ctx, $result);
+        }
+        $this->pages->notify($ctx, 'ok', 'Your logo.dev key is removed here. Nothing is looked up until you add one again; the icons found so far stay. The key still works at logo.dev until you rotate it there.');
+        return Response::redirect(self::base($tenant));
+    }
+
+    /**
+     * @param array{enabled: bool, source: string, monthly_credit_cap: string, monthly_request_cap: string}|null $form what was sent; null for the setting as saved
+     * @param array<string, string> $errors
+     */
+    private function render(string $tenant, UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200): Response
+    {
+        $parent = $this->pages->tenantContext($ctx, $tenant, 'domain_icons');
+        if ($parent === null) {
+            return $this->pages->failure($ctx, new ApiResult(404, ['detail' => 'Nothing is here.']));
+        }
+        $settings = $ctx->call('domain_icons.get', ['tenant' => $tenant]);
+        if (!$settings->ok()) {
+            return $this->pages->failure($ctx, $settings);
+        }
+        $cap = $settings->body['monthly_credit_cap'];
+        $requestCap = $settings->body['monthly_request_cap'];
+        return $this->pages->page($ctx, 'domain_icons/index.twig', [
+            'title' => 'Domain icons of ' . $parent['name'],
+            'active_nav' => Pages::tenantNav($ctx, $tenant),
+            'parent' => $parent,
+            'base' => self::base($tenant),
+            'can_write' => $ctx->can(Scope::DOMAIN_ICONS_WRITE, $tenant),
+            'settings' => $settings->body,
+            'version' => $version ?? $settings->body['version'],
+            'form' => $form ?? [
+                'enabled' => $settings->body['enabled'],
+                'source' => $settings->body['source'],
+                'monthly_credit_cap' => $cap === null ? '' : (string) $cap,
+                'monthly_request_cap' => $requestCap === null ? '' : (string) $requestCap,
+            ],
+            'errors' => $errors,
+        ], $status);
+    }
+
+    /** @return array<string, string> the refusal by field, or '' for the whole form */
+    private static function errors(ApiResult $result): array
+    {
+        $all = FormInput::errors($result);
+        $errors = array_intersect_key($all, ['enabled' => true, 'source' => true, 'monthly_credit_cap' => true, 'monthly_request_cap' => true, 'key' => true]);
+        return $errors === [] ? ['' => (string) reset($all)] : $errors;
+    }
+
+    private static function base(string $tenant): string
+    {
+        return '/tenants/' . rawurlencode($tenant) . '/domain-icons';
+    }
+}

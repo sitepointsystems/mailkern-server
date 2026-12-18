@@ -1,0 +1,362 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "desktop: the tenant has an \"SES connections\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "SES connections"
+      }
+    },
+    {
+      "name": "desktop: the empty list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the secret field hides what is typed",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the region defaults to eu-west-1",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the IAM policy is shown and is valid JSON",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: \"Copy policy\" puts the policy on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "clipStart": "{\n    \"Version\": \"2012-10-17\","
+      }
+    },
+    {
+      "name": "desktop: the form page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: creating lands on the connection's page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8YS8XVF3P8T7MWYQA32MH60/ses-connections/conn_01M8YS95XPDK86SHVW65CCES73"
+      }
+    },
+    {
+      "name": "desktop: the toast says it was created",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "SES connection created."
+        ]
+      }
+    },
+    {
+      "name": "desktop: a sandbox account shows \"Sandbox\" and what to do next",
+      "ok": true,
+      "detail": {
+        "state": "sandbox",
+        "badge": "Sandbox",
+        "reason": "The SES account is in the sandbox in eu-west-1: it can only send to verified addresses, at most 200 a day. Request production access in the SES console for this region; AWS reviews it within about a day."
+      }
+    },
+    {
+      "name": "desktop: the facts show the account, the quota and the feedback topic",
+      "ok": true,
+      "detail": {
+        "facts": " Last checked3 Dec 2026, 20:24 UTC Access key IDAKIAIOSFODNN7EXAMPLE AWS account444455556666 SandboxYes, sending only to verified addresses Sending enabled by AWSYes Sent in the last 24 hours3 of 200 "
+      }
+    },
+    {
+      "name": "desktop: the secret is nowhere on the page",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the connection's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the row shows the state and the quota",
+      "ok": true,
+      "detail": {
+        "rowText": " Production desktop eu-west-1 Sandbox 3 of 200 3 Dec 2026, 20:24 UTC ⋮ "
+      }
+    },
+    {
+      "name": "desktop: the row menu offers Edit, Check now and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Check now",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "desktop: \"Check now\" opens the in-app modal that says what it does",
+      "ok": true,
+      "detail": {
+        "modalText": " Check \"Production desktop\" now? Mailkern asks AWS, with this connection's key, whose key it is and what the SES account"
+      }
+    },
+    {
+      "name": "desktop: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 427,
+        "right": 939,
+        "vw": 1366
+      }
+    },
+    {
+      "name": "desktop: checking says the state found",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Checked. State: Sandbox."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the edit form's key fields start empty",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: a production account is \"Ready\"",
+      "ok": true,
+      "detail": {
+        "state": "ready",
+        "badge": "Ready",
+        "reason": "Ready to send."
+      }
+    },
+    {
+      "name": "desktop: a refused key shows \"Key refused\" and why",
+      "ok": true,
+      "detail": {
+        "state": "credentials_invalid",
+        "badge": "Key refused",
+        "reason": "AWS does not recognise that access key ID. Copy it again from the AWS console."
+      }
+    },
+    {
+      "name": "desktop: the toast says the check found a problem",
+      "ok": true,
+      "detail": {
+        "error": [
+          "SES connection created. The check found a problem: AWS does not recognise that access key ID. Copy it again from the AWS console."
+        ]
+      }
+    },
+    {
+      "name": "desktop: the deleted connection left the list",
+      "ok": true,
+      "detail": {
+        "names": [
+          "Production desktop"
+        ]
+      }
+    },
+    {
+      "name": "desktop: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    },
+    {
+      "name": "phone: the tenant has an \"SES connections\" tab, open",
+      "ok": true,
+      "detail": {
+        "tab": "SES connections"
+      }
+    },
+    {
+      "name": "phone: the empty list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the secret field hides what is typed",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the region defaults to eu-west-1",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the IAM policy is shown and is valid JSON",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: \"Copy policy\" puts the policy on the clipboard",
+      "ok": true,
+      "detail": {
+        "label": "Copied",
+        "clipStart": "{\n    \"Version\": \"2012-10-17\","
+      }
+    },
+    {
+      "name": "phone: the form page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: creating lands on the connection's page",
+      "ok": true,
+      "detail": {
+        "path": "/tenants/tnt_01M8YS8XVF3P8T7MWYQA32MH60/ses-connections/conn_01M8YS9PMXPGP5A29559Y2GGHJ"
+      }
+    },
+    {
+      "name": "phone: the toast says it was created",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "SES connection created."
+        ]
+      }
+    },
+    {
+      "name": "phone: a sandbox account shows \"Sandbox\" and what to do next",
+      "ok": true,
+      "detail": {
+        "state": "sandbox",
+        "badge": "Sandbox",
+        "reason": "The SES account is in the sandbox in eu-west-1: it can only send to verified addresses, at most 200 a day. Request production access in the SES console for this region; AWS reviews it within about a day."
+      }
+    },
+    {
+      "name": "phone: the facts show the account, the quota and the feedback topic",
+      "ok": true,
+      "detail": {
+        "facts": " Last checked3 Dec 2026, 20:24 UTC Access key IDAKIAIOSFODNN7EXAMPLE AWS account444455556666 SandboxYes, sending only to verified addresses Sending enabled by AWSYes Sent in the last 24 hours3 of 200 "
+      }
+    },
+    {
+      "name": "phone: the secret is nowhere on the page",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the connection's page fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the row shows the state and the quota",
+      "ok": true,
+      "detail": {
+        "rowText": " Production phone eu-west-1 Sandbox 3 of 200 3 Dec 2026, 20:24 UTC ⋮ "
+      }
+    },
+    {
+      "name": "phone: the row menu offers Edit, Check now and Delete",
+      "ok": true,
+      "detail": {
+        "items": [
+          "Edit",
+          "Check now",
+          "Delete"
+        ]
+      }
+    },
+    {
+      "name": "phone: \"Check now\" opens the in-app modal that says what it does",
+      "ok": true,
+      "detail": {
+        "modalText": " Check \"Production phone\" now? Mailkern asks AWS, with this connection's key, whose key it is and what the SES account's"
+      }
+    },
+    {
+      "name": "phone: the modal fits the window",
+      "ok": true,
+      "detail": {
+        "left": 16,
+        "right": 374,
+        "vw": 390
+      }
+    },
+    {
+      "name": "phone: checking says the state found",
+      "ok": true,
+      "detail": {
+        "ok": [
+          "Checked. State: Sandbox."
+        ]
+      }
+    },
+    {
+      "name": "phone: the edit form's key fields start empty",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: a production account is \"Ready\"",
+      "ok": true,
+      "detail": {
+        "state": "ready",
+        "badge": "Ready",
+        "reason": "Ready to send."
+      }
+    },
+    {
+      "name": "phone: a refused key shows \"Key refused\" and why",
+      "ok": true,
+      "detail": {
+        "state": "credentials_invalid",
+        "badge": "Key refused",
+        "reason": "AWS does not recognise that access key ID. Copy it again from the AWS console."
+      }
+    },
+    {
+      "name": "phone: the toast says the check found a problem",
+      "ok": true,
+      "detail": {
+        "error": [
+          "SES connection created. The check found a problem: AWS does not recognise that access key ID. Copy it again from the AWS console."
+        ]
+      }
+    },
+    {
+      "name": "phone: the deleted connection left the list",
+      "ok": true,
+      "detail": {
+        "names": [
+          "Production phone",
+          "Production desktop"
+        ]
+      }
+    },
+    {
+      "name": "phone: the list fits the window",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: no browser dialog at any step",
+      "ok": true,
+      "detail": {
+        "dialogs": []
+      }
+    }
+  ]
+}

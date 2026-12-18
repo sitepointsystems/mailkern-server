@@ -1,0 +1,321 @@
+# Mailkern production stack for Coolify (build pack: Docker Compose, branch main).
+#
+# Coolify reads SERVICE_FQDN_WEB_8080 on the web service: it gives the service the domain set in the
+# Coolify UI and routes it to port 8080 through its proxy. By default nothing here is published to the network.
+# Haraka, the SMTP intake of slice 11, is gone (M2.8, decision D12); its successor, the mail server mk-mail, takes
+# SMTP logins with API keys. It is in this file (#646) and stays idle until its settings are set. Its mail ports
+# are published only where a deployment sets MK_MAIL_PUBLISH_* (#663, #684); by default they go to a random port on
+# 127.0.0.1 only, and its HTTP listeners for the proxy (JMAP, CalDAV, CardDAV) are only ever published on 127.0.0.1. Publishing the standard mail ports in production is its go-live (work item #369), the owner's.
+# The web client's static service, webmail (#688), is published on 127.0.0.1 only as well, on WEBMAIL_PUBLISH or a random port.
+# Secrets have no default on purpose: "${VAR:?message}" makes the deploy stop with that message until
+# the variable is filled in under the application's Environment Variables. See README, "Deploy with
+# Coolify", and .env.example for every variable.
+
+x-app-environment: &app-environment
+  APP_ENV: production
+  APP_KEY: ${APP_KEY:?Set APP_KEY (generate with openssl rand -hex 32)}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_HOST: mariadb
+  DB_PORT: "3306"
+  DB_NAME: ${DB_NAME:-mailkern}
+  DB_USER: ${DB_USER:-mailkern}
+  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD (generate with openssl rand -hex 24)}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD (generate with openssl rand -hex 24)}
+  WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-120}
+  JOBS_RETENTION_DAYS: ${JOBS_RETENTION_DAYS:-14}
+  # The app's public HTTPS address, for SES feedback through SNS (work item #290). The web container also
+  # knows it from SERVICE_FQDN_WEB_8080; the worker and the scheduler only from this.
+  PUBLIC_URL: ${PUBLIC_URL:-}
+  # The https address Google sends a person back to after a Google sign-in (#1093), for a server whose PUBLIC_URL must
+  # stay empty. Empty: PUBLIC_URL.
+  MAILSERVER_OAUTH_BASE_URL: ${MAILSERVER_OAUTH_BASE_URL:-}
+  # The mail server's MX host and the host mail apps connect to (like mx.mailkern.example and mail.mailkern.example).
+  # Empty: the mail domain page shows no MX and no SRV records, as before. In every app container, because the
+  # scheduler's hourly DNS check must judge the same records as the web's "Check now".
+  MAILSERVER_MX_HOST: ${MAILSERVER_MX_HOST:-}
+  MAILSERVER_CLIENT_HOST: ${MAILSERVER_CLIENT_HOST:-}
+  # The ports mail apps reach IMAP and submission on (work item #515): what autoconfig, Autodiscover and the SRV
+  # records name. Empty: 993 and 465.
+  MAILSERVER_CLIENT_IMAPS_PORT: ${MAILSERVER_CLIENT_IMAPS_PORT:-}
+  MAILSERVER_CLIENT_SUBMISSIONS_PORT: ${MAILSERVER_CLIENT_SUBMISSIONS_PORT:-}
+  # The SMTP page (#707) lists what mail apps can reach: the same listener and publish settings as mk-mail's below,
+  # read only. A listener that is off is "not offered"; one whose port is not published (or only on 127.0.0.1) says so.
+  # MAILSERVER_CLIENT_SUBMISSION_PORT, like the two above, names a port forwarded elsewhere. Empty: from the publish setting.
+  MAILSERVER_CLIENT_SUBMISSION_PORT: ${MAILSERVER_CLIENT_SUBMISSION_PORT:-}
+  MK_MAIL_SUBMISSION_ADDR: ${MK_MAIL_SUBMISSION_ADDR:-}
+  MK_MAIL_SUBMISSIONS_ADDR: ${MK_MAIL_SUBMISSIONS_ADDR:-}
+  MAILSERVER_CLIENT_POP3S_PORT: ${MAILSERVER_CLIENT_POP3S_PORT:-}
+  MK_MAIL_IMAPS_ADDR: ${MK_MAIL_IMAPS_ADDR:-}
+  MK_MAIL_POP3S_ADDR: ${MK_MAIL_POP3S_ADDR:-}
+  MK_MAIL_CALDAV_ADDR: ${MK_MAIL_CALDAV_ADDR:-}
+  MK_MAIL_CARDDAV_ADDR: ${MK_MAIL_CARDDAV_ADDR:-}
+  MK_MAIL_PUBLISH_SUBMISSION: ${MK_MAIL_PUBLISH_SUBMISSION:-}
+  MK_MAIL_PUBLISH_SUBMISSIONS: ${MK_MAIL_PUBLISH_SUBMISSIONS:-}
+  MK_MAIL_PUBLISH_IMAPS: ${MK_MAIL_PUBLISH_IMAPS:-}
+  MK_MAIL_PUBLISH_POP3S: ${MK_MAIL_PUBLISH_POP3S:-}
+  # The mail server, mk-mail (#646, docs/OPERATIONS.md "Run the mail server where the standard ports are taken").
+  # MAILSERVER_SERVICE_TOKEN is the secret web and mk-mail share (openssl rand -hex 32). Empty: the internal API on
+  # the web's port 8081 does not exist. MAILSERVER_URL is mk-mail's internal address (http://mk-mail:8025), used to
+  # release and delete held messages. Empty: no quarantine calls, as before. Both empty by default.
+  MAILSERVER_SERVICE_TOKEN: ${MAILSERVER_SERVICE_TOKEN:-}
+  MAILSERVER_URL: ${MAILSERVER_URL:-}
+
+x-app-build: &app-build
+  context: .
+  dockerfile: Dockerfile
+  target: app
+
+services:
+  web:
+    build: *app-build
+    command: ["web"]
+    environment:
+      <<: *app-environment
+      SERVICE_FQDN_WEB_8080:
+      # Connect your DNS (Domain Connect, docs/DOMAIN-CONNECT.md): the signing key, a secret set in Coolify, and the
+      # name of its TXT record. Empty: no button, the page shows only the records to copy. Only the web signs.
+      DOMAIN_CONNECT_PRIVATE_KEY: ${DOMAIN_CONNECT_PRIVATE_KEY:-}
+      DOMAIN_CONNECT_KEY_ID: ${DOMAIN_CONNECT_KEY_ID:-}
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # Both nginx (8080) and PHP-FPM (9000) must accept connections. Core PHP TCP connect, no sockets extension.
+      test: ["CMD", "php", "/app/bin/healthcheck", "tcp", "127.0.0.1:8080", "127.0.0.1:9000"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  worker:
+    build: *app-build
+    command: ["worker"]
+    environment: *app-environment
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "/app/bin/healthcheck", "heartbeat", "worker", "300"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    # The base image's STOPSIGNAL is SIGQUIT (for PHP-FPM); the worker drains on SIGTERM. It handles
+    # SIGQUIT as well, so either signal finishes the current job and exits.
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  scheduler:
+    build: *app-build
+    command: ["scheduler"]
+    environment: *app-environment
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "/app/bin/healthcheck", "heartbeat", "scheduler", "120"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # The mail server (#646). With none of the settings below set, it runs idle: only its internal port 8025 (/healthz)
+  # on this network, SMTP off, no mailbox lookup, no TLS listener, no ACME. The internal port is never published or
+  # routed. docs/OPERATIONS.md, "Run the mail server where the standard ports are taken", is the runbook.
+  mk-mail:
+    build:
+      context: ./mailserver
+      target: runtime
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # Its name in SMTP and the name in its certificate: the host mail apps connect to.
+      MK_MAIL_HOSTNAME: ${MAILSERVER_CLIENT_HOST:-}
+      # The control plane: http://web:8081 with the shared token. Empty: no mailbox lookup.
+      MK_MAIL_CONTROL_PLANE_URL: ${MK_MAIL_CONTROL_PLANE_URL:-}
+      MAILSERVER_SERVICE_TOKEN: ${MAILSERVER_SERVICE_TOKEN:-}
+      # Listeners inside the container on the standard ports: ":25", ":587", ":465", ":993", and POP3 ":995" (TLS from
+      # the start) and ":110" (STLS) (#684). "off" or empty: off. IMAP on 143 stays off here (decision D8).
+      MK_MAIL_SMTP_ADDR: ${MK_MAIL_SMTP_ADDR:-off}
+      MK_MAIL_SUBMISSION_ADDR: ${MK_MAIL_SUBMISSION_ADDR:-}
+      MK_MAIL_SUBMISSIONS_ADDR: ${MK_MAIL_SUBMISSIONS_ADDR:-}
+      MK_MAIL_IMAPS_ADDR: ${MK_MAIL_IMAPS_ADDR:-}
+      MK_MAIL_POP3S_ADDR: ${MK_MAIL_POP3S_ADDR:-}
+      MK_MAIL_POP3_ADDR: ${MK_MAIL_POP3_ADDR:-}
+      # JMAP (#684): plain HTTP for the proxy, which ends TLS on 443 and routes the mail host name's /.well-known/jmap
+      # and /jmap/ to ":8443". MK_MAIL_JMAP_URL is the https origin clients use (https://<MAILSERVER_CLIENT_HOST>),
+      # for the session's URLs. Empty: off.
+      MK_MAIL_JMAP_ADDR: ${MK_MAIL_JMAP_ADDR:-}
+      MK_MAIL_JMAP_URL: ${MK_MAIL_JMAP_URL:-}
+      # Calendars and contacts (#657, #683): plain HTTP for the proxy, which ends TLS on 443 and routes the mail host
+      # name's /.well-known/caldav and /dav/ to ":8444", and /.well-known/carddav and /dav/addressbooks/ to ":8445".
+      # CardDAV needs CalDAV on. Empty: off.
+      MK_MAIL_CALDAV_ADDR: ${MK_MAIL_CALDAV_ADDR:-}
+      MK_MAIL_CARDDAV_ADDR: ${MK_MAIL_CARDDAV_ADDR:-}
+      # TLS, one of: the chain and key as PEM text (secrets kept as variables by the platform; real newlines or \n),
+      # certificate files under /var/lib/mailkern-mail (on the volume; the files win over the text), or ACME
+      # (HTTP-01 on port 8025; see the runbook for what routing that needs). Empty: none.
+      MK_MAIL_TLS_CERT_PEM: ${MK_MAIL_TLS_CERT_PEM:-}
+      MK_MAIL_TLS_KEY_PEM: ${MK_MAIL_TLS_KEY_PEM:-}
+      MK_MAIL_TLS_CERT_FILE: ${MK_MAIL_TLS_CERT_FILE:-}
+      MK_MAIL_TLS_KEY_FILE: ${MK_MAIL_TLS_KEY_FILE:-}
+      MK_MAIL_ACME_DIRECTORY_URL: ${MK_MAIL_ACME_DIRECTORY_URL:-}
+      MK_MAIL_ACME_NAMES: ${MK_MAIL_ACME_NAMES:-}
+      MK_MAIL_ACME_AGREE_TERMS: ${MK_MAIL_ACME_AGREE_TERMS:-}
+      MK_MAIL_ACME_CONTACT: ${MK_MAIL_ACME_CONTACT:-}
+      # The Microsoft 365 import source (Graph): the Entra application id and the tenant. Empty: imports stay off.
+      MK_MAIL_M365_CLIENT_ID: ${MK_MAIL_M365_CLIENT_ID:-}
+      MK_MAIL_M365_TENANT: ${MK_MAIL_M365_TENANT:-}
+      # Virus scanning (#1098, docs/VIRUS-SCANNING.md section 5): the scanner's address, tcp://clamav:3310 for the
+      # clamav service below, and the limits of a scan. Empty address: no mail is scanned. mk-mail does not wait for the
+      # scanner at its start; while it is away each tenant's policy decides (451 by default).
+      MK_MAIL_SCAN_ADDR: ${MK_MAIL_SCAN_ADDR:-}
+      MK_MAIL_SCAN_TIMEOUT: ${MK_MAIL_SCAN_TIMEOUT:-}
+      MK_MAIL_SCAN_MAX_BYTES: ${MK_MAIL_SCAN_MAX_BYTES:-}
+      MK_MAIL_SCAN_CONCURRENCY: ${MK_MAIL_SCAN_CONCURRENCY:-}
+    # The mail ports (#663, POP3 #684): each MK_MAIL_PUBLISH_* is the host side, a port ("1993", on every address of
+    # the host) or an address and a port ("127.0.0.1:1993"). Unset, each goes to a random port on 127.0.0.1 only
+    # ("127.0.0.1::993"), so nothing is reachable from the network.
+    # The HTTP listeners for the proxy, JMAP 8443, CalDAV 8444 and CardDAV 8445 (#683, #684), are plain HTTP and are
+    # published on 127.0.0.1 only, whatever is set: MK_MAIL_PUBLISH_JMAP, _CALDAV and _CARDDAV are the host port alone
+    # ("18443"), for a proxy on the host itself (docs/OPERATIONS.md, "Proxy routes"). Unset, a random port. A proxy
+    # on the container network reaches them there and needs no host port. The internal port 8025 is never published.
+    ports:
+      - "${MK_MAIL_PUBLISH_SMTP:-127.0.0.1:}:25"
+      - "${MK_MAIL_PUBLISH_SUBMISSION:-127.0.0.1:}:587"
+      - "${MK_MAIL_PUBLISH_SUBMISSIONS:-127.0.0.1:}:465"
+      - "${MK_MAIL_PUBLISH_IMAPS:-127.0.0.1:}:993"
+      - "${MK_MAIL_PUBLISH_POP3S:-127.0.0.1:}:995"
+      - "${MK_MAIL_PUBLISH_POP3:-127.0.0.1:}:110"
+      - "127.0.0.1:${MK_MAIL_PUBLISH_JMAP:-}:8443"
+      - "127.0.0.1:${MK_MAIL_PUBLISH_CALDAV:-}:8444"
+      - "127.0.0.1:${MK_MAIL_PUBLISH_CARDDAV:-}:8445"
+    volumes:
+      # The store, the spools, the trace journal and the ACME account and certificate.
+      - mk-mail-data:/var/lib/mailkern-mail
+    depends_on:
+      web:
+        condition: service_healthy
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # Virus scanning (#1097, docs/VIRUS-SCANNING.md section 6): clamd for mk-mail on clamav:3310 inside this stack only.
+  # No port is published: clamd's protocol has no login. freshclam in the same container keeps the signatures current.
+  # About 950 MiB of memory, about twice that while new signatures load (decisions D15 and D24). mk-mail uses
+  # it when MK_MAIL_SCAN_ADDR names it, and no service waits for it.
+  # `php bin/test --clamav-image` starts exactly this service and checks it.
+  clamav:
+    build:
+      context: ./docker/clamav
+    environment:
+      CLAMAV_NO_MILTERD: "true"
+    volumes:
+      # The signatures; filled from the image on the first start.
+      - clamav-db:/var/lib/clamav
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /run:size=8m
+      # Owned by clamav (100:101), so the start need not make it, which would take one more capability (FOWNER).
+      - /run/clamav:size=1m,uid=100,gid=101,mode=0775
+    # What the start (docker/clamav/start.sh) needs as root: to own the signatures' folder (CHOWN), to let freshclam
+    # write its state there before it drops root (DAC_OVERRIDE), and to run clamd and freshclam as clamav (SETUID,
+    # SETGID).
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 360s
+    stop_grace_period: 30s
+    # The start ends when clamd or freshclam ends (#1183), so a killed clamd brings the container back with both.
+    restart: unless-stopped
+
+  # The web client (#688, docs/OPERATIONS.md "Serve the web client"): its built files, static, in nginx on plain HTTP
+  # port 8080. The proxy routes the mail host's / here and its /jmap/ and /.well-known/jmap to mk-mail, so the client
+  # and JMAP share one origin. With no release set it serves a placeholder page that signs a mailbox in and shows its
+  # JMAP session. WEBMAIL_RELEASE_URL (https) with WEBMAIL_RELEASE_SHA256 builds a release of the client repository
+  # in; both empty by default. Nothing is routed here from this file.
+  webmail:
+    build:
+      context: ./webmail
+      args:
+        WEBMAIL_RELEASE_URL: ${WEBMAIL_RELEASE_URL:-}
+        WEBMAIL_RELEASE_SHA256: ${WEBMAIL_RELEASE_SHA256:-}
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m
+    # Plain HTTP, so like mk-mail's HTTP listeners only ever on 127.0.0.1: WEBMAIL_PUBLISH is the host port alone
+    # ("18080"), for a proxy on the host itself. Unset, a random port. A proxy on the container network (Coolify's)
+    # reaches webmail:8080 there and needs no host port.
+    ports:
+      - "127.0.0.1:${WEBMAIL_PUBLISH:-}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 10s
+    restart: unless-stopped
+
+  mariadb:
+    image: mariadb:12.3
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-mailkern}
+      MARIADB_USER: ${DB_USER:-mailkern}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD (generate with openssl rand -hex 24)}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD (generate with openssl rand -hex 24)}
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.10-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD (generate with openssl rand -hex 24)}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  mariadb-data:
+  redis-data:
+  mk-mail-data:
+  clamav-db:
