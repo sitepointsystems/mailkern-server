@@ -525,6 +525,9 @@ type RestoreReport struct {
 	// backup held them and the restore was given a check.
 	CalendarCheck *DAVCheck `json:"calendarCheck,omitempty"`
 	ContactCheck  *DAVCheck `json:"contactCheck,omitempty"`
+	// SkippedErased are the store ids an erasure took since the backup was made (#1572): the tenant's when the whole
+	// tenant is erased, and nothing is restored then; else the mailboxes left out of the restore.
+	SkippedErased []string `json:"skipped_erased,omitempty"`
 }
 
 // backupEntry maps an entry name to its place in the store, or fails for any name that is not one.
@@ -611,6 +614,14 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 	}
 	rep.Tenant, rep.Created = m.Tenant, m.Created
 	tenant := Mailbox{Tenant: m.Tenant}
+	// an erased tenant is never brought back (#1572): its tombstone in the store, or the control plane's list
+	tomb, _ := Path(root, Loc{Kind: KindTenantErased, Mailbox: tenant})
+	if _, err := os.Lstat(tomb); err == nil || opts.Erased.Tenant(m.Tenant) {
+		rep.SkippedErased = []string{m.Tenant}
+		return rep, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return rep, fmt.Errorf("store: %w", err)
+	}
 	dest, _ := Path(root, Loc{Kind: KindTenant, Mailbox: tenant})
 	if _, err := os.Lstat(dest); err == nil {
 		return rep, ErrTenantExists
@@ -637,6 +648,8 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 
 	mailboxes, quarantines, dirs := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	davStages := map[string]*davStage{}
+	// the erased mailboxes left out (#1572): their entries are read and counted for the end marker, never written
+	skipped, davSkipped := map[string]bool{}, map[string]DAVStats{}
 	defer func() {
 		for _, d := range davStages {
 			_ = os.RemoveAll(d.dir)
@@ -665,6 +678,20 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 			if h.Typeflag != tar.TypeReg || h.Size < 0 || h.Size > maxDAVFile {
 				return rep, fmt.Errorf("store: the backup holds an entry that is not the store's: %q", printableName(h.Name))
 			}
+			if opts.Erased.Mailbox(Mailbox{Tenant: m.Tenant, ID: mailbox}) { // read and counted, never written (#1572)
+				n, err := io.Copy(io.Discard, io.LimitReader(tr, h.Size))
+				if err != nil {
+					return rep, fmt.Errorf("store: the backup cannot be read: %w", err)
+				}
+				skipped[mailbox] = true
+				st := davSkipped[kind]
+				st.Files++
+				st.Bytes += n
+				davSkipped[kind] = st
+				rep.Files++
+				rep.Bytes += n
+				continue
+			}
 			d := davStages[kind]
 			if d == nil {
 				if d, err = newDAVStage(kind, opts.root(kind), m.Tenant); err != nil {
@@ -686,6 +713,24 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 		loc, max, ok := backupEntry(m.Tenant, h.Name)
 		if !ok || h.Typeflag != tar.TypeReg || h.Size < 0 || h.Size > max {
 			return rep, fmt.Errorf("store: the backup holds an entry that is not the store's: %q", printableName(h.Name))
+		}
+		if opts.Erased.Mailbox(loc.Mailbox) {
+			n, err := io.Copy(io.Discard, io.LimitReader(tr, h.Size))
+			if err != nil {
+				return rep, fmt.Errorf("store: the backup cannot be read: %w", err)
+			}
+			skipped[loc.Mailbox.ID] = true
+			rep.Files++
+			rep.Bytes += n
+			switch loc.Kind {
+			case KindBlob:
+				rep.Blobs++
+			case KindQuarantined:
+				rep.Quarantined++
+			case KindHeldCopy:
+				rep.Held++
+			}
+			continue
 		}
 		p, _ := Path(stage, loc)
 		n, err := writeEntry(p, tr, h.Size, dirs)
@@ -718,8 +763,23 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 			rep.Contacts = &st
 		}
 	}
+	read := func(kind string, restored *DAVStats) *DAVStats { // what the stream held: restored and left out
+		s, ok := davSkipped[kind]
+		if !ok {
+			return restored
+		}
+		if restored != nil {
+			s.Files += restored.Files
+			s.Bytes += restored.Bytes
+		}
+		return &s
+	}
+	for id := range skipped {
+		rep.SkippedErased = append(rep.SkippedErased, id)
+	}
+	slices.Sort(rep.SkippedErased)
 	if end == nil || end.Files != rep.Files || end.Bytes != rep.Bytes || end.Blobs != rep.Blobs || end.Quarantined != rep.Quarantined || end.Held != rep.Held ||
-		!davMatches(end.Calendars, rep.Calendars) || !davMatches(end.Contacts, rep.Contacts) {
+		!davMatches(end.Calendars, read(BackupCalendars, rep.Calendars)) || !davMatches(end.Contacts, read(BackupContacts, rep.Contacts)) {
 		return rep, errors.New("store: the backup is incomplete: its end marker is missing or does not match")
 	}
 	rep.Mailboxes, rep.Unknown, rep.Vanished = len(mailboxes), 0, end.Vanished

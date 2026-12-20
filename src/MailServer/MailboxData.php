@@ -37,6 +37,8 @@ interface MailboxData
         'mailboxes/usage',
         // Remove icons (#1495): one tenant's store id; the answer is a count, never a domain
         'domain-icons/remove',
+        // the erasure of an erased mailbox's or tenant's mail (#1546, #1571): the erasure's id and the store ids
+        'erasures',
     ];
 
     /**

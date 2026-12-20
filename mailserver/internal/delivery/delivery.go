@@ -437,6 +437,13 @@ func (a *Agent) deliver(id string) error {
 			return append(errs, fmt.Errorf(errPrefix+"%w", err))
 		}
 		if err := deliverOne(t); err != nil {
+			if errors.Is(err, store.ErrGone) && a.store.IsErased(t.mb) {
+				// erased after the message was accepted for it (#1570, decision E2): the copy is dropped for good,
+				// without a bounce, and the entry goes once the other recipients have theirs
+				a.traceEvent(env, t.index, trace.Discarded, t.mb, map[string]any{"reason": "mailbox_erased"})
+				a.log.Info("message discarded: the mailbox is erased", "trace_id", env.TraceID, "spool_id", id, "tenant", t.mb.Tenant, "mailbox", t.mb.ID)
+				continue
+			}
 			errs = append(errs, err)
 			if errors.Is(err, errCorrupt) {
 				break // the spooled message itself is damaged: every other recipient would fail the same way

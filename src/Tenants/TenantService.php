@@ -39,6 +39,8 @@ final class TenantService
         private readonly ConfirmTokens $tokens,
         // the tenant's domain icons, removed from mk-mail's store before the tenant is erased (#1495)
         private readonly ?DomainIconService $icons = null,
+        // the erasure of the tenant's mail from mk-mail's store (#1546, #1571), written with the tenant's erasure
+        private readonly ?\Mailkern\MailServer\MailStoreErasures $erasures = null,
     ) {
     }
 
@@ -183,7 +185,7 @@ final class TenantService
             ->cascade('sending_domain', $counts['sending_domains'], "Sending domains of this tenant, deleted ones included (their SES identities stay in the tenant's AWS account)")
             ->cascade('dns_record', $counts['dns_records'], 'DNS records Mailkern generated for those domains (the records published at the DNS host stay)')
             ->cascade('mail_domain', $counts['mail_domains'], 'Domains this tenant receives mail for, deleted ones included')
-            ->cascade('mailbox', $counts['mailboxes'], "Mailboxes of this tenant with their password hashes, deleted ones included (the messages in the mail server's store stay until it erases the tenant's mail)")
+            ->cascade('mailbox', $counts['mailboxes'], "Mailboxes of this tenant with their password hashes, deleted ones included; the mail server erases all the tenant's stored mail, calendars and contacts within minutes, and backups keep them until they rotate (14 days)")
             ->cascade('suppression', $counts['suppressions'], 'Suppressed addresses of this tenant, released ones included: the addresses are erased')
             ->cascade('message', $counts['messages'], 'Messages of this tenant, deleted ones included, with their recipients')
             ->cascade('message_body', $counts['message_bodies'], 'The bodies of those messages (their MIME)')
@@ -321,6 +323,8 @@ final class TenantService
             $this->tokens->consume($token, $actor, $plan);
             // its domain icons first (#1495): mk-mail not answering stops the erasure, and nothing is erased
             $this->icons?->removeBeforeErasure($locked->id);
+            // its mail store's id before the row goes, in this transaction: mail_store.erase erases its mail (#1571)
+            $this->erasures?->forTenant($locked->id);
             $this->tenants->eraseWithChildren($locked->id);
             // The platform's record of the erasure, kept for good like platform.tenant_created (work item #709): the
             // tenant's own trail goes with it, so this one says when the tenant was made as well.

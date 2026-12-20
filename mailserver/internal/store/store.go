@@ -186,6 +186,14 @@ const (
 	// never made again under its id.
 	KindErasures
 	KindErased
+	// KindTenantErasures is the store's erased/ directory of whole tenants (#1569, erase_tenant.go): <root>/erased.
+	// KindTenantErased is one tenant's note and tombstone in it, erased/<tenant>.json: the erasure's id, its dates and
+	// counts, no content. KindTrash is <root>/trash, where a tenant being erased is renamed to at once, and
+	// KindTrashTenant its directory there, trash/<tenant>. Only Mailbox.Tenant is used.
+	KindTenantErasures
+	KindTenantErased
+	KindTrash
+	KindTrashTenant
 )
 
 // Loc is a place in the store, by ids.
@@ -219,6 +227,18 @@ func Path(root string, l Loc) (string, error) {
 		return filepath.Join(root, "tmp", l.Blob+".tmp"), nil
 	case KindTenants:
 		return filepath.Join(root, "tenants"), nil
+	case KindTenantErasures:
+		return filepath.Join(root, "erased"), nil
+	case KindTrash:
+		return filepath.Join(root, "trash"), nil
+	case KindTenantErased, KindTrashTenant:
+		if !ValidStoreID(l.Mailbox.Tenant) {
+			return "", errBadID
+		}
+		if l.Kind == KindTrashTenant {
+			return filepath.Join(root, "trash", l.Mailbox.Tenant), nil
+		}
+		return filepath.Join(root, "erased", l.Mailbox.Tenant+".json"), nil
 	case KindSharedIcons:
 		return filepath.Join(root, "icons", "shared"), nil
 	case KindSharedIconState:
@@ -371,6 +391,8 @@ type Store struct {
 	goneMu   sync.RWMutex
 	removals map[Mailbox]bool
 	removing sync.Mutex
+	// erasedTenants are the tenants erased or being erased (erase_tenant.go): every mailbox of theirs is gone
+	erasedTenants map[string]bool
 
 	// searches are the word indexes in use, their memory together within searchMemory bytes unless that is 0 (search.go)
 	searchMu      sync.Mutex
@@ -458,7 +480,7 @@ func newStore(root string, fsys fileSystem, log *slog.Logger) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{root: root, fs: fsys, log: log, now: time.Now, handles: map[Mailbox]*Handle{}, removals: map[Mailbox]bool{}}
+	s := &Store{root: root, fs: fsys, log: log, now: time.Now, handles: map[Mailbox]*Handle{}, removals: map[Mailbox]bool{}, erasedTenants: map[string]bool{}}
 	if _, err := fsys.Mkdir(root); err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
@@ -690,6 +712,9 @@ func (s *Store) OpenBlob(mb Mailbox, blob string) (io.ReadCloser, error) {
 
 // openBlob is OpenBlob for the indexer, which does not count as a use of the mailbox.
 func (s *Store) openBlob(mb Mailbox, blob string) (io.ReadCloser, error) {
+	if s.gone(mb) { // removed or being removed: a session that still holds a handle reads nothing more (#1570)
+		return nil, ErrGone
+	}
 	have, err := s.Has(mb, blob)
 	if err != nil {
 		return nil, err

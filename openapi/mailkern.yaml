@@ -1470,8 +1470,9 @@ paths:
       operationId: mail_domains.delete_permanently
       summary: Delete a mail domain permanently, with its deleted mailboxes
       description: |
-        Blocked while the domain has mailboxes that are not deleted: delete them first. The messages
-        of its mailboxes in the mail server's store stay until the mail server erases them.
+        Blocked while the domain has mailboxes that are not deleted: delete them first. The mail server
+        erases the stored mail, calendars and contacts of its deleted mailboxes within minutes; backups
+        keep them until they rotate (14 days by default).
       tags: [Mail domains]
       x-mailkern-access: tenant
       x-mailkern-scope: mail_domains:delete
@@ -1614,8 +1615,9 @@ paths:
       operationId: mailboxes.delete_permanently
       summary: Delete a mailbox permanently, with its password hash
       description: |
-        Its messages in the mail server's store stay on disk until the mail server erases them (that
-        call comes in a later version); no address can reach them again.
+        The mail server erases its messages, held mail, settings, calendars and contacts within minutes
+        (the audit records mailbox.store_erased with the counts); backups keep them until they rotate
+        (14 days by default). A litigation hold blocks it.
       tags: [Mailboxes]
       x-mailkern-access: tenant
       x-mailkern-scope: mailboxes:delete
@@ -1792,8 +1794,8 @@ paths:
       operationId: shared_mailboxes.delete_permanently
       summary: Delete a shared mailbox permanently, with who its members were
       description: |
-        Its messages in the mail server's store stay on disk until the mail server erases them; no address can
-        reach them again. The member mailboxes stay.
+        The mail server erases its messages, held mail, settings, calendars and contacts within minutes;
+        backups keep them until they rotate (14 days by default). The member mailboxes stay.
       tags: [Mailboxes]
       x-mailkern-access: tenant
       x-mailkern-scope: mailboxes:delete
@@ -4945,6 +4947,22 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
 
+  /v1/mail-store-erasures/late:
+    get:
+      operationId: mail_store_erasures.late
+      summary: Erasures from the mail server's store that wait too long (operators only)
+      description: |
+        How many erasures of an erased mailbox's or tenant's data from the mail server have waited more than an hour
+        (docs/MAILSERVER.md section 2): the mail server did not answer, refused for a hold, or is not set. The platform
+        dashboard shows them under Worth a look. Counts only: no ids, no addresses.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: mail_store_erasures_late
+      responses:
+        "200": { description: The count, content: { application/json: { schema: { $ref: "#/components/schemas/MailStoreErasuresLate" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
   /v1/raw-events:
     get:
       operationId: raw_events.list
@@ -5893,7 +5911,7 @@ components:
         trace_id: { type: string, description: "The connection's id for its own events, the message's for the rest" }
         seq: { type: integer, minimum: 1, description: "Order within its trace id; the delivery's events are numbered from 1048576, a release from 2097152, a user's Junk or Not-junk action from 4194304" }
         at: { type: string, format: date-time, description: "The mail server's clock, UTC" }
-        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham] }
+        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded] }
         address: { type: [string, "null"], description: "The one address the event is about; null for the null sender and events about none" }
         data: { type: object, description: "The event's fields as the mail server recorded them (docs/MAILSERVER.md, section 3); no address and no message body" }
     SpamThreshold:
@@ -6092,6 +6110,14 @@ components:
           description: "An address (someone@example.com) or a domain (example.com, which names its subdomains too); letters, digits and . @ ! # $ % & ' * + = ? ^ _ ` { | } ~ -"
         action: { type: string, enum: [allow, block] }
         mailbox_id: { type: [string, "null"], description: "A mailbox of the tenant; null or left out: for the whole tenant" }
+    MailStoreErasuresLate:
+      type: object
+      additionalProperties: false
+      required: [object, late, late_after_seconds]
+      properties:
+        object: { const: mail_store_erasures_late }
+        late: { type: integer, minimum: 0, description: "Erasures not done that were asked for more than late_after_seconds ago" }
+        late_after_seconds: { type: integer, minimum: 1 }
     VirusScanner:
       type: object
       additionalProperties: false

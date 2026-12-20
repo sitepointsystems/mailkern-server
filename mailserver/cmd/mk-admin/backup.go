@@ -308,13 +308,25 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	storeDir := fs.String("store", store.DefaultRoot, "the mail store to restore into")
 	keyFile := fs.String("key-file", "", "the file that holds the backup key of an encrypted backup")
+	erasedFile := fs.String("erased", "", "the control plane's list of erased store ids (bin/mailkern mail:erased-store-ids): never restored")
 	dav := addDAVFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprint(stderr, "mk-admin restore: [-store DIR] [-calendars DIR] [-contacts DIR] [-key-file FILE] FILE\n\n"+usage)
+		fmt.Fprint(stderr, "mk-admin restore: [-store DIR] [-calendars DIR] [-contacts DIR] [-key-file FILE] [-erased FILE] FILE\n\n"+usage)
 		return 2
+	}
+	var erased *store.ErasedIDs
+	if *erasedFile != "" {
+		data, err := os.ReadFile(*erasedFile)
+		if err == nil {
+			erased, err = store.ParseErasedIDs(data)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "mk-admin restore: -erased: %v\n", err)
+			return 2
+		}
 	}
 	root, err := absClean(*storeDir)
 	if err != nil {
@@ -331,7 +343,7 @@ func restore(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "mk-admin restore: -key-file: %v\n", err)
 		return 2
 	}
-	rep, err := restoreFile(root, fs.Arg(0), key, store.RestoreOptions{CalDAVRoot: cal, CardDAVRoot: card}, stderr)
+	rep, err := restoreFile(root, fs.Arg(0), key, store.RestoreOptions{CalDAVRoot: cal, CardDAVRoot: card, Erased: erased}, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "mk-admin restore: %v\n", err)
 		return 1

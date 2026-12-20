@@ -40,6 +40,9 @@ func (s *Store) WriteBayes(tenant string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	if s.tenantErased(tenant) { // nothing is made again under an erased tenant's id (#1569)
+		return ErrGone
+	}
 	if err := s.realDirs(filepath.Dir(p)); err != nil {
 		return err
 	}

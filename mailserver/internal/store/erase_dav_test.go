@@ -28,7 +28,17 @@ func (noAuth) Authenticate(w http.ResponseWriter, _ *http.Request) (caldav.Accou
 	return caldav.Account{}, false
 }
 
-func TestAnErasureRemovesTheMailboxsCalendarsAndContacts(t *testing.T) {
+type davFixture struct {
+	st                      *store.Store
+	root, calRoot, cardRoot string
+	cst                     *caldav.Storage
+	bst                     *carddav.Storage
+}
+
+// davStores is a store with the real calendar and contacts storages; each mailbox gets one message, two events and
+// three cards.
+func davStores(t *testing.T, mbs ...store.Mailbox) davFixture {
+	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	root, calRoot, cardRoot := t.TempDir(), t.TempDir(), t.TempDir()
 	st, err := store.New(root, log)
@@ -52,9 +62,7 @@ func TestAnErasureRemovesTheMailboxsCalendarsAndContacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	erased := store.Mailbox{Tenant: "11111111-1111-4111-8111-111111111111", ID: "33333333-3333-4333-8333-333333333333"}
-	kept := store.Mailbox{Tenant: "11111111-1111-4111-8111-111111111111", ID: "44444444-4444-4444-8444-444444444444"}
-	for i, mb := range []store.Mailbox{erased, kept} {
+	for i, mb := range mbs {
 		h, err := st.Open(mb)
 		if err != nil {
 			t.Fatal(err)
@@ -85,16 +93,15 @@ func TestAnErasureRemovesTheMailboxsCalendarsAndContacts(t *testing.T) {
 			}
 		}
 	}
-	if err := st.BeginRemoval(erased, store.Removal{Erase: true, Erasure: "era_01JFZ8Q4X6V3M2N8B5C7D9E1F0"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.FinishRemoval(erased); err != nil {
-		t.Fatal(err)
-	}
-	tomb, _ := store.Path(root, store.Loc{Kind: store.KindErased, Mailbox: erased})
-	for _, r := range []string{root, calRoot, cardRoot} {
+	return davFixture{st: st, root: root, calRoot: calRoot, cardRoot: cardRoot, cst: cst, bst: bst}
+}
+
+// noneLeft fails for any path with id in it under the three roots but except, and anything in their tmp/.
+func (fx davFixture) noneLeft(t *testing.T, id, except string) {
+	t.Helper()
+	for _, r := range []string{fx.root, fx.calRoot, fx.cardRoot} {
 		err := filepath.WalkDir(r, func(p string, _ fs.DirEntry, err error) error {
-			if strings.Contains(p, erased.ID) && p != tomb {
+			if strings.Contains(p, id) && p != except {
 				t.Errorf("left on disk: %s", p)
 			}
 			return err
@@ -106,6 +113,56 @@ func TestAnErasureRemovesTheMailboxsCalendarsAndContacts(t *testing.T) {
 			t.Errorf("%s/tmp holds %v", r, tmp)
 		}
 	}
+}
+
+// A tenant's erasure (#1569) with the real storages: all its accounts go, counted first; another tenant's stay.
+func TestATenantErasureRemovesItsCalendarsAndContacts(t *testing.T) {
+	a := store.Mailbox{Tenant: "11111111-1111-4111-8111-111111111111", ID: "33333333-3333-4333-8333-333333333333"}
+	b := store.Mailbox{Tenant: a.Tenant, ID: "44444444-4444-4444-8444-444444444444"}
+	other := store.Mailbox{Tenant: "55555555-5555-4555-8555-555555555555", ID: "66666666-6666-4666-8666-666666666666"}
+	fx := davStores(t, a, b, other)
+	st := fx.st
+	if err := st.BeginTenantErasure(a.Tenant, "era_01JFZ8Q4X6V3M2N8B5C7D9E1F0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FinishTenantErasure(a.Tenant); err != nil {
+		t.Fatal(err)
+	}
+	tomb, _ := store.Path(fx.root, store.Loc{Kind: store.KindTenantErased, Mailbox: store.Mailbox{Tenant: a.Tenant}})
+	fx.noneLeft(t, a.Tenant, tomb)
+	e, err := st.TenantErased(a.Tenant)
+	if err != nil || e.Counts.Messages != 2 || e.Counts.CalendarObjects != 4 || e.Counts.Contacts != 6 {
+		t.Errorf("tombstone %+v %v", e, err)
+	}
+	if n, err := fx.cst.CountAccount(other); err != nil || n != 2 {
+		t.Errorf("the other's events: %d %v", n, err)
+	}
+	if n, err := fx.bst.CountAccount(other); err != nil || n != 3 {
+		t.Errorf("the other's cards: %d %v", n, err)
+	}
+	for _, s := range []store.AccountStorage{fx.cst, fx.bst} {
+		if err := s.RemoveTenant("77777777-7777-4777-8777-777777777777"); err != nil {
+			t.Errorf("a tenant with no accounts: %v", err)
+		}
+		if err := s.RemoveTenant("../x"); err == nil {
+			t.Error("a bad id was removed")
+		}
+	}
+}
+
+func TestAnErasureRemovesTheMailboxsCalendarsAndContacts(t *testing.T) {
+	erased := store.Mailbox{Tenant: "11111111-1111-4111-8111-111111111111", ID: "33333333-3333-4333-8333-333333333333"}
+	kept := store.Mailbox{Tenant: "11111111-1111-4111-8111-111111111111", ID: "44444444-4444-4444-8444-444444444444"}
+	fx := davStores(t, erased, kept)
+	st, root, cst, bst := fx.st, fx.root, fx.cst, fx.bst
+	if err := st.BeginRemoval(erased, store.Removal{Erase: true, Erasure: "era_01JFZ8Q4X6V3M2N8B5C7D9E1F0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FinishRemoval(erased); err != nil {
+		t.Fatal(err)
+	}
+	tomb, _ := store.Path(root, store.Loc{Kind: store.KindErased, Mailbox: erased})
+	fx.noneLeft(t, erased.ID, tomb)
 	e, err := st.Erased(erased)
 	if err != nil || e.Counts.Messages != 1 || e.Counts.CalendarObjects != 2 || e.Counts.Contacts != 3 {
 		t.Errorf("tombstone %+v %v", e, err)

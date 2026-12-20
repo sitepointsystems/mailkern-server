@@ -289,11 +289,15 @@ Relational data stays in MariaDB as the house stack requires. The mail index is 
   - `trace_days` (default 30, minimum 30, as for audit events).
   Mailbox content outside Trash and Junk is **not** purged by age unless the tenant sets a retention policy for it (M8, retention). Mail is the user's data, not a sending ledger. (Built in M8.3, section 7: `mail_trash_days`, `mail_junk_days` and `mail_days`, applied by mk-mail, and litigation hold.)
 - **Expunge** removes the blob at once. There is no sharing of blobs between mailboxes at M1, so there is no reference count to get wrong. Sharing is a later optimisation (risk, section 9).
-- **Erasing a tenant.**
-  1. PHP erases the rows, as today, and adds `tenant.erased` to the change feed.
-  2. `mk-mail` stops serving the tenant, renames its directory into `trash/`, removes it, and confirms with `POST /internal/v1/erasures/{tenant}/done`.
-  3. The trace events go with the tenant's rows.
-  4. Backups keep the data until they rotate, exactly as with today's database dumps, and the README says so.
+- **Erasing a mailbox or a tenant** (work items #1546 and #1569 to #1574, built 2026-12-20).
+  1. PHP erases the rows and, **in the same transaction**, writes a row of `mail_store_erasures` (migration 0062) with the store ids: a mailbox's, a shared mailbox's, each of its linked accounts' copies, every deleted mailbox of an erased mail domain, or the tenant's. So the store ids are never lost with the row. The erase preview says the mail is erased within minutes and that backups keep it until they rotate.
+  2. The scheduled task `mail_store.erase` (every minute, 20 at a time) sends each row to mk-mail: `POST /internal/v1/erasures` on the internal port, with the service token, `{"id": "era_…", "tenant_store_id", "mailbox_store_id" | null}`. The answer is `erased` with counts, or `erasing`; a failure is tried again from one minute up to one hour apart, and one pending over an hour shows under *Worth a look* on the platform dashboard. Done, the audit gets `mailbox.store_erased` (the tenant's trail) or `tenant.store_erased` (the platform's), by the system, with the counts and no address.
+  3. Before it begins, mk-mail asks `GET /internal/v1/store-ids/{tenant}[/{mailbox}]`: a store id any row still has, live or soft-deleted, is `known` and refused (`409 still_known`); no answer begins nothing. A hold refuses it (`409 on_hold`), as PHP's does.
+  4. mk-mail closes the mailbox at once (every handle answers `ErrGone` and reads no more bytes), counts what it holds, removes the word index, the mailbox directory, uploads, quarantine, the hold area and both calendar and contact accounts, and keeps a tombstone `tenants/<t>/erased/<mailbox>.json` (id, dates, counts). A tenant: the note `erased/<tenant>.json`, every mailbox closed, `tenants/<t>` renamed to `trash/<t>` in one step, the DAV accounts renamed away, then removed; the note stays as the tombstone. Every step can be repeated, so a restart goes on where it stopped.
+  5. Mail already accepted for an erased mailbox is dropped when it is delivered, with the trace event `discarded` (reason `mailbox_erased`) and no bounce (decision E2); the other recipients get theirs.
+  6. **A daily sweep** in mk-mail (and once after each start) erases what is left of mailboxes and tenants the control plane no longer knows, older than 24 hours and without a hold, through the same erasure; it stops for the round when the control plane does not answer, and logs one line of counts. It also prunes tombstones older than the backup retention plus 30 days (44 days by default, decision E4).
+  7. The trace events go with the tenant's rows.
+  8. **Backups** keep the data until they rotate (14 days by default), exactly as with database dumps; no set is rewritten (decision E3). A restore never brings erased mail back: `mk-admin restore` skips a tenant with a tombstone, and with `-erased FILE` (the list `php bin/mailkern mail:erased-store-ids` prints) any erased tenant or mailbox, reporting them as `skipped_erased`.
 
 ## 3 The mail trace
 
@@ -1770,6 +1774,7 @@ About **80 to 110 slices**, of which M0 to M4 (a working mail server with all fo
 | 32 | `VirusScanLiveTest::testATenantWithScanningOff` | M1 | A tenant with scanning off gets the infected message, without the field and without a `virus_verdict` event |
 | 33 | `VirusScanLiveTest::testWhileTheScannerIsAway` | M1 | With clamd stopped, a tenant that defers gets `451 4.3.0` and one that accepts gets the message marked `unscanned (scanner unavailable)`; with clamd back, mail is delivered as clean |
 | 34 | `VirusScanLiveTest::testASentVirusIsNotSent` | M2 | Virus scanning of sent mail (V4, #1099): a mailbox that sends the EICAR file on 587, to an address elsewhere and to one here, gets `554 5.7.1` with its name and the trace id, and JMAP's `EmailSubmission/set` gets `forbiddenToSend`; nothing is handed to the sending path or stored, the sender's tenant's trace has `virus_verdict` (`outbound`) and `rejected`, and the mailbox's send usage counts all three under `virus_outbound` without pausing it |
+| 35 | `MailboxErasureLiveTest::testAnErasedMailboxLeavesNothingOnTheMailServer` | M1 | Erasing a mailbox (#1574): a delivered and a held message, then the permanent erase; the job's erasure is done with its counts, nothing is left under the mailbox's store id, the other mailbox keeps its mail, IMAP, POP3 and JMAP logins fail, and the audit has `mailbox.store_erased` without the address |
 
 ### Manual interoperability checks (verifiers, never dependencies)
 

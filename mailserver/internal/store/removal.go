@@ -59,7 +59,7 @@ const maxRemovalNote = 8 << 10
 func (s *Store) gone(mb Mailbox) bool {
 	s.goneMu.RLock()
 	defer s.goneMu.RUnlock()
-	return s.removals[mb]
+	return s.removals[mb] || s.erasedTenants[mb.Tenant]
 }
 
 // Gone reports whether a mailbox is removed since the start, or being removed. It may be asked with any lock held.
@@ -118,6 +118,13 @@ func (s *Store) loadRemovals() error {
 	}
 	for _, mb := range erased {
 		s.setGone(mb, true)
+	}
+	tenants, err := s.ErasedTenants()
+	if err != nil {
+		return err
+	}
+	for _, t := range tenants {
+		s.setTenantGone(t)
 	}
 	return nil
 }

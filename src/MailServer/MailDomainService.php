@@ -46,6 +46,8 @@ final class MailDomainService
         private readonly ActorReferences $references,
         private readonly MailDomainRecords $records,
         private readonly ?DomainConnect $domainConnect = null,
+        /** The erasure of the deleted mailboxes' mail from mk-mail's store (#1546, #1571), written with the hard delete. */
+        private readonly ?MailStoreErasures $erasures = null,
     ) {
     }
 
@@ -356,6 +358,7 @@ final class MailDomainService
             // Its deleted mailboxes go too: what they sent to other domains (M2.3) keeps their address as a label.
             foreach ($this->db->column('SELECT id FROM mailboxes WHERE mail_domain_id = ?', [$domain->id]) as $mailboxId) {
                 $this->references->detach(Actor::MAILBOX, (int) $mailboxId);
+                $this->erasures?->forMailbox($tenant->id, (int) $mailboxId); // its store ids, before the row goes (#1571)
             }
             $this->domains->hardDelete($domain->id);
             $this->audit->record($actor, $tenant->id, 'mail_domain.erased', 'mail_domain', $domain->publicId, ['domain' => $domain->domain] + $plan->toApi());
@@ -366,7 +369,7 @@ final class MailDomainService
     public function plan(MailDomain $domain): DeletionPlan
     {
         $plan = (new DeletionPlan('mail_domain', $domain->publicId, $domain->domain))
-            ->cascade('mailbox', $domain->deletedMailboxes, "Deleted mailboxes in this domain, with their password hashes (their messages in the mail server's store stay until it erases them)")
+            ->cascade('mailbox', $domain->deletedMailboxes, "Deleted mailboxes in this domain, with their password hashes; the mail server erases their stored mail within minutes, and backups keep it until they rotate (14 days)")
             ->cascade('dkim_key', $this->dkim->count($domain), 'The DKIM keys of this domain; mail they signed no longer verifies once their DNS records are removed');
         // Aliases in this domain (M5.2), also of mailboxes in other domains: they go with it.
         $aliases = (int) $this->db->value('SELECT COUNT(*) FROM mail_aliases WHERE mail_domain_id = ?', [$domain->id]);

@@ -44,6 +44,8 @@ final class SharedMailboxService
         private readonly TenantRepository $tenants,
         private readonly AuditLog $audit,
         private readonly ConfirmTokens $tokens,
+        /** The erasure of an erased shared mailbox's mail from mk-mail's store (#1546, #1571). */
+        private readonly ?MailStoreErasures $erasures = null,
     ) {
     }
 
@@ -259,6 +261,7 @@ final class SharedMailboxService
                 throw Failure::conflict('blocked', 'Something still depends on this shared mailbox.', ['blocked_by' => $plan->blockers()]);
             }
             $this->tokens->consume($token, $actor, $plan);
+            $this->erasures?->forMailbox($tenant->id, $shared->id); // its store ids, before the row goes (#1571)
             $this->shared->hardDelete($shared->id);
             $this->audit->record($actor, $tenant->id, 'shared_mailbox.erased', 'shared_mailbox', $shared->publicId, ['address' => $shared->address] + $plan->toApi());
         });
@@ -271,7 +274,7 @@ final class SharedMailboxService
             // M8.3: mail under a litigation hold is never erased; the hold is lifted first, by a person, on purpose
             ->blockIf($shared->holdAt !== null, 'litigation_hold', 1, 'A litigation hold on this shared mailbox; lift it first')
             ->blockIf($this->db->value('SELECT mail_hold_at FROM tenants WHERE id = ?', [$shared->tenantId]) !== null, 'litigation_hold', 1, "A litigation hold on every mailbox of this shared mailbox's tenant")
-            ->detach('mail_store', 1, "The shared mailbox's messages in the mail server's store stay on disk until the mail server erases them; no address can reach them again");
+            ->cascade('mail_store', 1, "The shared mailbox's messages, held mail, settings, calendars and contacts are erased from the mail server within minutes; backups keep them until they rotate (14 days)");
         $members = $this->shared->memberRows($shared->id);
         if ($members > 0) {
             $plan->cascade('mailbox_member', $members, 'Who is a member of it; the member mailboxes themselves stay');

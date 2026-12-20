@@ -67,10 +67,13 @@ const usage = `mk-admin: the mail server's administration tool
                                   newest N (default 2) per tenant; safe while mk-mail runs. Each holds
                                   the tenant's mail, calendars and contacts (default STORE/calendars
                                   and STORE/contacts; off for none)
-  mk-admin restore [-store DIR] [-calendars DIR] [-contacts DIR] [-key-file FILE] FILE
+  mk-admin restore [-store DIR] [-calendars DIR] [-contacts DIR] [-key-file FILE] [-erased FILE] FILE
                                   restore a tenant from a backup file into a store that does not hold
                                   it, check every mailbox, folder, calendar and address book, and
-                                  print the report as JSON; an encrypted file needs its key's file
+                                  print the report as JSON; an encrypted file needs its key's file.
+                                  An erased tenant or mailbox is never restored (skipped_erased): by
+                                  the store's tombstones, or the -erased list of bin/mailkern
+                                  mail:erased-store-ids when the tombstones are lost too
   mk-admin verify-backup [-tmp DIR] [-key-file FILE] FILE
                                   the same into a scratch store in DIR, which is removed afterwards
   mk-admin backup-set [-days N] [-key-file FILE] [-store DIR] [-calendars DIR] [-contacts DIR]

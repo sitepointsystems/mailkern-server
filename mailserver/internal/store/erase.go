@@ -37,6 +37,19 @@ type AccountStorage interface {
 	CountAccount(mb Mailbox) (int, error)
 	// RemoveAccount removes everything of the account; one that is not there is no error.
 	RemoveAccount(mb Mailbox) error
+	// CountTenant counts the objects of all the tenant's accounts, as CountAccount does (#1569).
+	CountTenant(tenant string) (int, error)
+	// RemoveTenant removes all the tenant's accounts and their directory, at once unreachable and crash-safe; a
+	// tenant that has none is no error (#1569).
+	RemoveTenant(tenant string) error
+	// ListAccounts lists every account there is, with the date of its directory, for the sweep of leftovers (#1573).
+	ListAccounts() ([]AccountDir, error)
+}
+
+// AccountDir is one account directory of a calendar or contacts storage.
+type AccountDir struct {
+	Mailbox  Mailbox
+	Modified time.Time
 }
 
 // SetAccountStorages gives the storages of the calendars and the contacts an erasure removes a mailbox's accounts
@@ -186,7 +199,7 @@ func (s *Store) beginErase(mb Mailbox, r Removal) error {
 // finishErase is FinishRemoval of an erasure; s.removing is held.
 func (s *Store) finishErase(mb Mailbox, r Removal) error {
 	if r.Counts == nil {
-		c := s.countErase(mb)
+		c := s.countErase(mb, true)
 		r.Counts = &c
 		if err := s.writeRemoval(mb, r); err != nil {
 			return err
@@ -249,8 +262,9 @@ func (s *Store) finishErase(mb Mailbox, r Removal) error {
 }
 
 // countErase counts what a closed mailbox has, from its indexes. What cannot be read is not counted, and does not
-// stop the erasure: it goes with the rest.
-func (s *Store) countErase(mb Mailbox) ErasureCounts {
+// stop the erasure: it goes with the rest. Without dav its calendars and contacts are not counted (a tenant's
+// erasure counts them by tenant).
+func (s *Store) countErase(mb Mailbox, dav bool) ErasureCounts {
 	var c ErasureCounts
 	trouble := 0
 	if h, err := s.openClosed(mb); err == nil {
@@ -280,6 +294,12 @@ func (s *Store) countErase(mb Mailbox) ErasureCounts {
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		trouble++
+	}
+	if !dav {
+		if trouble > 0 {
+			s.log.Warn("mail store: an erasure could not count all it removes", "unreadable", trouble)
+		}
+		return c
 	}
 	if s.calendars != nil {
 		n, err := s.calendars.CountAccount(mb)

@@ -51,6 +51,39 @@ func (f fakeDAV) CountAccount(mb Mailbox) (int, error) {
 
 func (f fakeDAV) RemoveAccount(mb Mailbox) error { return os.RemoveAll(f.dir(mb)) }
 
+func (f fakeDAV) CountTenant(tenant string) (int, error) {
+	entries, err := os.ReadDir(filepath.Join(f.root, "accounts", tenant))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	n := 0
+	for _, e := range entries {
+		c, _ := f.CountAccount(Mailbox{Tenant: tenant, ID: e.Name()})
+		n += c
+	}
+	return n, err
+}
+
+func (f fakeDAV) ListAccounts() ([]AccountDir, error) {
+	var out []AccountDir
+	tenants, _ := os.ReadDir(filepath.Join(f.root, "accounts"))
+	for _, t := range tenants {
+		ids, _ := os.ReadDir(filepath.Join(f.root, "accounts", t.Name()))
+		for _, id := range ids {
+			info, err := os.Lstat(filepath.Join(f.root, "accounts", t.Name(), id.Name()))
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, AccountDir{Mailbox: Mailbox{Tenant: t.Name(), ID: id.Name()}, Modified: info.ModTime()})
+		}
+	}
+	return out, nil
+}
+
+func (f fakeDAV) RemoveTenant(tenant string) error {
+	return os.RemoveAll(filepath.Join(f.root, "accounts", tenant))
+}
+
 type eraseFixture struct {
 	root       string
 	cal, cards fakeDAV

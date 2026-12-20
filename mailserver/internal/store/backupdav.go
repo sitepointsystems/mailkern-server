@@ -5,6 +5,7 @@ package store
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -99,6 +100,58 @@ type RestoreOptions struct {
 	CardDAVRoot string
 	// Check checks the staged account directories before anything moves into place; nil skips the check.
 	Check DAVChecker
+	// Erased are store ids erased since (#1572): a restore never brings them back. A tenant in it, or with a
+	// tombstone in the store, is not restored at all; a mailbox in it is left out of the tenant's restore. Both are
+	// reported as skipped_erased. It comes from the control plane's list (bin/mailkern mail:erased-store-ids) when
+	// the store's own tombstones are lost with it.
+	Erased *ErasedIDs
+}
+
+// ErasedIDs are erased tenants and mailboxes, by store id.
+type ErasedIDs struct {
+	Tenants   map[string]bool
+	Mailboxes map[Mailbox]bool
+}
+
+// Tenant reports whether the tenant is erased.
+func (e *ErasedIDs) Tenant(tenant string) bool { return e != nil && e.Tenants[tenant] }
+
+// Mailbox reports whether the mailbox, or its tenant, is erased.
+func (e *ErasedIDs) Mailbox(mb Mailbox) bool { return e != nil && (e.Tenants[mb.Tenant] || e.Mailboxes[mb]) }
+
+// ParseErasedIDs reads the control plane's list of erased store ids (bin/mailkern mail:erased-store-ids):
+// {"erased": [{"tenant_store_id": "...", "mailbox_store_id": "..." | null}, ...]}. Every id must be in its form.
+func ParseErasedIDs(data []byte) (*ErasedIDs, error) {
+	var w struct {
+		Erased []struct {
+			Tenant  string  `json:"tenant_store_id"`
+			Mailbox *string `json:"mailbox_store_id"`
+		} `json:"erased"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&w); err != nil {
+		return nil, fmt.Errorf("store: the list of erased store ids: %w", err)
+	}
+	if w.Erased == nil {
+		return nil, errors.New("store: the list of erased store ids has no erased")
+	}
+	out := &ErasedIDs{Tenants: map[string]bool{}, Mailboxes: map[Mailbox]bool{}}
+	for _, e := range w.Erased {
+		if !ValidStoreID(e.Tenant) {
+			return nil, errors.New("store: the list of erased store ids holds an id not in its form")
+		}
+		if e.Mailbox == nil {
+			out.Tenants[e.Tenant] = true
+			continue
+		}
+		mb := Mailbox{Tenant: e.Tenant, ID: *e.Mailbox}
+		if !mb.Valid() {
+			return nil, errors.New("store: the list of erased store ids holds an id not in its form")
+		}
+		out.Mailboxes[mb] = true
+	}
+	return out, nil
 }
 
 func (o RestoreOptions) root(kind string) string {

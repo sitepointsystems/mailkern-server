@@ -37,6 +37,8 @@ final class MailTrace
     public const array EVENTS = [
         'connected', 'tls', 'helo', 'auth', 'mail_from', 'spf', 'rcpt', 'data_received', 'dkim', 'dmarc', 'virus_verdict', 'spam_verdict',
         'accepted', 'rejected', 'stored', 'quarantined', 'submitted', 'outbound_handed', 'flagged_spam', 'flagged_ham',
+        // a copy never delivered: its mailbox was erased after the message was accepted for it (#1570)
+        'discarded',
     ];
 
     /** A user's Junk and Not-junk actions (M6.2): the learning filter's training signal, about one mailbox's copy. */

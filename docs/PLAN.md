@@ -1177,7 +1177,7 @@ The owner approved the design on 2026-12-05 ("mailkern: I want it all"). The pro
     - `MAILSERVER_URL` in a compose file. It belongs to the go-live (#369), and compose changes wait for the owner.
     - ~~Expiry after `quarantine_days`~~ (built in M6.3, #453), and the quarantine's cap.
     - ~~The lists' screen (#448).~~ Built in M5 slice 5.
-    - Removing an erased mailbox's held files.
+    - ~~Removing an erased mailbox's held files.~~ Built in #1546 and #1569 to #1574.
 
 - **M2.8 (work item #434, PR #83, merged into `develop` as `accb03f`; decision D12, the owner's answer A to question 550): API keys on `mk-mail`'s submission, and Haraka removed.**
   - **The control plane:** `POST /internal/v1/auth` takes an API key as the password for `smtp` (any username) and answers a `KeyLogin` (`api_key_id`, `tenant_id`, `domains`, null for all of the tenant's); a live key without `smtp:send` is 403 `missing_scope`; anything else goes on to the mailbox check. `POST /internal/v1/outbound` takes `Mailkern-Api-Key` instead of `Mailkern-Account`: the key must still be live (`ApiKeyAuthenticator::submitter`, the same checks as `authenticate`), then `MessageService::sendSmtp`, idempotent on the trace id.
@@ -1441,7 +1441,7 @@ The owner approved the design on 2026-12-05 ("mailkern: I want it all"). The pro
     - `Integration\DemoSetupTest`.
   - **Not in it:**
     - the change feed (mk-mail sees changes within its cache times);
-    - the mail server's erasure of an erased mailbox's messages;
+    - the mail server's erasure of an erased mailbox's messages (built later, #1546 and #1569 to #1574);
     - aliases and app passwords;
     - nginx on 8081 in production.
 - **M1, slice 14 (work item #416, PR #46, merged as `f2322a0`): the internal API `/internal/v1`, part 1 of 2 (the PHP side and the Go client).**
