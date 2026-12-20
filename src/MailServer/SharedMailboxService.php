@@ -67,6 +67,7 @@ final class SharedMailboxService
                 throw Failure::conflict('address_taken', "{$clean['address']} is already an alias of a mailbox.");
             }
             $members = $this->resolveMembers($tenant, $clean['members'] ?? []);
+            $quota = TenantQuota::atCreate($tenant, $clean); // #1550: the tenant's default when none is given
             $created = $this->shared->create([
                 'mail_domain_id' => $domain->id,
                 'local_part' => $clean['local_part'],
@@ -74,8 +75,8 @@ final class SharedMailboxService
                 'kind' => 'shared',
                 'store_id' => MailDirectory::storeId(),
                 'password_hash' => '!', // no password matches it; a shared mailbox never logs in
-                'quota_bytes' => $clean['quota_bytes'] ?? null,
-                'quota_messages' => $clean['quota_messages'] ?? null,
+                'quota_bytes' => $quota['quota_bytes'],
+                'quota_messages' => $quota['quota_messages'],
                 'protocols' => '',
                 'state' => 'active',
                 'password_changed_at' => $this->db->now(),
@@ -114,6 +115,7 @@ final class SharedMailboxService
         }
         $found = $this->shared->find($publicId, $tenant->id) ?? throw Failure::notFound('shared mailbox');
         $clean = MailRules::forSharedMailboxUpdate($input);
+        TenantQuota::refuseAboveCap($tenant, $clean['quota_bytes'] ?? null, $clean['quota_messages'] ?? null); // #1550
         return $this->db->transaction(function () use ($actor, $tenant, $found, $version, $clean): SharedMailboxRecord {
             $current = $this->live($found->id);
             if ($current->version !== $version) {

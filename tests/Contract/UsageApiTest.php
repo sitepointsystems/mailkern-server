@@ -79,13 +79,13 @@ final class UsageApiTest extends AppTestCase
         $created = $this->httpAs($op, 'POST', '/v1/tenants', ['name' => 'Limited', 'limits' => ['daily_messages' => 100]]);
         self::assertSame(201, $created->status, $created->body);
         $this->assertMatchesResponseSchema('tenants.create', 201, $created->body);
-        self::assertSame(['daily_messages' => 100, 'quarantine_bytes' => null], $created->data()['limits']);
+        self::assertSame(['daily_messages' => 100, 'quarantine_bytes' => null, 'mail_storage_bytes' => null, 'mail_storage_messages' => null], $created->data()['limits']);
         $id = $created->data()['id'];
 
         $raised = $this->httpAs($op, 'PATCH', "/v1/tenants/$id", ['limits' => ['daily_messages' => 250]], ['If-Match' => '"v1"']);
         self::assertSame(200, $raised->status, $raised->body);
         $this->assertMatchesResponseSchema('tenants.update', 200, $raised->body);
-        self::assertSame(['daily_messages' => 250, 'quarantine_bytes' => null], $raised->data()['limits']);
+        self::assertSame(['daily_messages' => 250, 'quarantine_bytes' => null, 'mail_storage_bytes' => null, 'mail_storage_messages' => null], $raised->data()['limits']);
 
         $refused = $this->httpAs($op, 'PATCH', "/v1/tenants/$id", ['limits' => ['daily_messages' => 0]], ['If-Match' => '"v2"']);
         self::assertSame(422, $refused->status);
@@ -93,7 +93,7 @@ final class UsageApiTest extends AppTestCase
         $this->assertMatchesResponseSchema('tenants.update', 422, $refused->data());
 
         $cleared = $this->httpAs($op, 'PATCH', "/v1/tenants/$id", ['limits' => ['daily_messages' => null]], ['If-Match' => '"v2"']);
-        self::assertSame(['daily_messages' => null, 'quarantine_bytes' => null], $cleared->data()['limits']);
+        self::assertSame(['daily_messages' => null, 'quarantine_bytes' => null, 'mail_storage_bytes' => null, 'mail_storage_messages' => null], $cleared->data()['limits']);
         $this->assertMatchesResponseSchema('tenants.get', 200, $this->httpAs($op, 'GET', "/v1/tenants/$id")->body);
 
         // A tenant's own key reads its limit on GET /v1/me and in the usage report, and cannot change it.

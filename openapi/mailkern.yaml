@@ -495,6 +495,29 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "428": { $ref: "#/components/responses/Problem" }
 
+  /v1/tenants/{tenant}/mail-defaults:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    patch:
+      operationId: tenants.mail_defaults_update
+      summary: Set the default quota of the tenant's new mailboxes
+      description: |
+        #1550: the quota copied into each mailbox and shared mailbox created without a quota of its own. It changes
+        no mailbox that exists. null or 0 removes the default; a key left out is kept. A default above the tenant's
+        mail storage cap (limits.mail_storage_bytes or mail_storage_messages) is refused (422 above_tenant_cap).
+        Audited as tenant.mail_defaults_changed.
+      tags: [Tenants]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:write
+      x-mcp-tool: tenants_mail_defaults_update
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TenantMailDefaults" } } } }
+      responses:
+        "200": { description: The tenant, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
   /v1/tenants/{tenant}/children:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
     get:
@@ -5096,13 +5119,33 @@ components:
     Timestamp: { type: string, format: date-time }
     NullableTimestamp: { type: [string, "null"], format: date-time }
 
+    TenantMailDefaults:
+      type: object
+      additionalProperties: false
+      required: [quota]
+      properties:
+        quota:
+          type: object
+          additionalProperties: false
+          properties:
+            bytes: { type: [integer, "null"], minimum: 0, maximum: 1099511627776, description: "null or 0: no default" }
+            messages: { type: [integer, "null"], minimum: 0, maximum: 10000000, description: "null or 0: no default" }
+
     Tenant:
       type: object
       additionalProperties: false
-      required: [id, object, parent_tenant_id, name, status, limits, retention, retention_effective, litigation_hold, soft_bounces, soft_bounces_effective, sending, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, parent_tenant_id, name, status, limits, mail_default_quota, retention, retention_effective, litigation_hold, soft_bounces, soft_bounces_effective, sending, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^tnt_[0-9A-Z]{26}$" }
         object: { const: tenant }
+        mail_default_quota:
+          type: object
+          additionalProperties: false
+          required: [bytes, messages]
+          description: "#1550: the quota a new mailbox or shared mailbox gets when it is created without one; null for none. Set by the tenant's owners with tenants.mail_defaults_update; changing it changes no existing mailbox."
+          properties:
+            bytes: { type: [integer, "null"], minimum: 1, maximum: 1099511627776 }
+            messages: { type: [integer, "null"], minimum: 1, maximum: 10000000 }
         parent_tenant_id:
           type: [string, "null"]
           pattern: "^tnt_[0-9A-Z]{26}$"
@@ -5200,9 +5243,15 @@ components:
         quarantine_bytes (#1549): the cap on the bytes the tenant's quarantine holds; null for the platform default
         (1 GiB unless the operator set another). Above it the oldest held messages are evicted. Only platform
         operators set it: a parent sending a different value for its child gets 403, and leaving it out keeps it.
+        mail_storage_bytes and mail_storage_messages (#1550): the cap on all the mail in the tenant's mailboxes
+        (shared mailboxes and linked-account copies included; not the quarantine); null for no cap. Operators set it
+        on any tenant and a parent on its children; leaving a key out keeps it. The mailboxes' quotas may add up to
+        more than the cap. At the cap, new mail waits (452 4.2.2) and mail clients get the over-quota answer.
       properties:
         daily_messages: { type: [integer, "null"], minimum: 1, maximum: 10000000 }
         quarantine_bytes: { type: [integer, "null"], minimum: 1048576, maximum: 1099511627776 }
+        mail_storage_bytes: { type: [integer, "null"], minimum: 1048576, maximum: 1125899906842624 }
+        mail_storage_messages: { type: [integer, "null"], minimum: 1, maximum: 1000000000 }
     TenantRetention:
       type: object
       additionalProperties: false

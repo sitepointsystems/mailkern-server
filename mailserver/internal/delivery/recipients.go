@@ -67,6 +67,9 @@ func (r *Recipients) Lookup(ctx context.Context, p smtpd.Path) smtpd.RecipientVe
 		return smtpd.RecipientTempFail
 	}
 	if !h.Fits(1) {
+		if h.TenantFull(1) {
+			return smtpd.RecipientStorageFull // #1550: tenant_storage_full, told apart from a full mailbox
+		}
 		return smtpd.RecipientOverQuota
 	}
 	return smtpd.RecipientAccept

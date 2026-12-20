@@ -297,7 +297,22 @@ final class MailDirectory
             $this->liveAliases((int) $row['id']),
             ($row['kind'] ?? 'user') === 'shared',
             $this->quarantineCap($row['tenant_limits'] ?? null),
+            self::storageCap($row['tenant_limits'] ?? null),
         );
+    }
+
+    /**
+     * The tenant's own mail storage cap from its limits JSON (#1550), as mk-mail reads it: 0 for no cap. A child's
+     * cap covers its own mailboxes; it never takes its parent's (decision Q5).
+     *
+     * @return array{bytes: int, messages: int}
+     */
+    private static function storageCap(mixed $limits): array
+    {
+        $decoded = is_string($limits) ? json_decode($limits, true) : null;
+        $bytes = is_array($decoded) ? ($decoded['mail_storage_bytes'] ?? null) : null;
+        $messages = is_array($decoded) ? ($decoded['mail_storage_messages'] ?? null) : null;
+        return TenantQuota::forMailServer(is_int($bytes) && $bytes > 0 ? $bytes : null, is_int($messages) && $messages > 0 ? $messages : null);
     }
 
     /** The tenant's own quarantine cap from its limits JSON (#1549), else the platform default; never the parent's. */

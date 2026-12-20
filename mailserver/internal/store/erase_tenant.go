@@ -320,6 +320,7 @@ func (s *Store) FinishTenantErasure(tenant string) error {
 			delete(s.handles, mb)
 		}
 	}
+	s.forgetTenantUsage(tenant) // #1550: none of its mailboxes is left
 	s.handlesMu.Unlock()
 	e.Done = s.now().UTC().Truncate(time.Second)
 	e.Counts.Seconds = e.Done.Sub(e.Since).Seconds()

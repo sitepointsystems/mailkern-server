@@ -235,6 +235,7 @@ func (s *Store) finishErase(mb Mailbox, r Removal) error {
 		}
 	}
 	s.handlesMu.Lock()
+	s.leaveTenant(s.handles[mb]) // #1550: its mail is off the tenant's storage count
 	delete(s.handles, mb)
 	s.handlesMu.Unlock()
 	done := s.now().UTC().Truncate(time.Second)

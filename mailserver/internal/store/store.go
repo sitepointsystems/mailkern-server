@@ -414,6 +414,9 @@ type Store struct {
 	// held file
 	heldMu    sync.Mutex
 	heldBytes map[string]int64
+
+	// tenantUse is each tenant's storage counter (tenant_usage.go, #1550)
+	tenantUse tenantCounters
 }
 
 // OnChange calls f, from then on, with the mailbox of every change of a mailbox's state (a folder, a message, a

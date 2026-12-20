@@ -87,6 +87,9 @@ const (
 	// RecipientOverQuota: a local mailbox that is full; 452 4.2.2, so the sender retries while the user makes
 	// room (docs/MAILSERVER.md, section 2, "Quotas").
 	RecipientOverQuota
+	// RecipientStorageFull: the mailbox's tenant is at its storage cap (#1550), whatever room the mailbox has; 452
+	// 4.2.2 too, worded so it is told apart from a full mailbox.
+	RecipientStorageFull
 )
 
 // Recipients decides about each RCPT whose path parsed and is not a relay notation. The control plane's

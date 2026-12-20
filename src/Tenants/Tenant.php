@@ -45,6 +45,9 @@ final readonly class Tenant
         public ?string $mailHoldByLabel = null,
         /** The level the hold was placed from (#969, LitigationHold::LEVEL_*); null: before #969, or no hold. */
         public ?int $mailHoldByLevel = null,
+        /** The default quota of a new mailbox (#1550, decision Q3): copied at create when none is given; null: none. */
+        public ?int $mailDefaultQuotaBytes = null,
+        public ?int $mailDefaultQuotaMessages = null,
     ) {
     }
 
@@ -139,8 +142,36 @@ final readonly class Tenant
         return $this->deletedAt !== null || $this->parentDeletedAt !== null;
     }
 
-    /** The limits a tenant can have, and their defaults: none (quarantine_bytes: the platform default, #1549). */
-    public const array LIMITS = ['daily_messages' => null, 'quarantine_bytes' => null];
+    /**
+     * The limits a tenant can have, and their defaults: none (quarantine_bytes: the platform default, #1549).
+     * mail_storage_bytes and mail_storage_messages (#1550): the cap on all the mail in the tenant's mailboxes.
+     */
+    public const array LIMITS = ['daily_messages' => null, 'quarantine_bytes' => null, 'mail_storage_bytes' => null, 'mail_storage_messages' => null];
+
+    /** The limits that are kept when an update leaves them out (#1549, #1550), so an older form never wipes them. */
+    public const array KEPT_LIMITS = ['quarantine_bytes', 'mail_storage_bytes', 'mail_storage_messages'];
+
+    /**
+     * The tenant's total storage cap (#1550, MAILSERVER.md section 2): bytes from 1 MiB to 1 PiB, messages from 1 to
+     * 1,000,000,000. It may be lower than the sum of the mailboxes' quotas (decision Q4: overcommit).
+     */
+    public const int STORAGE_CAP_BYTES_MIN = 1_048_576;
+    public const int STORAGE_CAP_BYTES_MAX = 1_125_899_906_842_624;
+    public const int STORAGE_CAP_MESSAGES_MAX = 1_000_000_000;
+
+    /** The tenant's cap on the bytes of mail in all its mailboxes (#1550); null for none. */
+    public function storageCapBytes(): ?int
+    {
+        $cap = $this->limits['mail_storage_bytes'] ?? null;
+        return is_int($cap) && $cap > 0 ? $cap : null;
+    }
+
+    /** The tenant's cap on the messages in all its mailboxes (#1550); null for none. */
+    public function storageCapMessages(): ?int
+    {
+        $cap = $this->limits['mail_storage_messages'] ?? null;
+        return is_int($cap) && $cap > 0 ? $cap : null;
+    }
 
     /**
      * The quarantine's cap per tenant (#1549, MAILSERVER.md section 4): bytes of held copies, prefix included. Without
@@ -197,6 +228,8 @@ final readonly class Tenant
             isset($row['mail_hold_reason']) ? (string) $row['mail_hold_reason'] : null,
             isset($row['mail_hold_by_label']) ? (string) $row['mail_hold_by_label'] : null,
             isset($row['mail_hold_by_level']) ? (int) $row['mail_hold_by_level'] : null,
+            isset($row['mail_default_quota_bytes']) ? (int) $row['mail_default_quota_bytes'] : null,
+            isset($row['mail_default_quota_messages']) ? (int) $row['mail_default_quota_messages'] : null,
         );
     }
 
@@ -243,7 +276,10 @@ final readonly class Tenant
             'parent_tenant_id' => $showParent ? $this->parentPublicId : null,
             'name' => $this->name,
             'status' => $this->status,
-            'limits' => ['daily_messages' => $this->dailyMessageLimit(), 'quarantine_bytes' => $this->quarantineCapBytes()],
+            'limits' => ['daily_messages' => $this->dailyMessageLimit(), 'quarantine_bytes' => $this->quarantineCapBytes(),
+                'mail_storage_bytes' => $this->storageCapBytes(), 'mail_storage_messages' => $this->storageCapMessages()],
+            // #1550: what a new mailbox gets when it is created without a quota; null: none
+            'mail_default_quota' => ['bytes' => $this->mailDefaultQuotaBytes, 'messages' => $this->mailDefaultQuotaMessages],
             // Slice 13: the tenant's own settings (null: not set) and what applies. What applies may come from a
             // parent; only the number is shown, never where it came from.
             'retention' => [

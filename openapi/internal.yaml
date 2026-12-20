@@ -1722,6 +1722,18 @@ components:
             files a spam copy into Junk instead of holding it once its own count reaches 1.5 times it (a virus copy is
             never filed into Junk). mk-mail reads an answer without the field (a control plane before it) as no cap.
             Deploy mk-mail first: an older mk-mail refuses the unknown field.
+        tenant_storage:
+          type: object
+          additionalProperties: false
+          required: [bytes, messages]
+          description: |
+            #1550: the tenant's cap on all the mail in its mailboxes (limits.mail_storage_bytes and
+            mail_storage_messages); 0 for no cap. A message must fit the mailbox's own quota and this cap; at the cap,
+            RCPT gets 452 4.2.2, delivery waits in the spool, IMAP gets OVERQUOTA and JMAP overQuota. mk-mail reads an
+            answer without the field (a control plane before it) as no cap. Deploy mk-mail first.
+          properties:
+            bytes: { type: integer, minimum: 0 }
+            messages: { type: integer, minimum: 0 }
     Changes:
       type: object
       additionalProperties: false

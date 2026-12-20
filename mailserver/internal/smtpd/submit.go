@@ -119,6 +119,8 @@ func (s *Server) Submit(ctx context.Context, sub Submission) (SubmitResult, erro
 			}
 		case RecipientOverQuota:
 			refused[to] = Reply{452, "4.2.2", "Mailbox full; try again later"}
+		case RecipientStorageFull:
+			refused[to] = Reply{452, "4.2.2", "The organisation's mail storage is full; try again later"}
 		default:
 			refused[to] = Reply{451, "4.3.0", "Recipient cannot be checked now; try again later"}
 		}

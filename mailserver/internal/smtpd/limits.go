@@ -49,6 +49,7 @@ const (
 	CountUnknownRecipient   = "refused_unknown_recipient"
 	CountRecipientTempFail  = "deferred_recipient"
 	CountRecipientOverQuota = "deferred_over_quota"
+	CountTenantStorageFull  = "deferred_tenant_storage_full" // #1550
 	CountMessageTooLarge    = "refused_message_too_large"
 	CountTextLineTooLong    = "refused_text_line_too_long"
 	CountDeliveryRefused    = "deferred_or_refused_delivery"

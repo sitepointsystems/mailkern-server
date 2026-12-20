@@ -47,7 +47,7 @@ final class UsagePagesTest extends AppTestCase
 
         $saved = $this->browser($op, 'POST', "/tenants/{$tenant->publicId}", ['_version' => '1', 'name' => 'Acme', 'status' => 'active', 'daily_messages' => '2,500']);
         self::assertSame(303, $saved->status, $saved->body);
-        self::assertSame(['daily_messages' => 2500, 'quarantine_bytes' => null], json_decode((string) $this->db->value('SELECT limits FROM tenants WHERE id = ?', [$tenant->id]), true));
+        self::assertSame(['daily_messages' => 2500, 'quarantine_bytes' => null, 'mail_storage_bytes' => null, 'mail_storage_messages' => null], json_decode((string) $this->db->value('SELECT limits FROM tenants WHERE id = ?', [$tenant->id]), true));
         $again = $this->dom($this->browser($op, 'GET', "/tenants/{$tenant->publicId}/edit"));
         self::assertSame('2500', $again->query('//input[@name="daily_messages"]/@value')->item(0)?->nodeValue);
 

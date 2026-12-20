@@ -316,6 +316,7 @@ func (s *Store) FinishRemoval(mb Mailbox) error {
 		}
 	}
 	s.handlesMu.Lock()
+	s.leaveTenant(s.handles[mb]) // #1550: its mail is off the tenant's storage count
 	delete(s.handles, mb)
 	s.handlesMu.Unlock()
 	note, _ := Path(s.root, Loc{Kind: KindRemoval, Mailbox: mb})

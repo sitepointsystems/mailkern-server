@@ -55,7 +55,9 @@ func (d *Directory) recipient(ctx context.Context, address string) (Mailbox, err
 			clear(d.quotas) // filled again by the next lookups; a quota is always looked up before it is needed
 			clear(d.caps)
 		}
-		d.quotas[m.Store] = m.Quota
+		q := m.Quota
+		q.TenantBytes, q.TenantMessages = m.TenantStorage.Bytes, m.TenantStorage.Messages // #1550: the tenant's cap
+		d.quotas[m.Store] = q
 		d.caps[m.Store.Tenant] = m.QuarantineCapBytes
 		d.mu.Unlock()
 	}

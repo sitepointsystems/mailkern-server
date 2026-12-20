@@ -154,6 +154,9 @@ type Mailbox struct {
 	// QuarantineCapBytes is the tenant's quarantine cap (#1549); 0 is no cap (a control plane before it). Above 1.5
 	// times it, mk-mail's backstop files a spam copy into Junk and refuses a virus copy (QuarantineBackstop).
 	QuarantineCapBytes int64
+	// TenantStorage is the tenant's cap on all the mail in its mailboxes (#1550); zero fields are no cap (a control
+	// plane before it). A message must fit the mailbox's own quota and this cap (store.TenantUsage).
+	TenantStorage store.Quota
 }
 
 // QuarantineBackstop is the held total at which mk-mail stops holding copies for the tenant (#1549, K3): 1.5 times the
@@ -573,7 +576,19 @@ type wireMailbox struct {
 	Aliases []string `json:"aliases"`
 	// QuarantineCapBytes is the tenant's quarantine cap (#1549); absent from a control plane before it: no cap.
 	QuarantineCapBytes *int64 `json:"quarantine_cap_bytes"`
+	// TenantStorage is the tenant's cap on all the mail in its mailboxes (#1550); absent from a control plane before
+	// it, or 0: no cap.
+	TenantStorage *struct {
+		Bytes    int64 `json:"bytes"`
+		Messages int64 `json:"messages"`
+	} `json:"tenant_storage"`
 }
+
+// The largest tenant storage cap (#1550, Tenant::STORAGE_CAP_BYTES_MAX and _MESSAGES_MAX in the control plane).
+const (
+	maxStorageCapBytes    = 1 << 50
+	maxStorageCapMessages = 1_000_000_000
+)
 
 // The range of a tenant's quarantine cap (#1549, Tenant::QUARANTINE_CAP_MIN and _MAX in the control plane).
 const (
@@ -775,11 +790,19 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 		}
 		quarantineCap = *w.QuarantineCapBytes
 	}
+	var storageCap store.Quota
+	if w.TenantStorage != nil {
+		if w.TenantStorage.Bytes < 0 || w.TenantStorage.Bytes > maxStorageCapBytes || w.TenantStorage.Messages < 0 || w.TenantStorage.Messages > maxStorageCapMessages {
+			return Mailbox{}, fmt.Errorf("%w: a tenant storage cap out of range", ErrUnavailable)
+		}
+		storageCap = store.Quota{Bytes: w.TenantStorage.Bytes, Messages: int(w.TenantStorage.Messages)}
+	}
 	return Mailbox{
 		Address: w.Address, TenantID: w.TenantID, MailboxID: w.MailboxID, Store: mb,
 		Quota:     store.Quota{Bytes: w.Quota.Bytes, Messages: w.Quota.Messages},
 		Protocols: protocols, Paused: w.State == "paused", AcceptsMail: *w.AcceptsMail,
 		Spam: policy, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases, QuarantineCapBytes: quarantineCap,
+		TenantStorage: storageCap,
 	}, nil
 }
 

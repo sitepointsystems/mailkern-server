@@ -60,7 +60,7 @@ final class QuarantineCapTest extends AppTestCase
         $child = $this->services->tenantService()->update($this->operatorActor(), $child->publicId, $child->version, ['limits' => ['daily_messages' => 100, 'quarantine_bytes' => 3 << 20]]);
         $patch = $this->http('PATCH', "$base/{$child->publicId}", $secret, ['limits' => ['daily_messages' => 50]], ['If-Match' => '"v' . $child->version . '"']);
         self::assertSame(200, $patch->status, $patch->body);
-        self::assertSame(['daily_messages' => 50, 'quarantine_bytes' => 3 << 20], $patch->data()['limits'], 'left out: kept');
+        self::assertSame(['daily_messages' => 50, 'quarantine_bytes' => 3 << 20, 'mail_storage_bytes' => null, 'mail_storage_messages' => null], $patch->data()['limits'], 'left out: kept');
         $raise = $this->http('PATCH', "$base/{$child->publicId}", $secret, ['limits' => ['daily_messages' => 50, 'quarantine_bytes' => 1 << 30]], ['If-Match' => '"v' . ($child->version + 1) . '"']);
         self::assertSame([403, 'operator_required'], [$raise->status, $raise->data()['code'] ?? null], $raise->body);
         $same = $this->http('PATCH', "$base/{$child->publicId}", $secret, ['limits' => ['daily_messages' => 40, 'quarantine_bytes' => 3 << 20]], ['If-Match' => '"v' . ($child->version + 1) . '"']);

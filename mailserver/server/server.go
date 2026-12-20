@@ -530,6 +530,16 @@ func deliverTo(dir delivery.Directory, quotas store.QuotaSource, logins imapd.Au
 		return mailSetup{recipients: dir, status: func() any { return status }, logins: logins}, nil
 	}
 	st.SetQuotas(quotas)
+	// #1550: each tenant's storage counter, counted in the background; until a tenant is counted its cap is not
+	// enforced (mailbox quotas still are)
+	go func() {
+		started := time.Now()
+		if err := st.CountTenants(); err != nil {
+			log.Warn("the tenants' mail storage was not counted; their caps are not enforced until a restart", "error", err.Error())
+			return
+		}
+		log.Info("the tenants' mail storage is counted", "seconds", time.Since(started).Seconds())
+	}()
 	indexer, err := searchIndexer(getenv, st, log)
 	if err != nil {
 		return mailSetup{}, err
