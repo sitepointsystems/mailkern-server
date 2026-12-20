@@ -5911,7 +5911,7 @@ components:
         trace_id: { type: string, description: "The connection's id for its own events, the message's for the rest" }
         seq: { type: integer, minimum: 1, description: "Order within its trace id; the delivery's events are numbered from 1048576, a release from 2097152, a user's Junk or Not-junk action from 4194304" }
         at: { type: string, format: date-time, description: "The mail server's clock, UTC" }
-        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded] }
+        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded, rdns, dnsbl] }
         address: { type: [string, "null"], description: "The one address the event is about; null for the null sender and events about none" }
         data: { type: object, description: "The event's fields as the mail server recorded them (docs/MAILSERVER.md, section 3); no address and no message body" }
     SpamThreshold:

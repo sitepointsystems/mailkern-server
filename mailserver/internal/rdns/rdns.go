@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package rdns checks a connecting client's reverse DNS (#1554, docs/MAILSERVER.md section 4, stage 2): the PTR
 // names of its IP, and whether one of them resolves back to that IP (forward-confirmed reverse DNS, FCrDNS).
 //

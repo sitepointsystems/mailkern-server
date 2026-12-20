@@ -39,7 +39,15 @@ final class MailTrace
         'accepted', 'rejected', 'stored', 'quarantined', 'submitted', 'outbound_handed', 'flagged_spam', 'flagged_ham',
         // a copy never delivered: its mailbox was erased after the message was accepted for it (#1570)
         'discarded',
+        // the connect-time checks on port 25 (#1554): the client's reverse DNS, and the blocklists' answers
+        'rdns', 'dnsbl',
     ];
+
+    /** The reverse DNS results (#1554): pass and mismatch (forward-confirmed or not), none, temperror. */
+    public const array RDNS_RESULTS = ['pass', 'mismatch', 'none', 'temperror'];
+
+    /** What the blocklists' answers led to (#1554). */
+    public const array DNSBL_ACTIONS = ['none', 'log', 'score', 'reject'];
 
     /** A user's Junk and Not-junk actions (M6.2): the learning filter's training signal, about one mailbox's copy. */
     private const array FLAGGED = ['flagged_spam', 'flagged_ham'];
@@ -186,6 +194,12 @@ final class MailTrace
         }
         if (in_array($event, ['stored', 'quarantined'], true) && $tenantHint !== null) {
             $holds["$tenantHint $trace"] = true; // a Junk action later in this batch finds it
+        }
+        if (in_array($event, ['rdns', 'dnsbl', 'helo'], true)) {
+            $data = self::connectCheck($event, $data);
+            if ($data === null) {
+                return null;
+            }
         }
         if (in_array($event, ['stored', 'quarantined', ...self::FLAGGED], true) && $tenantHint !== null && is_string($data->mailbox ?? null)) {
             // mk-mail names the mailbox by its store id; the trace shows its public id, or nothing once it is gone
@@ -496,6 +510,55 @@ final class MailTrace
             }
         }
         return $out;
+    }
+
+    /**
+     * The connect-time checks' data (#1554), as mk-mail bounds it: rdns and dnsbl keep only their known fields, each
+     * of its type, and a field they do not know is dropped; helo drops its check fields when they are not booleans.
+     * A string that is too long is cut, not refused. An rdns event without a known result, or a dnsbl event whose
+     * zones are not a list, is not valid (null).
+     */
+    private static function connectCheck(string $event, \stdClass $data): ?\stdClass
+    {
+        $cut = static fn (mixed $v, int $max): ?string => is_string($v) ? mb_strcut($v, 0, $max, 'UTF-8') : null;
+        $count = static fn (mixed $v, int $max): int => is_int($v) && $v >= 0 ? min($v, $max) : 0;
+        switch ($event) {
+            case 'rdns':
+                if (!in_array($data->result ?? null, self::RDNS_RESULTS, true)) {
+                    return null;
+                }
+                return (object) [
+                    'result' => $data->result, 'name' => $cut($data->name ?? null, 253) ?? '',
+                    'names_checked' => $count($data->names_checked ?? null, 3), 'ms' => $count($data->ms ?? null, 600_000),
+                ];
+            case 'dnsbl':
+                if (!is_array($data->zones ?? null)) {
+                    return null;
+                }
+                $zones = [];
+                foreach (array_slice($data->zones, 0, 8) as $z) {
+                    if (!$z instanceof \stdClass || !is_string($z->zone ?? null)) {
+                        continue;
+                    }
+                    $codes = array_values(array_filter(
+                        is_array($z->codes ?? null) ? array_slice($z->codes, 0, 8) : [],
+                        static fn (mixed $c): bool => is_string($c) && strlen($c) <= 45,
+                    ));
+                    $zones[] = (object) [
+                        'zone' => $cut($z->zone, 253), 'listed' => ($z->listed ?? null) === true, 'codes' => $codes,
+                        'ms' => $count($z->ms ?? null, 600_000), 'error' => $cut($z->error ?? null, 200),
+                    ];
+                }
+                $action = in_array($data->action ?? null, self::DNSBL_ACTIONS, true) ? $data->action : 'none';
+                return (object) ['zones' => $zones, 'action' => $action];
+            default: // helo
+                foreach (['is_ip_literal', 'fqdn', 'our_name', 'matches_rdns'] as $key) {
+                    if (property_exists($data, $key) && !is_bool($data->$key) && !($key === 'matches_rdns' && $data->$key === null)) {
+                        unset($data->$key);
+                    }
+                }
+                return $data;
+        }
     }
 
     /**

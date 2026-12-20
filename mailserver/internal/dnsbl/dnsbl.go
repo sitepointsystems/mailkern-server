@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package dnsbl asks DNS blocklists about a connecting client (#1554, docs/MAILSERVER.md section 4, stage 2).
 //
 // The lists are the platform's (MK_MAIL_DNSBL, none by default: decision R3), each with its action: log, score

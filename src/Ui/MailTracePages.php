@@ -32,7 +32,7 @@ final class MailTracePages
         'dkim' => 'DKIM', 'dmarc' => 'DMARC', 'virus_verdict' => 'Virus scan', 'spam_verdict' => 'Spam verdict', 'accepted' => 'Accepted',
         'rejected' => 'Rejected', 'stored' => 'Stored', 'quarantined' => 'Quarantined', 'released' => 'Released from quarantine', 'submitted' => 'Submitted',
         'outbound_handed' => 'Handed on for delivery', 'flagged_spam' => 'Marked as junk', 'flagged_ham' => 'Marked as not junk',
-        'discarded' => 'Not delivered',
+        'discarded' => 'Not delivered', 'rdns' => 'Reverse DNS', 'dnsbl' => 'Blocklists',
     ];
 
     /** The search's text fields and the most characters each takes (as the API does). */
@@ -387,7 +387,9 @@ final class MailTracePages
         $line = match ($event) {
             'connected' => 'From ' . ($s('remote_ip') ?: 'an unknown address') . ($s('listener') !== '' ? ' on ' . $s('listener') : ''),
             'tls' => trim($s('version') . ' ' . $s('cipher')) . ($s('sni') !== '' ? ', for ' . $s('sni') : ''),
-            'helo' => ($data['esmtp'] ?? null) === true ? 'EHLO ' . $s('name') : 'HELO ' . $s('name'),
+            'helo' => (($data['esmtp'] ?? null) === true ? 'EHLO ' . $s('name') : 'HELO ' . $s('name')) . self::describeHeloChecks($data),
+            'rdns' => self::describeRdns($data),
+            'dnsbl' => self::describeDnsbl($data),
             'auth' => trim($s('mechanism') . ': ' . $s('result'), ': '),
             'mail_from' => $address === null ? 'The null sender (a bounce or a notice)' : 'From ' . $address . ($s('declared_size') !== '' ? ', ' . $s('declared_size') . ' bytes declared' : ''),
             'spf' => trim($s('result') . ($s('domain') !== '' ? ' for ' . $s('domain') : '') . ($s('mechanism') !== '' ? ' (' . $s('mechanism') . ')' : '')),
@@ -407,6 +409,78 @@ final class MailTracePages
             default => '',
         };
         return mb_substr($line, 0, 300);
+    }
+
+    /**
+     * What the HELO name says (#1554), after it: nothing for an event from before the checks.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    private static function describeHeloChecks(array $data): string
+    {
+        $notes = [];
+        if (($data['fqdn'] ?? null) === false && ($data['is_ip_literal'] ?? null) === false) {
+            $notes[] = 'not a full domain name';
+        }
+        if (($data['our_name'] ?? null) === true) {
+            $notes[] = "this server's own name, from another host";
+        }
+        $notes[] = match ($data['matches_rdns'] ?? null) {
+            true => 'matches the reverse DNS name',
+            false => 'does not match the reverse DNS name',
+            default => '',
+        };
+        $notes = array_values(array_filter($notes));
+        return $notes === [] ? '' : ' (' . implode('; ', $notes) . ')';
+    }
+
+    /**
+     * A reverse DNS check in words (#1554): "mail.example.net, which resolves back to the address".
+     *
+     * @param array<array-key, mixed> $data
+     */
+    public static function describeRdns(array $data): string
+    {
+        $name = self::str($data['name'] ?? null);
+        $line = match (self::str($data['result'] ?? null)) {
+            'pass' => $name . ', which resolves back to the address',
+            'mismatch' => ($name !== '' ? $name . ', which does not' : 'A name that does not') . ' resolve back to the address',
+            'none' => 'The address has no reverse DNS name',
+            'temperror' => 'Not known: the DNS lookup failed or took too long' . ($name !== '' ? " (first name $name)" : ''),
+            default => '',
+        };
+        return $line . (is_int($data['ms'] ?? null) && $line !== '' ? ', ' . $data['ms'] . ' ms' : '');
+    }
+
+    /**
+     * The blocklists' answers in words (#1554): which listed the client, which failed, and what was done.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    public static function describeDnsbl(array $data): string
+    {
+        $listed = [];
+        $failed = [];
+        foreach (is_array($data['zones'] ?? null) ? $data['zones'] : [] as $z) {
+            if (!is_array($z)) {
+                continue;
+            }
+            $zone = self::str($z['zone'] ?? null);
+            if (($z['listed'] ?? null) === true) {
+                $codes = array_filter(is_array($z['codes'] ?? null) ? $z['codes'] : [], 'is_string');
+                $listed[] = $zone . ($codes !== [] ? ' (' . implode(', ', $codes) . ')' : '');
+            } elseif (self::str($z['error'] ?? null) !== '') {
+                $failed[] = $zone . ': ' . self::str($z['error'] ?? null);
+            }
+        }
+        $line = $listed === [] ? 'Not listed' : 'Listed by ' . implode(', ', $listed);
+        $line .= match (self::str($data['action'] ?? null)) {
+            'reject' => ', refused at the recipients',
+            'score' => ', added to the spam score',
+            'log' => ', recorded only',
+            default => '',
+        };
+        return $line . ($failed !== [] ? '; ' . implode('; ', $failed) : '');
     }
 
     /**
