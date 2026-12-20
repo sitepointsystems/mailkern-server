@@ -99,6 +99,12 @@ func (s *Sweeper) RunOnce(ctx context.Context) SweepReport {
 		return r
 	}
 	erasedTenant := map[string]bool{}
+	mailboxesOf := map[string][]store.Mailbox{}
+	for _, l := range list {
+		if l.Mailbox.ID != "" {
+			mailboxesOf[l.Mailbox.Tenant] = append(mailboxesOf[l.Mailbox.Tenant], l.Mailbox)
+		}
+	}
 	for _, l := range list {
 		if ctx.Err() != nil {
 			r.Stopped = true
@@ -112,6 +118,15 @@ func (s *Sweeper) RunOnce(ctx context.Context) SweepReport {
 		if err != nil {
 			r.Stopped = true
 			return r
+		}
+		if !known && l.Mailbox.ID == "" {
+			// A tenant's erasure takes all its mailboxes: one the control plane still knows, even under a tenant
+			// it does not (odd rows), keeps the whole tenant, and its unknown mailboxes go one by one.
+			known, err = s.anyKnown(ctx, mailboxesOf[l.Mailbox.Tenant])
+			if err != nil {
+				r.Stopped = true
+				return r
+			}
 		}
 		if known {
 			r.StillKnown++
@@ -153,6 +168,17 @@ func (s *Sweeper) RunOnce(ctx context.Context) SweepReport {
 		}
 	}
 	return r
+}
+
+// anyKnown reports whether the control plane still knows any of the mailboxes; an error when it does not answer.
+func (s *Sweeper) anyKnown(ctx context.Context, mailboxes []store.Mailbox) (bool, error) {
+	for _, mb := range mailboxes {
+		known, err := s.cp.StoreIDKnown(ctx, mb.Tenant, mb.ID)
+		if err != nil || known {
+			return known, err
+		}
+	}
+	return false, nil
 }
 
 // crockford is the ULID alphabet.

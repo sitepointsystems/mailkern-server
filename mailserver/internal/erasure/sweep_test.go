@@ -79,6 +79,46 @@ func TestTheSweepErasesOldOrphansOnly(t *testing.T) {
 	}
 }
 
+func TestTheSweepNeverTakesAKnownMailboxWithItsTenant(t *testing.T) {
+	st, root := newStore(t)
+	orphan := store.Mailbox{Tenant: boxC.Tenant, ID: "88888888-8888-4888-8888-888888888888"}
+	if _, err := st.Open(orphan); err != nil {
+		t.Fatal(err)
+	}
+	// odd rows: the control plane knows mailbox C but not its tenant
+	cp := &control{known: map[string]bool{boxA.Tenant: true, boxA.Tenant + "/" + boxA.ID: true,
+		boxA.Tenant + "/" + boxB.ID: true, boxC.Tenant + "/" + boxC.ID: true}}
+	s := sweepOf(st, cp, silent, time.Now().Add(48*time.Hour))
+	r := s.RunOnce(context.Background())
+	// tenant A, boxA, boxB, tenant C (kept by its known mailbox) and boxC are known; the other mailbox of C goes
+	if r.Erased != 1 || r.StillKnown != 5 || r.Failed != 0 || r.Stopped || r.LookedAt != 6 {
+		t.Fatalf("%+v", r)
+	}
+	if st.IsErased(boxC) {
+		t.Error("the known mailbox is erased")
+	}
+	if _, err := st.Open(boxC); err != nil {
+		t.Errorf("the known mailbox: %v", err)
+	}
+	if l := left(t, root, boxC.ID); len(l) == 0 {
+		t.Error("the known mailbox's files are gone")
+	}
+	if l := left(t, root, orphan.ID); len(l) != 0 {
+		t.Errorf("the orphan is left: %v", l)
+	}
+	if r := s.RunOnce(context.Background()); r.Erased != 0 || r.StillKnown != 5 {
+		t.Errorf("second round %+v", r)
+	}
+	// the control plane away while the tenant's mailboxes are asked: nothing goes
+	cp.away = true
+	if r := s.RunOnce(context.Background()); !r.Stopped || r.Erased != 0 {
+		t.Errorf("away %+v", r)
+	}
+	if _, err := st.Open(boxC); err != nil {
+		t.Errorf("the known mailbox after the round: %v", err)
+	}
+}
+
 func TestTheSweepStopsWhenTheControlPlaneIsAway(t *testing.T) {
 	st, root := newStore(t)
 	before := len(left(t, root, "-"))
