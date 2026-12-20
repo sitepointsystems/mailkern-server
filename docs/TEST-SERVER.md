@@ -330,7 +330,7 @@ That address changes when the container is recreated (a restart keeps it; `up --
 docker compose exec web php bin/mailkern user:create-operator you@example.com "Your name"
 ```
 
-It prints an initial password **once**: copy it into the password store, not a note. Open `https://app.example.com/`, sign in, and choose your own password when asked. Then, in the admin UI (or the API, with a key made there; each step's API call is in `openapi/mailkern.yaml`):
+It prints an initial password **once**: copy it into the password store, not a note. With `--secret-file PATH` (a path that does not exist yet) it writes the password to that new file with mode 0600 instead of printing it, for a run whose transcript is kept; `mail:demo-setup` takes the same option and writes one `ADDRESS PASSWORD` line per new mailbox. Open `https://app.example.com/`, sign in, and choose your own password when asked. Then, in the admin UI (or the API, with a key made there; each step's API call is in `openapi/mailkern.yaml`):
 
 1. **Tenant.** *Tenants* → *Create tenant*, name `Test`. Note its id (`tnt_…`).
 2. **Mail domain.** The tenant's *Mail domains* → add `example.com`. The page lists the records to publish: MX, SPF, DMARC, the DKIM keys (`mailkern-<yyyymm>r` RSA and `…e` Ed25519) and the optional SRV and TXT records. Publish them at the DNS host (step 2), then press *Check now* until `dns_status` is `complete`. The mail server takes the new domain within 5 minutes.

@@ -198,7 +198,7 @@ One image serves `web`, `worker` and `scheduler`. The SMTP intake of slice 11 (H
    php bin/mailkern user:create-operator you@example.com "Your name"
    ```
 
-   It prints an initial password once.
+   It prints an initial password once. To keep it out of the terminal's log, add `--secret-file /tmp/operator.secret`: the password goes to that new file (mode 0600) instead; read it, then delete the file.
 4. **Sign in** at `https://<your domain>/sign-in` (opening `https://<your domain>/` leads there too) with that e-mail address and password, then choose your own password, which Mailkern asks for first.
 5. **Create a tenant:** *Tenants* → *Create tenant*. A tenant is one customer account; its keys, members and audit log belong to it.
 6. **Create an API key:** in the tenant's row menu (⋮) → *API keys* → *Create API key*. Tick the scopes it needs. The secret (`mk_` and 48 hexadecimal characters) is shown once, in a modal: store it where the program that uses it keeps its secrets. Mailkern keeps only a fingerprint and can never show it again; a lost secret means a new key.
