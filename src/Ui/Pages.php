@@ -261,6 +261,7 @@ final class Pages
             ['key' => 'audit', 'label' => 'Audit log', 'href' => '/audit'],
             ['key' => 'raw_events', 'label' => 'Feedback events', 'href' => '/raw-events'],
             ['key' => 'domain_icons', 'label' => 'Domain icons', 'href' => '/platform/domain-icons'],
+            ['key' => 'platform_mail_traces', 'label' => 'Platform mail trace', 'href' => '/platform/mail-traces'],
         ];
     }
 

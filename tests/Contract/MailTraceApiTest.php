@@ -561,6 +561,93 @@ final class MailTraceApiTest extends AppTestCase
         }
     }
 
+    /**
+     * #1551: the platform's own trace (mail_connection_events), for operators: each connection with what reached no
+     * tenant, newest first, found by an address, and one connection's events in order with their addresses. A tenant's
+     * key, owner and member are refused, over HTTP and MCP; a message that reached a tenant is not here.
+     */
+    public function testOperatorsReadThePlatformsTraceAndNobodyElse(): void
+    {
+        $a = $this->mailTenant('Trace A', 'mail.example.com', 'one');
+        $conn = 'tr_FGHIJKLMNOPQRSTUVWXYZ2345A';
+        $other = 'tr_GHIJKLMNOPQRSTUVWXYZ2345AB';
+        $this->assertInternal(200, $this->post(['events' => [
+            self::event($conn, 1, '2026-12-06T12:00:00Z', 'connected', ['remote_ip' => '192.0.2.40']),
+            self::event($conn, 2, '2026-12-06T12:00:00Z', 'rdns', ['result' => 'none', 'name' => '', 'names_checked' => 0, 'ms' => 4]),
+            // reached tenant A: its rows leave the platform's table
+            self::event("$conn.1", 1, '2026-12-06T12:00:01Z', 'mail_from', [], 'friend@example.net'),
+            self::event("$conn.1", 2, '2026-12-06T12:00:02Z', 'rcpt', ['code' => 250], 'one@mail.example.com'),
+            // reached nobody: it stays
+            self::event("$conn.2", 1, '2026-12-06T12:00:03Z', 'mail_from', [], 'scanner@example.org'),
+            self::event("$conn.2", 2, '2026-12-06T12:00:04Z', 'rcpt', ['code' => 550], 'nobody@mail.example.com'),
+            self::event("$conn.2", 3, '2026-12-06T12:00:05Z', 'rejected', ['code' => 554]),
+            self::event($other, 1, '2026-12-06T13:00:00Z', 'connected', ['remote_ip' => '192.0.2.41']),
+        ]]));
+        $op = $this->operatorSession();
+
+        $list = $this->httpAs($op, 'GET', '/v1/platform/mail-traces');
+        self::assertSame(200, $list->status, $list->body);
+        $this->assertMatchesResponseSchema('platform_mail_traces.search', 200, $list->body);
+        self::assertSame(
+            [[$other, 1, 0, false, '192.0.2.41'], [$conn, 5, 1, true, '192.0.2.40']],
+            array_map(static fn (array $s): array => [$s['trace_id'], $s['events'], $s['messages'], $s['rejected'], $s['remote_ip']], $list->data()['data']),
+        );
+        // By an address (case does not matter); one the platform's rows do not name finds nothing.
+        $found = $this->httpAs($op, 'GET', '/v1/platform/mail-traces', query: ['address' => 'Scanner@Example.org']);
+        self::assertSame([$conn], array_column($found->data()['data'], 'trace_id'));
+        self::assertSame([], $this->httpAs($op, 'GET', '/v1/platform/mail-traces', query: ['address' => 'one@mail.example.com'])->data()['data']);
+        self::assertSame([$conn], array_column($this->httpAs($op, 'GET', '/v1/platform/mail-traces', query: ['until' => '2026-12-06T12:30:00Z'])->data()['data'], 'trace_id'));
+        // Pages: one at a time, the cursor goes on.
+        $first = $this->httpAs($op, 'GET', '/v1/platform/mail-traces', query: ['limit' => '1'])->data();
+        self::assertNotNull($first['next_cursor']);
+        $second = $this->httpAs($op, 'GET', '/v1/platform/mail-traces', query: ['limit' => '1', 'cursor' => $first['next_cursor']])->data();
+        self::assertSame([[$other], [$conn], null], [array_column($first['data'], 'trace_id'), array_column($second['data'], 'trace_id'), $second['next_cursor']]);
+        self::assertSame(422, $this->httpAs($op, 'GET', '/v1/platform/mail-traces', query: ['address' => 'not an address'])->status);
+        self::assertSame(422, $this->httpAs($op, 'GET', '/v1/platform/mail-traces', query: ['cursor' => 'nonsense'])->status);
+
+        // One connection, from its own id or a message's: the events in order, addresses decrypted.
+        foreach ([$conn, "$conn.2"] as $id) {
+            $got = $this->httpAs($op, 'GET', "/v1/platform/mail-traces/$id");
+            self::assertSame(200, $got->status, $got->body);
+            $this->assertMatchesResponseSchema('platform_mail_traces.get', 200, $got->body);
+            self::assertSame($conn, $got->data()['trace_id']);
+            self::assertSame(
+                [['connected', null], ['rdns', null], ['mail_from', 'scanner@example.org'], ['rcpt', 'nobody@mail.example.com'], ['rejected', null]],
+                array_map(static fn (array $e): array => [$e['event'], $e['address']], $got->data()['events']),
+            );
+        }
+        foreach (['tr_ZZZZZZZZZZZZZZZZZZZZZZZZZZ', 'nonsense'] as $missing) {
+            self::assertSame(404, $this->httpAs($op, 'GET', "/v1/platform/mail-traces/$missing")->status, $missing);
+        }
+
+        // Nobody else: a tenant's key with every scope, its owner and its member.
+        $refused = [
+            $this->http('GET', '/v1/platform/mail-traces', $this->key($a, Scope::ALL, 'All of A')['secret']),
+            $this->http('GET', "/v1/platform/mail-traces/$conn", $this->key($a, Scope::ALL, 'All of A 2')['secret']),
+        ];
+        foreach (['owner', 'member'] as $role) {
+            $session = $this->signIn($this->member($a, $role, "$role@platform-trace.example"));
+            $refused[] = $this->httpAs($session, 'GET', '/v1/platform/mail-traces');
+            $refused[] = $this->httpAs($session, 'GET', "/v1/platform/mail-traces/$conn");
+        }
+        foreach ($refused as $r) {
+            self::assertSame(403, $r->status, $r->body);
+            self::assertSame('operator_required', $r->data()['code']);
+            self::assertStringNotContainsString('192.0.2.40', $r->body);
+        }
+
+        // MCP: an operator calls the tools; a tenant's key does not.
+        $call = function (Actor $actor, string $name, array $arguments): array {
+            $answer = $this->services->mcpServer()->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => $arguments]], $actor);
+            return json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true)['result'];
+        };
+        $byOperator = $call($this->operatorActor(), 'platform_mail_traces_get', ['trace' => $conn]);
+        self::assertFalse($byOperator['isError'] ?? false, json_encode($byOperator));
+        self::assertCount(5, $byOperator['structuredContent']['events']);
+        $byKey = $call($this->key($a, Scope::ALL, 'All of A 3')['actor'], 'platform_mail_traces_search', []);
+        self::assertSame('operator_required', $byKey['structuredContent']['code'] ?? null, json_encode($byKey));
+    }
+
     public function testRetentionPurgesTheTraceAfterTraceDaysAndThePlatformsAfterThirty(): void
     {
         [$a] = $this->threeTraces();

@@ -18,7 +18,6 @@ use Mailkern\Api\Users\UserController;
 use Mailkern\Audit\AuditLog;
 use Mailkern\Auth\ApiKeyAuthenticator;
 use Mailkern\Auth\SessionAuth;
-use Mailkern\Auth\SetPasswordLinks;
 use Mailkern\Auth\ViewAs;
 use Mailkern\Api\Notices\NoticeController;
 use Mailkern\Notices\NoticeEmailHandler;
@@ -28,7 +27,6 @@ use Mailkern\Retention\AppendOnlyPurge;
 use Mailkern\Retention\RetentionPurge;
 use Mailkern\Retention\RetentionPurgeHandler;
 use Mailkern\Retention\RetentionPurgeTask;
-use Mailkern\Users\PasswordTokenRepository;
 use Mailkern\Db\Connection;
 use Mailkern\Db\Migrator;
 use Mailkern\Deletion\ActorReferences;
@@ -372,7 +370,7 @@ final class Services
             $this->sessionAuth(),
             $this->mcpServer(),
             $this->snsIngestService(),
-            new UiRoutes($this->sessionAuth(), $this->api(), $this->view(), $this->pages(), $this->config->string('APP_ENV', 'production') === 'production', $this->setPasswordLinks(), $this->viewAs(), $this->domainConnect()->enabled(), new \Mailkern\Ui\FormOnce($this->redisProvider()), $this->clientPorts(), $this->clock, new \Mailkern\Ui\PlatformScanCache($this->redisProvider()), $this->mailServerExtensions()),
+            new UiRoutes($this->sessionAuth(), $this->api(), $this->view(), $this->pages(), $this->config->string('APP_ENV', 'production') === 'production', $this->viewAs(), $this->domainConnect()->enabled(), new \Mailkern\Ui\FormOnce($this->redisProvider()), $this->clientPorts(), $this->clock, new \Mailkern\Ui\PlatformScanCache($this->redisProvider()), $this->mailServerExtensions()),
             $this->internalApi(),
             new ClientSetup($this->mailDirectory(), $this->clientServers(), $this->setupProfiles(), $this->mailServerExtensions(), $this->extensionCalls()),
             new GoogleOAuthCallback($this->linkedAccountOAuth(), $this->rateLimiter(), $this->clock),
@@ -1425,17 +1423,7 @@ final class Services
 
     public function membershipService(): MembershipService
     {
-        return new MembershipService($this->db(), $this->membershipRepository(), $this->tenantRepository(), $this->userRepository(), $this->audit(), $this->confirmTokens(), $this->passwordTokenRepository());
-    }
-
-    public function passwordTokenRepository(): PasswordTokenRepository
-    {
-        return new PasswordTokenRepository($this->db());
-    }
-
-    public function setPasswordLinks(): SetPasswordLinks
-    {
-        return new SetPasswordLinks($this->db(), $this->passwordTokenRepository(), $this->userRepository(), $this->sessionAuth(), $this->audit(), $this->secrets(), $this->redisProvider(), $this->clock);
+        return new MembershipService($this->db(), $this->membershipRepository(), $this->tenantRepository(), $this->userRepository(), $this->audit(), $this->confirmTokens());
     }
 
     public function tenantService(): TenantService
@@ -1445,7 +1433,7 @@ final class Services
 
     public function userService(): UserService
     {
-        return new UserService($this->db(), $this->userRepository(), $this->sessionRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->membershipRepository(), $this->passwordTokenRepository(), $this->viewAsRepository(), $this->viewAs());
+        return new UserService($this->db(), $this->userRepository(), $this->sessionRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->membershipRepository(), $this->viewAsRepository(), $this->viewAs());
     }
 
     /** A person's profile picture (work item #737). */
@@ -1568,7 +1556,7 @@ final class Services
     public function jobRegistry(): JobRegistry
     {
         $registry = new JobRegistry();
-        $registry->register(PruneJobsHandler::TYPE, fn (): PruneJobsHandler => new PruneJobsHandler($this->queue(), $this->db(), $this->clock, $this->config->int('JOBS_RETENTION_DAYS', 14), $this->passwordTokenRepository(), $this->viewAs(), $this->mailboxWebSessions()));
+        $registry->register(PruneJobsHandler::TYPE, fn (): PruneJobsHandler => new PruneJobsHandler($this->queue(), $this->db(), $this->clock, $this->config->int('JOBS_RETENTION_DAYS', 14), $this->viewAs(), $this->mailboxWebSessions()));
         $registry->register(RetentionPurgeHandler::TYPE, fn (): RetentionPurgeHandler => new RetentionPurgeHandler($this->retentionPurge()));
         $registry->register(Dispatcher::JOB,fn (): DispatchJob => new DispatchJob($this->dispatcher()));
         $registry->register(WebhookService::JOB, fn (): WebhookDeliveryJob => new WebhookDeliveryJob($this->webhookService()));

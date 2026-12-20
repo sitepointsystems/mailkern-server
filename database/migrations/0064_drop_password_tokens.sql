@@ -1,0 +1,11 @@
+-- SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+-- SPDX-License-Identifier: AGPL-3.0-only
+--
+-- Work item #1552 (bundle #1655; the owner's yes of 2026-12-20, question #2421): the set-password links of
+-- 0005_password_tokens go (docs/PLAN.md section 3, Flows, step 12). "Add member" stopped issuing them on 2026-12-04
+-- (initial passwords replaced them), and each expired 72 hours after it was issued, so none has worked since
+-- 2026-12-07. The public page /set-password/{token}, Auth\SetPasswordLinks and Users\PasswordTokenRepository are
+-- removed in the same change. No production count was taken first: the owner chose to rely on the dates above.
+--
+-- Undo: database/rollbacks/0064_drop_password_tokens.sql (the empty table again; the rows are not kept).
+DROP TABLE IF EXISTS password_tokens;

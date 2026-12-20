@@ -30,7 +30,6 @@ final class UserInitialPasswordTest extends AppTestCase
         $hash = (string) $this->db->value('SELECT password_hash FROM users WHERE public_id = ?', [$body['id']]);
         self::assertStringStartsWith('$argon2id$', $hash);
         self::assertTrue(password_verify($password, $hash));
-        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM password_tokens'), 'no link');
 
         // Never again: not in the user, not in the list.
         $again = $this->httpAs($operator, 'GET', "/v1/users/{$body['id']}");

@@ -360,7 +360,7 @@ mail_trace_events
   PRIMARY KEY (tenant_id, trace_id, seq), KEY (tenant_id, at), KEY (tenant_id, address_hmac, at)
 ```
 
-- **A connection that never reached a tenant** (refused before any accepted recipient: a DNSBL hit, a scanner, an unknown recipient) goes to `mail_connection_events`, a platform table with the same columns minus `tenant_id`. It is listed in `CodeRulesTest::SYSTEM_TABLES` with that reason, is seen only by platform operators, and is kept 30 days.
+- **A connection that never reached a tenant** (refused before any accepted recipient: a DNSBL hit, a scanner, an unknown recipient) goes to `mail_connection_events`, a platform table with the same columns minus `tenant_id`. It is listed in `CodeRulesTest::SYSTEM_TABLES` with that reason, is seen only by platform operators, and is kept 30 days. Built in #1551: `GET /v1/platform/mail-traces` (by connection, newest first; `address`, `since`, `until`) and `GET /v1/platform/mail-traces/{trace}` (one connection's events with its messages still there), `x-mailkern-access: operator`, MCP `platform_mail_traces_search` and `platform_mail_traces_get`, and the operators' *Platform mail trace* page (`src/Ui/PlatformMailTracePages.php`). The tenant an event named is never shown there.
 - **A message to recipients in two tenants** writes the shared events (connection, SPF, DKIM, DMARC) once per tenant. A tenant's query never reads another tenant's rows, and the isolation suite proves it.
 - **Append-only**, like the ledger and the audit (decision 11). No API operation, MCP tool or page edits or deletes an event. Only `Retention\AppendOnlyPurge` deletes, after `trace_days`, and an architecture test extends `CodeRulesTest::testOnlyTheRetentionPathDeletesAuditEventsUsageCountsAndMailTraces` to this table.
 
@@ -1174,7 +1174,7 @@ What is not in place:
   - The floor: 200 spam and 200 ham messages trained before it scores (a setting from 20 to 1,000,000).
   - Limits: 512 KiB of text and 3,000 tokens a message, 300,000 tokens a tenant by default (ceiling 1,000,000), 8 databases in memory. Fuzz targets `FuzzDecode` and `FuzzTokenize`.
   - The rules `bayes_99` to `bayes_00` (+3.5 to -1.0) are defined (`spam.BayesHit`). Training from `flagged_spam` and `flagged_ham` and the score in the verdict came with M6.2 (#452, below).
-  - Not built: `bayes.db` in backups, and expiry of tokens by age.
+  - Not built: expiry of tokens by age. (`bayes.db` is in `mk-admin backup` and its restore since #1556: backup format version 3, one `bayes.db` entry per tenant, counted in the end marker; a restore reads versions 1 and 2 without it.)
 - **As built (M6.2, #452):** training and the score in the verdict, in `internal/training` and `internal/bayes` (`mailserver/README.md`, "The learning filter").
   - IMAP `MOVE`/`COPY` into Junk (by role) and `STORE $Junk` are spam; out of Junk (not into Trash) and `$NotJunk` are ham; JMAP `Email/set` the same through `mailboxIds` and `$junk`/`$notjunk`. Each records `flagged_spam` or `flagged_ham` (mailbox, from and to as folder roles, via, protocol): in the message's own trace when its first `Received` is ours, at seq 2^22 plus two a second since 2026, else in the IMAP connection's or the JMAP request's trace.
   - The control plane files a flagged event under a message trace only when its tenant already holds that message (or its copy came earlier in the same batch): the trace id comes from the message's header, and a message a user put in their mailbox could name another tenant's trace.

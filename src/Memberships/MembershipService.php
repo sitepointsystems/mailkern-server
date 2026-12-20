@@ -19,7 +19,6 @@ use Mailkern\Tenancy\Role;
 use Mailkern\Tenancy\Scope;
 use Mailkern\Tenants\Tenant;
 use Mailkern\Tenants\TenantRepository;
-use Mailkern\Users\PasswordTokenRepository;
 use Mailkern\Users\UserRepository;
 
 /**
@@ -45,7 +44,6 @@ final class MembershipService
         private readonly UserRepository $users,
         private readonly AuditLog $audit,
         private readonly ConfirmTokens $tokens,
-        private readonly PasswordTokenRepository $passwordTokens,
     ) {
     }
 
@@ -103,7 +101,7 @@ final class MembershipService
 
     /**
      * A new initial password for a member who has not chosen their own yet, replacing the earlier initial
-     * password (and an unused set-password link from before initial passwords), which stop working.
+     * password, which stops working.
      * Refused (409 account_in_use) when the person has chosen a password, the account is an operator or
      * also belongs to another tenant, so nobody takes over an account that someone uses or that another
      * tenant invited.
@@ -124,7 +122,6 @@ final class MembershipService
             $password = InitialPassword::generate();
             $this->users->update($user->id, $user->version, ['password_hash' => InitialPassword::hash($password), 'must_change_password' => 1])
                 || throw Failure::conflict('account_in_use', 'The account changed while the password was made. Try again.');
-            $this->passwordTokens->deleteForUser($user->id);
             $this->audit->record($actor, $tenant->id, 'membership.initial_password_issued', 'membership', $membership->publicId, ['user' => $user->publicId]);
             $membership = $this->memberships->find($publicId, $tenant->id) ?? throw Failure::notFound('membership');
             return new MemberAdded($membership, $password);

@@ -546,9 +546,8 @@ final class TenantIsolationTest extends AppTestCase
             'keys' => $this->db->rows('SELECT id, name, scopes, version, deleted_at FROM api_keys WHERE tenant_id = ? ORDER BY id', [$tenantId]),
             'members' => $this->db->rows('SELECT id, user_id, role, version, deleted_at FROM memberships WHERE tenant_id = ? ORDER BY id', [$tenantId]),
             'audit' => (int) $this->db->value('SELECT COUNT(*) FROM audit_events WHERE tenant_id = ?', [$tenantId]),
-            // No account was created, no initial password was made or replaced, no set-password link touched.
+            // No account was created, no initial password was made or replaced.
             'users' => $this->db->rows('SELECT id, email, password_hash, must_change_password, version FROM users ORDER BY id'),
-            'links' => $this->db->rows('SELECT user_id, token_hash FROM password_tokens ORDER BY user_id'),
             'connections' => $this->db->rows('SELECT * FROM ses_connections WHERE tenant_id = ? ORDER BY id', [$tenantId]),
             'quota_samples' => (int) $this->db->value('SELECT COUNT(*) FROM ses_quota_samples WHERE tenant_id = ?', [$tenantId]),
             'domains' => $this->db->rows('SELECT * FROM sending_domains WHERE tenant_id = ? ORDER BY id', [$tenantId]),

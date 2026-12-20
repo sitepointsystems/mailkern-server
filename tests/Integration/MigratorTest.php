@@ -94,6 +94,13 @@ final class MigratorTest extends TestCase
         self::assertSame(['cap_micro_usd' => '10000000', 'region' => 'global', 'zero_retention' => '1'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), array_column($defaults, 'value', 'name')));
     }
 
+    /** #1552: 0064 drops the set-password links' table, and its rollback makes the same table again. */
+    public function testTheDropPasswordTokensMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0064_drop_password_tokens');
+        self::assertNull($this->db->value('SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ?', [self::DATABASE, 'password_tokens']));
+    }
+
     /** #1465: 0053 only adds the monthly AI assist spend, and its rollback takes it away. */
     public function testTheTenantAiUsageMigrationAndItsRollback(): void
     {

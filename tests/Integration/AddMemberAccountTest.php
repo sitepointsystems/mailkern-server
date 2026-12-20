@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Mailkern\Tests\Integration;
 
 use Mailkern\Auth\InitialPassword;
-use Mailkern\Auth\SetPasswordLinks;
 use Mailkern\Kernel\Logger;
 use Mailkern\Memberships\Membership;
 use Mailkern\Tenancy\Actor;
@@ -18,8 +17,8 @@ use Mailkern\Users\User;
  * "Add member" with an unknown e-mail address creates the account (docs/PLAN.md, R2a and decision 13):
  * account, initial password and membership in one transaction; the password shown once and never stored
  * or audited in clear; a forced change at the first sign-in, after which the initial password is dead;
- * "New initial password" only while the person has not chosen their own; and the set-password links
- * handed out before keep working until used or replaced.
+ * "New initial password" only while the person has not chosen their own, also for an account made before
+ * initial passwords (whose set-password link is gone, #1552).
  */
 final class AddMemberAccountTest extends AppTestCase
 {
@@ -42,7 +41,6 @@ final class AddMemberAccountTest extends AppTestCase
         $hash = (string) $this->db->value('SELECT password_hash FROM users WHERE id = ?', [$user->id]);
         self::assertStringStartsWith('$argon2id$', $hash);
         self::assertTrue(password_verify($added->initialPassword, $hash));
-        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM password_tokens'));
 
         $events = $this->db->rows("SELECT action, actor_label, tenant_id, target_public_id, detail FROM audit_events WHERE action IN ('user.created', 'membership.created') ORDER BY id DESC LIMIT 2");
         self::assertSame(['membership.created', 'user.created'], array_column($events, 'action'));
@@ -280,7 +278,7 @@ final class AddMemberAccountTest extends AppTestCase
         $service = $this->services->membershipService();
         $service->add($op, $tenant->publicId, ['email' => 'nia@example.com', 'name' => 'Nia New']);
         $this->member($tenant, 'viewer', 'pat@example.com');
-        [, , $legacy] = $this->legacyInvite($tenant, 'old@example.com');
+        [, $legacy] = $this->legacyInvite($tenant, 'old@example.com');
         $list = $this->call($op, 'members.list', ['tenant' => $tenant->publicId]);
         $invited = array_column($list->body['data'], 'invited', 'email');
         ksort($invited);
@@ -288,94 +286,33 @@ final class AddMemberAccountTest extends AppTestCase
         self::assertTrue($legacy->userInvited);
     }
 
-    // --- Set-password links handed out before initial passwords --------------------------------------
+    // --- Accounts made before initial passwords -------------------------------------------------------
 
-    public function testALinkHandedOutBeforeStillSetsThePasswordOnceAndCannotBeReplayed(): void
+    /**
+     * #1552: the set-password links are gone. An account "Add member" made before initial passwords, which never set
+     * its password through its link, is reached the way any new account is: "New initial password", then the forced
+     * change at the first sign-in. Its unusable password never signs in.
+     */
+    public function testAnAccountFromBeforeInitialPasswordsGetsANewInitialPassword(): void
     {
         $tenant = $this->tenant();
-        [$user, $token] = $this->legacyInvite($tenant, 'old@example.com');
-        $links = $this->services->setPasswordLinks();
-
-        self::assertSame('old@example.com', $links->accountFor($token, '10.0.0.9')?->email);
-        $done = $links->complete($token, ['password' => 'a fine new password'], '10.0.0.9', 'test');
-        self::assertSame($user->id, $done['user']->id);
-        self::assertTrue($done['user']->hasPassword());
-        self::assertFalse($done['user']->mustChangePassword, 'a password set through a link is the person\'s own');
-        self::assertNotNull($this->services->sessionAuth()->resolve($done['token']), 'the person is signed in');
-        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM password_tokens'), 'a used link is deleted');
-
-        self::assertNull($links->accountFor($token, '10.0.0.9'));
-        $this->assertRefused(fn () => $links->complete($token, ['password' => 'an attacker password'], '10.0.0.9', 'test'), 409, 'link_invalid');
-    }
-
-    public function testANewInitialPasswordReplacesALinkHandedOutBefore(): void
-    {
-        $tenant = $this->tenant();
-        [, $token, $membership] = $this->legacyInvite($tenant, 'old@example.com');
+        [, $membership] = $this->legacyInvite($tenant, 'old@example.com');
+        $this->assertRefused(fn () => $this->services->sessionAuth()->signIn('old@example.com', 'a guessed password', '10.0.0.9', 'test'), 422, 'validation_failed');
         $again = $this->services->membershipService()->newInitialPassword($this->operatorActor(), $tenant->publicId, $membership->publicId);
-
-        self::assertNull($this->services->setPasswordLinks()->accountFor($token, '10.0.0.9'), 'the link stopped working');
-        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM password_tokens'));
         self::assertTrue($this->services->sessionAuth()->signIn('old@example.com', (string) $again->initialPassword, '10.0.0.9', 'test')['user']->mustChangePassword);
     }
 
-    public function testALinkExpiresAfterSeventyTwoHoursAndThePruneJobRemovesIt(): void
-    {
-        $tenant = $this->tenant();
-        [, $token] = $this->legacyInvite($tenant, 'late@example.com');
-        $links = $this->services->setPasswordLinks();
-
-        $this->clock->advance('PT71H59M');
-        self::assertNotNull($links->accountFor($token, '10.0.0.9'), 'still valid just before 72 hours');
-        $this->clock->advance('PT1M');
-        self::assertNull($links->accountFor($token, '10.0.0.9'));
-        $this->assertRefused(fn () => $links->complete($token, ['password' => 'a fine new password'], '10.0.0.9', 'test'), 409, 'link_invalid');
-        self::assertSame(1, $this->services->passwordTokenRepository()->deleteExpired($this->clock->now()));
-        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM password_tokens'));
-    }
-
-    public function testUnknownAndMalformedTokensGetOneNeutralAnswerAndAreRateLimited(): void
-    {
-        $links = $this->services->setPasswordLinks();
-        $wrong = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-        self::assertNull($links->accountFor($wrong, '10.0.0.7'));
-        self::assertNull($links->accountFor('short', '10.0.0.7'));
-        $failure = $this->assertRefused(fn () => $links->complete($wrong, ['password' => 'a fine new password'], '10.0.0.7', 'test'), 409, 'link_invalid');
-        self::assertSame(SetPasswordLinks::INVALID, $failure->detail);
-        for ($i = 0; $i < 7; $i++) {
-            $links->accountFor($wrong, '10.0.0.7');
-        }
-        $this->assertRefused(fn () => $links->accountFor($wrong, '10.0.0.7'), 429, 'too_many_requests');
-        self::assertNull($links->accountFor($wrong, '10.0.0.8'), 'another address is not limited');
-    }
-
-    public function testErasingTheUserErasesALinkHandedOutBefore(): void
-    {
-        $tenant = $this->tenant();
-        $op = $this->operatorActor();
-        [$user, $token] = $this->legacyInvite($tenant, 'old@example.com');
-        $users = $this->services->userService();
-        $users->delete($op, $user->publicId);
-        self::assertNull($this->services->setPasswordLinks()->accountFor($token, '10.0.0.9'), 'a deleted account\'s link does not work');
-        $preview = $users->previewHardDelete($op, $user->publicId);
-        self::assertSame(1, array_column($preview['will_delete'], 'count', 'type')['set_password_link']);
-        $users->hardDelete($op, $user->publicId, $preview['confirm_token']);
-        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM password_tokens'));
-    }
-
     /**
-     * An account as "Add member" made it before initial passwords: no usable password, a membership and an
-     * unused set-password link.
+     * An account as "Add member" made it before initial passwords: no usable password and a membership.
      *
-     * @return array{0: User, 1: string, 2: Membership} the account, the link's token and the membership
+     * @return array{0: User, 1: Membership} the account and the membership
      */
     private function legacyInvite(Tenant $tenant, string $email): array
     {
         $user = $this->services->userRepository()->create(['email' => $email, 'name' => 'Old Invite', 'password_hash' => User::unusablePasswordHash(), 'is_operator' => 0, 'theme' => 'system'], Actor::system());
         $this->services->membershipRepository()->create(['user_id' => $user->id, 'role' => 'member'], Actor::system(), $tenant->id);
         $membership = $this->services->membershipService()->list($this->operatorActor(), $tenant->publicId, new \Mailkern\Db\ListQuery(search: $email))->items[0];
-        $link = $this->services->setPasswordLinks()->issue($user);
-        return [$user, substr($link['path'], strlen(SetPasswordLinks::PATH)), $membership];
+        return [$user, $membership];
     }
 
     /** @return array{0: string, 1: string} the pointer and code of the first field error */
