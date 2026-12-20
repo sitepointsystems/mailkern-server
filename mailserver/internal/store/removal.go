@@ -41,6 +41,13 @@ type Removal struct {
 	// Moved is set once every message is where it belongs: only the files are left to remove.
 	Moved bool      `json:"moved,omitempty"`
 	Since time.Time `json:"since"`
+
+	// Erase makes it an erasure (#1546, erase.go): a removal with no Owner, where nothing is moved and everything of
+	// the mailbox goes. Erasure is the erasure's id, from the control plane; Counts what there was, counted once
+	// before anything is removed.
+	Erase   bool           `json:"erase,omitempty"`
+	Erasure string         `json:"erasure,omitempty"`
+	Counts  *ErasureCounts `json:"counts,omitempty"`
 }
 
 // ErrGone is a mailbox that is removed, or being removed.
@@ -105,6 +112,13 @@ func (s *Store) loadRemovals() error {
 	for _, mb := range list {
 		s.setGone(mb, true)
 	}
+	erased, err := s.ErasedMailboxes()
+	if err != nil {
+		return err
+	}
+	for _, mb := range erased {
+		s.setGone(mb, true)
+	}
 	return nil
 }
 
@@ -121,10 +135,17 @@ func (s *Store) readRemoval(mb Mailbox) (Removal, error) {
 	if err != nil {
 		return r, err
 	}
-	if err := json.Unmarshal(data, &r); err != nil || !r.Owner.Valid() || r.Owner.Tenant != mb.Tenant || r.Owner == mb {
-		return r, errors.New("store: a removal's note is damaged")
+	err = json.Unmarshal(data, &r)
+	switch {
+	case err != nil:
+	case r.Erase:
+		if r.Owner == (Mailbox{}) && !r.Keep && ValidErasureID(r.Erasure) {
+			return r, nil
+		}
+	case r.Owner.Valid() && r.Owner.Tenant == mb.Tenant && r.Owner != mb:
+		return r, nil
 	}
-	return r, nil
+	return r, errors.New("store: a removal's note is damaged")
 }
 
 func (s *Store) writeRemoval(mb Mailbox, r Removal) error {
@@ -157,6 +178,9 @@ func keptFolder(under, name string) string {
 // has no room for what is kept, ErrTooManyFolders when it cannot have the folders, ErrFolderFull when one would hold
 // too many messages. A mailbox whose removal is begun already, or done, is no error.
 func (s *Store) BeginRemoval(mb Mailbox, r Removal) error {
+	if r.Erase {
+		return s.beginErase(mb, r)
+	}
 	if !mb.Valid() || !r.Owner.Valid() || r.Owner == mb || r.Owner.Tenant != mb.Tenant {
 		return errBadID
 	}
@@ -261,6 +285,9 @@ func (s *Store) FinishRemoval(mb Mailbox) error {
 	}
 	if err != nil {
 		return err
+	}
+	if r.Erase {
+		return s.finishErase(mb, r)
 	}
 	if !r.Moved {
 		if err := s.moveOut(mb, r); err != nil {
