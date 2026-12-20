@@ -163,6 +163,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dmarc"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsq"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/erasure"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/health"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/imapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
@@ -1187,7 +1188,23 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		ready <- addrs
 	}
 	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus}
-	info.Internal = internalAPI(mail.held, cal, mail.store, mail.icons, profileSigning(getenv, certs, log), mail.signIn, started.handler(getenv(envServiceToken)), getenv(envServiceToken), log)
+	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
+	// is left of erasures from before it (#1573); both go on after a restart.
+	eraseDone := make(chan struct{})
+	var eraser *erasure.Eraser
+	if mail.store != nil && mail.client != nil {
+		mail.store.SetAccountStorages(cal.accountStorages())
+		eraser = erasure.New(mail.store, mail.client, log)
+		eraser.Start(ctx)
+		go func() {
+			defer close(eraseDone)
+			erasure.NewSweep(eraser, mail.client, log).Run(ctx)
+			eraser.Wait()
+		}()
+	} else {
+		close(eraseDone)
+	}
+	info.Internal = internalAPI(mail.held, cal, mail.store, mail.icons, eraser, profileSigning(getenv, certs, log), mail.signIn, started.handler(getenv(envServiceToken)), getenv(envServiceToken), log)
 	if certs != nil {
 		// The CA fetches HTTP-01 key authorizations here; the proxy routes the path on the mail host names to this port.
 		info.Challenges = responder
@@ -1210,6 +1227,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	<-importsDone
 	<-pullDone
 	<-iconsDone
+	<-eraseDone
 	<-indexerDone
 	<-scannerDone
 	<-shipDone

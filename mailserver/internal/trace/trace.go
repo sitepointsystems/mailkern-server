@@ -44,6 +44,9 @@ const (
 	Quarantined    = "quarantined"     // Tenant, mailbox, blob, blob_size, verdict, reason (spam or virus), names (of the virus)
 	Submitted      = "submitted"       // account's Tenant, size, local and outbound recipient counts
 	OutboundHanded = "outbound_handed" // recipients
+	// Discarded is a copy that was not delivered and never will be (#1570): Tenant, mailbox, reason (mailbox_erased:
+	// the mailbox was erased after the message was accepted for it).
+	Discarded = "discarded"
 	// FlaggedSpam and FlaggedHam are a user's Junk and Not-junk actions (M6.2, the learning filter's training
 	// signal): Tenant, mailbox, from, to, via, protocol, and message_trace_id when the action's trace is not the
 	// message's own.
@@ -54,7 +57,7 @@ const (
 var known = map[string]bool{
 	Connected: true, TLS: true, Helo: true, Auth: true, MailFrom: true, SPF: true, Rcpt: true, DataReceived: true,
 	DKIM: true, DMARC: true, SpamVerdict: true, Accepted: true, Rejected: true, Stored: true, Quarantined: true,
-	Submitted: true, OutboundHanded: true, FlaggedSpam: true, FlaggedHam: true, VirusVerdict: true,
+	Submitted: true, OutboundHanded: true, FlaggedSpam: true, FlaggedHam: true, VirusVerdict: true, Discarded: true,
 }
 
 // FlagSeqBase is the first seq of the users' Junk and Not-junk actions in a message's trace (M6.2), above the

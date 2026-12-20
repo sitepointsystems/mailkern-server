@@ -32,6 +32,7 @@ final class MailTracePages
         'dkim' => 'DKIM', 'dmarc' => 'DMARC', 'virus_verdict' => 'Virus scan', 'spam_verdict' => 'Spam verdict', 'accepted' => 'Accepted',
         'rejected' => 'Rejected', 'stored' => 'Stored', 'quarantined' => 'Quarantined', 'released' => 'Released from quarantine', 'submitted' => 'Submitted',
         'outbound_handed' => 'Handed on for delivery', 'flagged_spam' => 'Marked as junk', 'flagged_ham' => 'Marked as not junk',
+        'discarded' => 'Not delivered',
     ];
 
     /** The search's text fields and the most characters each takes (as the API does). */
@@ -402,6 +403,7 @@ final class MailTracePages
             'released' => 'Released into ' . ($s('folder') ?: 'the inbox') . ($s('by') !== '' ? ' by ' . $s('by') : ''),
             'outbound_handed' => $s('recipients') !== '' ? $s('recipients') . ' recipients' : '',
             'flagged_spam', 'flagged_ham' => self::describeFlag($data),
+            'discarded' => $s('reason') === 'mailbox_erased' ? 'The mailbox was erased after the message was accepted for it' : '',
             default => '',
         };
         return mb_substr($line, 0, 300);

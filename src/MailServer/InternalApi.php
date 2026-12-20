@@ -94,6 +94,9 @@ final class InternalApi
             'internalDirectory' => fn (Request $r, array $p): Response => $this->tenantDirectory((string) $p['tenant'], $r),
             'internalPrincipals' => fn (Request $r, array $p): Response => $this->principals((string) $p['store_tenant']),
             'internalRetention' => fn (Request $r, array $p): Response => $this->retention((string) $p['store_tenant']),
+            // whether a store id is still known, before mk-mail erases anything under it (#1570)
+            'internalStoreTenantKnown' => fn (Request $r, array $p): Response => $this->storeIdState((string) $p['store_tenant'], null),
+            'internalStoreMailboxKnown' => fn (Request $r, array $p): Response => $this->storeIdState((string) $p['store_tenant'], (string) $p['store_mailbox']),
             'internalDkimKeys' =>fn (Request $r, array $p): Response => $this->dkimKeys((string) $p['domain']),
             'internalOutbound' => fn (Request $r, array $p): Response => $this->outbound($r),
             'internalReports' => fn (Request $r, array $p): Response => $this->reports($r),
@@ -424,6 +427,13 @@ final class InternalApi
             return Problem::response(404, 'unknown_store', 'Unknown store', 'No tenant has this mail store.');
         }
         return Response::json(200, $found);
+    }
+
+    /** known or unknown (MailStoreErasures::storeIdKnown): an id any row still has is known. */
+    private function storeIdState(string $tenant, ?string $mailbox): Response
+    {
+        $known = MailStoreErasures::storeIdKnownIn($this->db, $tenant, $mailbox);
+        return Response::json(200, ['state' => $known ? 'known' : 'unknown']);
     }
 
     private function domain(string $domain): Response

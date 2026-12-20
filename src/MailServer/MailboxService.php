@@ -32,9 +32,9 @@ use Mailkern\Tenants\TenantRepository;
  * expires: a mailbox within 60 s, a right login within 5 minutes (the change feed comes later).
  *
  * Delete rules: soft delete stops logins and delivery to the address (mk-mail refuses it as unknown) and keeps the
- * messages; restore brings it back while the address is free and its domain live. Hard delete erases the row; the
- * messages in mk-mail's store stay under the mailbox's store id until the mail server's erasure call (a later slice),
- * and no address can reach them again, because store ids are never reused.
+ * messages; restore brings it back while the address is free and its domain live. Hard delete erases the row and, in
+ * the same transaction, writes the erasure of its store ids (MailStoreErasures, #1546): mk-mail then erases its
+ * messages, held mail, settings, calendars and contacts within minutes. Store ids are never reused.
  */
 final class MailboxService
 {
@@ -50,6 +50,8 @@ final class MailboxService
         private readonly MailTrace $trace,
         /** The mail server's extensions (#1427 S4): which extension protocols a mailbox can be allowed here. */
         private readonly ?Extensions\MailServerExtensions $extensions = null,
+        /** The erasure of an erased mailbox's mail from mk-mail's store (#1546, #1571), written with the hard delete. */
+        private readonly ?MailStoreErasures $erasures = null,
     ) {
     }
 
@@ -340,19 +342,21 @@ final class MailboxService
             }
             $this->tokens->consume($token, $actor, $plan);
             $this->references->detach(Actor::MAILBOX, $mailbox->id);
+            // the store ids before the row goes, in this transaction: mail_store.erase erases the mail (#1571)
+            $this->erasures?->forMailbox($tenant->id, $mailbox->id);
             $this->mailboxes->hardDelete($mailbox->id);
             $this->audit->record($actor, $tenant->id, 'mailbox.erased', 'mailbox', $mailbox->publicId, ['address' => $mailbox->address] + $plan->toApi());
         });
     }
 
-    /** What erasing the mailbox does: the row and its password hash go; the stored messages wait for the mail server. */
+    /** What erasing the mailbox does: the row and its password hash go, and the mail server erases its stored mail. */
     public function plan(MailboxRecord $mailbox): DeletionPlan
     {
         $plan = (new DeletionPlan('mailbox', $mailbox->publicId, $mailbox->address))
             // M8.3: mail under a litigation hold is never erased; the hold is lifted first, by a person, on purpose
             ->blockIf($mailbox->holdAt !== null, 'litigation_hold', 1, 'A litigation hold on this mailbox; lift it first')
             ->blockIf($this->tenantOnHold($mailbox->tenantId), 'litigation_hold', 1, "A litigation hold on every mailbox of this mailbox's tenant")
-            ->detach('mail_store', 1, "The mailbox's messages in the mail server's store stay on disk until the mail server erases them (that call comes in a later version); no address can reach them again");
+            ->cascade('mail_store', 1, "The mailbox's messages, held mail, settings, calendars and contacts are erased from the mail server within minutes; backups keep them until they rotate (14 days)");
         // Its aliases and app passwords (M5.2) go with it.
         $aliases = count($mailbox->aliases);
         if ($aliases > 0) {

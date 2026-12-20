@@ -275,6 +275,9 @@ func (s *Store) writeIconFile(l Loc, data []byte) error {
 	if err != nil {
 		return err
 	}
+	if l.Mailbox.Tenant != "" && s.tenantErased(l.Mailbox.Tenant) { // nothing is made again under an erased tenant's id
+		return ErrGone
+	}
 	if err := s.realDirs(filepath.Dir(p)); err != nil {
 		return err
 	}

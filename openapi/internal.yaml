@@ -147,6 +147,42 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Retention' }
         '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/store-ids/{store_tenant}:
+    get:
+      operationId: internalStoreTenantKnown
+      summary: Whether the control plane still knows a tenant's mail store id
+      description: |
+        Work item #1570 (plan #1546): mk-mail asks before it erases a tenant's mail, and its daily sweep of leftovers
+        (#1573) before it erases what is left of one. `known` while any tenant, live or soft-deleted, has the store
+        id; then mk-mail erases nothing under it. `unknown` only once no row has it. An id not in its form is
+        `known`. Nothing here is logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, maxLength: 36 } }
+      responses:
+        '200':
+          description: Known or unknown.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreIdState' }
+  /internal/v1/store-ids/{store_tenant}/{store_mailbox}:
+    get:
+      operationId: internalStoreMailboxKnown
+      summary: Whether the control plane still knows a mailbox's store id
+      description: |
+        Work item #1570 (plan #1546): mk-mail asks before it erases a mailbox's mail, and its daily sweep of leftovers
+        (#1573) before it erases what is left of one. `known` while any mailbox, shared mailbox or linked account,
+        live or soft-deleted, has the store id; `unknown` only once no row has it. An id not in its form is `known`.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, maxLength: 36 } }
+        - { name: store_mailbox, in: path, required: true, schema: { type: string, maxLength: 36 } }
+      responses:
+        '200':
+          description: Known or unknown.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreIdState' }
   /internal/v1/domains/{domain}:
     get:
       operationId: internalDomain
@@ -1742,6 +1778,12 @@ components:
                 uniqueItems: true
                 description: A shared mailbox's live members, sorted; empty for the others.
                 items: { type: string, minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+    StoreIdState:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: { type: string, enum: [known, unknown] }
     Retention:
       type: object
       additionalProperties: false

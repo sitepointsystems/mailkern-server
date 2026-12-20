@@ -394,6 +394,12 @@ final class PlatformDashboard
                 $items[] = ['key' => "events_$state", 'tone' => $tone, 'label' => ($n === 1 && !$more ? $one : $many), 'count' => $n, 'more' => $more, 'href' => '/raw-events?state=' . $state];
             }
         }
+        // erasures from the mail server's store that wait over an hour (#1571): mk-mail away, a hold, or not set
+        $late = $ctx->call('mail_store_erasures.late');
+        if ($late->ok() && (int) ($late->body['late'] ?? 0) > 0) {
+            $n = (int) $late->body['late'];
+            $items[] = ['key' => 'erasures_late', 'tone' => 'warn', 'label' => $n === 1 ? 'erasure from the mail server has waited over an hour' : 'erasures from the mail server have waited over an hour', 'count' => $n, 'more' => false, 'href' => '/audit'];
+        }
         if ($health['count'] > 0) {
             $items[] = ['key' => 'failing', 'tone' => 'bad', 'label' => $health['count'] === 1 ? 'tenant with a failing domain or connection' : 'tenants with a failing domain or connection', 'count' => $health['count'], 'more' => false, 'href' => '#dash-health'];
         }

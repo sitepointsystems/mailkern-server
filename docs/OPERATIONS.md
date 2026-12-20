@@ -115,6 +115,7 @@ docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin ver
 
 - **How it works:** it writes into a staging directory under `tmp/` and checks every mailbox and folder there. Only then does it move the tenant into place with one rename, and it prints the same report as `verify-backup`.
 - **What it refuses:** a store that already holds the tenant, and a file that is cut, damaged or holds anything but the store's own files.
+- **What it never brings back (work item #1572):** erased mail. A tenant erased since the backup was made (its tombstone `erased/<tenant>.json` is in the store) is not restored at all, and with `-erased FILE` every tenant and mailbox on the control plane's list is left out. The report names them under `skipped_erased`. Backups themselves keep erased mail until they rotate (14 days by default); none is rewritten. Tombstones are kept for the retention plus 30 days (44 by default) and then pruned by mk-mail's daily sweep.
 
 ### One tenant, the server otherwise fine
 
@@ -133,7 +134,7 @@ docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin ver
 
 1. **Restore the control plane's database first,** from the host backup's dump, as for the web app.
 2. **Deploy `mk-mail`** with an empty volume. Do not let it receive mail yet: keep port 25 closed in the firewall until step 4.
-3. **Copy each tenant's newest backup file** from the Storage Box into the new volume's `backups/`. Restore each with `mk-admin restore` (step 4 above). Read every report.
+3. **Copy each tenant's newest backup file** from the Storage Box into the new volume's `backups/`. mk-mail's tombstones are lost with the server, so first write the control plane's list of erased store ids into the volume: `php bin/mailkern mail:erased-store-ids > <mail volume>/backups/erased.json` (in the web container, ids only). Restore each with `mk-admin restore -erased /var/lib/mailkern-mail/backups/erased.json` (step 4 above), so no erased tenant or mailbox comes back. Read every report.
 4. **Open port 25.** Senders' retries arrive. Check `/healthz`, then IMAP, POP3 and JMAP logins for one mailbox per tenant.
 
 ## The word index of a mailbox

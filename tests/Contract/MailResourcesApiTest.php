@@ -331,7 +331,7 @@ final class MailResourcesApiTest extends AppTestCase
         $preview = $this->http('POST', "$path/permanent-delete/preview", $secret);
         self::assertSame(200, $preview->status, $preview->body);
         $this->assertMatchesResponseSchema('mailboxes.permanent_delete_preview', 200, $preview->data());
-        self::assertSame('mail_store', $preview->data()['will_detach'][0]['type']);
+        self::assertContains('mail_store', array_column($preview->data()['will_delete'], 'type'));
         $unconfirmed = $this->http('DELETE', "$path/permanent", $secret);
         self::assertSame([428, 'confirmation_required'], [$unconfirmed->status, $unconfirmed->data()['code']]);
         $this->assertMatchesResponseSchema('mailboxes.delete_permanently', 428, $unconfirmed->data());

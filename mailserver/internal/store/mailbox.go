@@ -666,6 +666,9 @@ func (h *Handle) Status(id string) (Status, error) {
 
 // Messages returns a copy of a folder's messages, by UID.
 func (h *Handle) Messages(id string) ([]Message, error) {
+	if h.s.gone(h.mb) {
+		return nil, ErrGone
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f, err := h.folder(id)

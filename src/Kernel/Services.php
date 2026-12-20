@@ -472,7 +472,16 @@ final class Services
 
     public function mailDomainService(): MailDomainService
     {
-        return new MailDomainService($this->db(), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->dkimKeys(), $this->dnsResolver(), $this->actorReferences(), $this->mailDomainRecords(), $this->domainConnect());
+        return new MailDomainService($this->db(), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->dkimKeys(), $this->dnsResolver(), $this->actorReferences(), $this->mailDomainRecords(), $this->domainConnect(), $this->mailStoreErasures());
+    }
+
+    /**
+     * The erasure of an erased mailbox's or tenant's mail from mk-mail's store (#1546, #1571): written with the hard
+     * deletes, sent by mail_store.erase on MAILSERVER_URL; nothing is sent while that is empty.
+     */
+    public function mailStoreErasures(): \Mailkern\MailServer\MailStoreErasures
+    {
+        return new \Mailkern\MailServer\MailStoreErasures($this->db(), $this->clock, $this->audit(), $this->mailboxData(), $this->logger());
     }
 
     /**
@@ -572,13 +581,13 @@ final class Services
 
     public function mailboxService(): MailboxService
     {
-        return new MailboxService($this->db(), new MailboxRepository($this->db(), $this->clock), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->sendLimits(), $this->mailTrace(), $this->mailServerExtensions());
+        return new MailboxService($this->db(), new MailboxRepository($this->db(), $this->clock), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->sendLimits(), $this->mailTrace(), $this->mailServerExtensions(), $this->mailStoreErasures());
     }
 
     /** Shared mailboxes and their members (M8.2b). */
     public function sharedMailboxService(): SharedMailboxService
     {
-        return new SharedMailboxService($this->db(), new SharedMailboxRepository($this->db(), $this->clock), new MailboxRepository($this->db(), $this->clock), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens());
+        return new SharedMailboxService($this->db(), new SharedMailboxRepository($this->db(), $this->clock), new MailboxRepository($this->db(), $this->clock), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->mailStoreErasures());
     }
 
     /** The app passwords of mailboxes (M5.2). */
@@ -1431,7 +1440,7 @@ final class Services
 
     public function tenantService(): TenantService
     {
-        return new TenantService($this->db(), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->domainIconService());
+        return new TenantService($this->db(), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->domainIconService(), $this->mailStoreErasures());
     }
 
     public function userService(): UserService
@@ -1501,6 +1510,7 @@ final class Services
             (new MailTraceController($this->mailTrace(), $this->tenantRepository()))->handlers(),
             (new SpamPolicyController($this->spamPolicyService()))->handlers(),
             (new \Mailkern\Api\MailServer\VirusScannerController($this->virusScannerService()))->handlers(),
+            (new \Mailkern\Api\MailServer\MailStoreErasureController($this->mailStoreErasures()))->handlers(),
             (new SenderRuleController($this->senderRuleService()))->handlers(),
             (new QuarantineController($this->quarantineService()))->handlers(),
             (new QuarantineDigestController($this->quarantineDigestService()))->handlers(),
@@ -1602,6 +1612,7 @@ final class Services
         $scheduler->add(new TenantAiUsagePruneTask($this->db()));
         $scheduler->add(new \Mailkern\MailServer\MailChangesPruneTask($this->mailChanges()));
         $scheduler->add(new \Mailkern\MailServer\CalendarCopyRuleRunTask($this->calendarCopyRuleService()));
+        $scheduler->add(new \Mailkern\MailServer\MailStoreEraseTask($this->mailStoreErasures()));
         $scheduler->add(new \Mailkern\Messages\MessageDomainBackfillTask($this->db(), $this->encryptor(), $this->lookupHasher(), $this->logger()));
         return $scheduler;
     }
