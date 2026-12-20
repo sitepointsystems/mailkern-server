@@ -941,6 +941,18 @@ final class Services
         return new \Mailkern\MailServer\MailboxUsage($this->db(), $this->mailboxData());
     }
 
+    /** #1550: what a tenant holds over all its mailboxes, against its storage cap (mk-mail's tenant counter). */
+    public function tenantStorage(): \Mailkern\MailServer\TenantStorage
+    {
+        return new \Mailkern\MailServer\TenantStorage($this->db(), $this->mailboxData());
+    }
+
+    /** #1550 S4: the scheduled mail_storage.check, the notices at 90 % and 100 % of a tenant's storage cap. */
+    public function mailStorageCheck(): \Mailkern\MailServer\MailStorageCheck
+    {
+        return new \Mailkern\MailServer\MailStorageCheck($this->db(), $this->tenantRepository(), $this->tenantStorage(), $this->noticeService());
+    }
+
     public function mailboxData(): ?MailboxData
     {
         if ($this->mailboxData !== null) {
@@ -1554,7 +1566,7 @@ final class Services
 
     public function usageService(): UsageService
     {
-        return new UsageService($this->db(), $this->tenantRepository(), $this->clock);
+        return new UsageService($this->db(), $this->tenantRepository(), $this->clock, $this->tenantStorage());
     }
 
     public function mcpServer(): Server
@@ -1633,6 +1645,7 @@ final class Services
         $scheduler->add(new \Mailkern\MailServer\MailChangesPruneTask($this->mailChanges()));
         $scheduler->add(new \Mailkern\MailServer\CalendarCopyRuleRunTask($this->calendarCopyRuleService()));
         $scheduler->add(new \Mailkern\MailServer\MailStoreEraseTask($this->mailStoreErasures()));
+        $scheduler->add(new \Mailkern\MailServer\MailStorageCheckTask($this->mailStorageCheck())); // #1550 S4
         $scheduler->add(new \Mailkern\Messages\MessageDomainBackfillTask($this->db(), $this->encryptor(), $this->lookupHasher(), $this->logger()));
         return $scheduler;
     }

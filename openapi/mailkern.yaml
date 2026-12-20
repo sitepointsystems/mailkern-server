@@ -4822,9 +4822,10 @@ paths:
       operationId: notices.list
       summary: List what Mailkern has to tell the tenant's owners, newest first
       description: |
-        Notices are made by Mailkern only (work item #304). Today one kind: `webhook_endpoint_disabled`, opened
+        Notices are made by Mailkern only (work item #304). Kinds: `webhook_endpoint_disabled`, opened
         when Mailkern disables a webhook endpoint after its failure streak, one per endpoint while it stays
-        disabled. A notice is open until a person dismisses it or its cause is gone (the endpoint is resumed or
+        disabled; `mail_storage_high` and `mail_storage_full` (#1550), opened by the 15-minute check when the
+        tenant's mail storage reaches 90 % and 100 % of its cap, once per crossing, and resolved below 85 %. A notice is open until a person dismisses it or its cause is gone (the endpoint is resumed or
         deleted: resolved). It is shown in the app on the tenant's pages to the people who hold
         `notices:read`: owners by default, not members or viewers. When the tenant's own sending is set up (it
         may send and has a verified sending domain), the tenant's owners are also told by e-mail, from
@@ -8129,6 +8130,18 @@ components:
         daily_messages_limit: { type: [integer, "null"] }
         remaining: { type: [integer, "null"], minimum: 0 }
         held_by_limit: { type: integer, minimum: 0 }
+    UsageStorage:
+      type: object
+      additionalProperties: false
+      description: "One tenant's mail storage against its cap (#1550): the mail in every folder of every mailbox of the tenant, shared mailboxes and linked-account copies included, as mk-mail counts it now. Null in the report for every tenant at once, or when the mail server is not set or does not answer"
+      required: [bytes, messages, cap_bytes, cap_messages, percent, counted]
+      properties:
+        bytes: { type: integer, minimum: 0 }
+        messages: { type: integer, minimum: 0 }
+        cap_bytes: { type: [integer, "null"], description: "limits.mail_storage_bytes; null for none" }
+        cap_messages: { type: [integer, "null"], description: "limits.mail_storage_messages; null for none" }
+        percent: { type: [integer, "null"], minimum: 0, maximum: 100, description: "The fuller of bytes and messages against the cap, rounded down; 100 at or over it; null without a cap" }
+        counted: { type: boolean, description: "False until mk-mail has counted every mailbox of the tenant after a start: the figures are then a lower bound, and the cap is not enforced yet" }
     UsageRow:
       type: object
       additionalProperties: false
@@ -8141,7 +8154,7 @@ components:
     UsageReport:
       type: object
       additionalProperties: false
-      required: [object, tenant_id, from, to, retained_since, partial, metrics, totals, today, data, next_cursor]
+      required: [object, tenant_id, from, to, retained_since, partial, metrics, totals, today, storage, data, next_cursor]
       properties:
         object: { const: usage }
         tenant_id: { type: [string, "null"] }
@@ -8152,6 +8165,7 @@ components:
         metrics: { type: array, items: { $ref: "#/components/schemas/UsageMetric" } }
         totals: { type: object, additionalProperties: { type: integer, minimum: 0 } }
         today: { oneOf: [{ $ref: "#/components/schemas/UsageToday" }, { type: "null" }] }
+        storage: { oneOf: [{ $ref: "#/components/schemas/UsageStorage" }, { type: "null" }] }
         data: { type: array, items: { $ref: "#/components/schemas/UsageRow" } }
         next_cursor: { type: [string, "null"] }
     FeedbackOutcome:
@@ -8256,14 +8270,14 @@ components:
         id: { type: string, pattern: "^ntc_[0-9A-Z]{26}$" }
         object: { const: notice }
         tenant_id: { type: string }
-        kind: { type: string, enum: [webhook_endpoint_disabled] }
+        kind: { type: string, enum: [webhook_endpoint_disabled, mail_storage_high, mail_storage_full] }
         subject:
           type: object
           additionalProperties: false
           required: [type, id]
-          description: What the notice is about; for webhook_endpoint_disabled, the endpoint (never its URL, which may hold a secret)
+          description: "What the notice is about; for webhook_endpoint_disabled, the endpoint (never its URL, which may hold a secret); for mail_storage_high and mail_storage_full (#1550), the tenant"
           properties:
-            type: { type: string, enum: [webhook_endpoint] }
+            type: { type: string, enum: [webhook_endpoint, tenant] }
             id: { type: string }
         title: { type: string, maxLength: 200 }
         body: { type: string, maxLength: 1000, description: "What happened and what to do, in words" }

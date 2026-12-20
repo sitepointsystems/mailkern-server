@@ -6,8 +6,13 @@
 -- applies it again at its next start. Run it with the mariadb client against the Mailkern database.
 --
 -- The tenants' default quotas are lost with it; the quotas already copied into mailboxes stay. The storage caps in
--- tenants.limits stay too, and an older build ignores them.
+-- tenants.limits stay too, and an older build ignores them. The storage notices (mail_storage_high and
+-- mail_storage_full) are deleted before their kinds are narrowed away: an older build knows neither, and a build with
+-- 0064 opens them again at its next check while a tenant is still over the level.
 ALTER TABLE tenants
     DROP COLUMN IF EXISTS mail_default_quota_bytes,
     DROP COLUMN IF EXISTS mail_default_quota_messages;
+DELETE FROM notices WHERE kind IN ('mail_storage_high', 'mail_storage_full');
+ALTER TABLE notices
+    MODIFY kind ENUM('webhook_endpoint_disabled') NOT NULL;
 DELETE FROM schema_migrations WHERE name = '0064_tenant_mail_defaults';

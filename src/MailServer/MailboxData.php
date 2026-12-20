@@ -35,6 +35,8 @@ interface MailboxData
         'linked-accounts/progress',
         // what the mailboxes hold, for their quota use (#945): one tenant's store id and up to 200 mailboxes' store ids
         'mailboxes/usage',
+        // what a tenant holds over all its mailboxes, for its storage cap (#1550): one tenant's store id
+        'tenants/usage',
         // Remove icons (#1495): one tenant's store id; the answer is a count, never a domain
         'domain-icons/remove',
         // the erasure of an erased mailbox's or tenant's mail (#1546, #1571): the erasure's id and the store ids
