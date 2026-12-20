@@ -43,6 +43,8 @@ type Status struct {
 	// VirusScanning is the virus scanner's state, when the daemon has a scanner (docs/VIRUS-SCANNING.md, section 5).
 	// Its warnings never change Status: mk-mail itself is fine, and taking it out of service would stop all mail.
 	VirusScanning any `json:"virus_scanning,omitempty"`
+	// Changes is the control plane's change feed (#1548): cursor, last good poll, lag, failures and resets.
+	Changes any `json:"changes,omitempty"`
 }
 
 // Info is what /healthz reports besides "ok".
@@ -64,6 +66,8 @@ type Info struct {
 	SearchIndexing func() any
 	// VirusScanning, when set, is asked for the virus scanner's state on each request.
 	VirusScanning func() any
+	// Changes, when set, is asked for the change feed's state on each request.
+	Changes func() any
 	// Internal, when set, serves mk-mail's internal API under /internal/v1/ (M1.11 part 3: the quarantine); it checks
 	// the service token itself. Without it that path is a plain 404.
 	Internal http.Handler
@@ -108,6 +112,9 @@ func HandlerFor(info Info) http.Handler {
 		}
 		if info.VirusScanning != nil {
 			st.VirusScanning = info.VirusScanning()
+		}
+		if info.Changes != nil {
+			st.Changes = info.Changes()
 		}
 		body, err := json.Marshal(st)
 		if err != nil {

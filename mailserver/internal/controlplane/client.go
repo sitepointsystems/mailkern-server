@@ -256,9 +256,9 @@ func New(cfg Config) (*Client, error) {
 		},
 		now:        time.Now,
 		authKey:    key,
-		auth:       newCache[Mailbox](MaxEntries),
-		recipients: newCache[Mailbox](MaxEntries),
-		domains:    newCache[Domain](MaxEntries),
+		auth:       newTaggedCache(MaxEntries, mailboxTags(false)),
+		recipients: newTaggedCache(MaxEntries, mailboxTags(true)),
+		domains:    newTaggedCache(MaxEntries, domainTags),
 		dkim:       newCache[[]dkim.Key](MaxEntries),
 		principals: newCache[*PrincipalSet](maxPrincipalTenants),
 	}, nil

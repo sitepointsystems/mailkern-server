@@ -1184,10 +1184,34 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	} else {
 		close(scannerDone)
 	}
+	// The control plane's change feed (#1548): every 5 s, the cached answers a change names are dropped, in the
+	// client and in the JMAP and DAV login caches.
+	feedDone := make(chan struct{})
+	var feedStatus func() any
+	if mail.client != nil {
+		hooks := &feedListeners{}
+		if jmap != nil {
+			hooks.add(jmap.server)
+		}
+		if cal != nil {
+			hooks.add(cal.guard)
+		}
+		if card != nil {
+			hooks.add(card.guard)
+		}
+		feed := controlplane.NewPoller(mail.client, log, hooks)
+		feedStatus = func() any { return feed.Status() }
+		go func() {
+			defer close(feedDone)
+			feed.Run(ctx)
+		}()
+	} else {
+		close(feedDone)
+	}
 	if ready != nil {
 		ready <- addrs
 	}
-	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus}
+	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus}
 	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
 	// is left of erasures from before it (#1573); both go on after a restart.
 	eraseDone := make(chan struct{})
@@ -1227,6 +1251,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	<-importsDone
 	<-pullDone
 	<-iconsDone
+	<-feedDone
 	<-eraseDone
 	<-indexerDone
 	<-scannerDone
