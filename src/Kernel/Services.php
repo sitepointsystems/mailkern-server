@@ -602,7 +602,7 @@ final class Services
     /** A tenant's domain icons from logo.dev (#1425): its opt-in, its sealed logo.dev key and the credit cap, owners only. */
     public function domainIconService(): DomainIconService
     {
-        return new DomainIconService($this->db(), $this->clock, $this->tenantRepository(), $this->tenantSecret(), $this->audit(), $this->logoDevAccount(), $this->rateLimiter(), $this->logger());
+        return new DomainIconService($this->db(), $this->clock, $this->tenantRepository(), $this->tenantSecret(), $this->audit(), $this->logoDevAccount(), $this->rateLimiter(), $this->logger(), $this->mailboxData());
     }
 
     /** logo.dev's account call: live in production, refused in the test environment unless a test puts a fake in place. */
@@ -1425,7 +1425,7 @@ final class Services
 
     public function tenantService(): TenantService
     {
-        return new TenantService($this->db(), $this->tenantRepository(), $this->audit(), $this->confirmTokens());
+        return new TenantService($this->db(), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->domainIconService());
     }
 
     public function userService(): UserService

@@ -1179,7 +1179,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		ready <- addrs
 	}
 	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus}
-	info.Internal = internalAPI(mail.held, cal, mail.store, profileSigning(getenv, certs, log), mail.signIn, started.handler(getenv(envServiceToken)), getenv(envServiceToken), log)
+	info.Internal = internalAPI(mail.held, cal, mail.store, mail.icons, profileSigning(getenv, certs, log), mail.signIn, started.handler(getenv(envServiceToken)), getenv(envServiceToken), log)
 	if certs != nil {
 		// The CA fetches HTTP-01 key authorizations here; the proxy routes the path on the mail host names to this port.
 		info.Challenges = responder

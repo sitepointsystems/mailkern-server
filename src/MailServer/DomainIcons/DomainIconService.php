@@ -14,6 +14,8 @@ use Mailkern\Kernel\Failure;
 use Mailkern\Kernel\Fields;
 use Mailkern\Kernel\Logger;
 use Mailkern\Kernel\Time;
+use Mailkern\MailServer\MailboxData;
+use Mailkern\MailServer\MailServerUnavailable;
 use Mailkern\Shared\Crypto\CryptoException;
 use Mailkern\Shared\Crypto\TenantSecret;
 use Mailkern\Shared\RateLimit\RateLimiter;
@@ -77,6 +79,8 @@ final class DomainIconService
     public const int KEY_CHECKS_PER_HOUR = 20;
     /** Reads of a tenant's key by mk-mail in an hour before a warning: a run is every 15 minutes. */
     public const int READS_PER_HOUR = 12;
+    /** mk-mail's call that removes a tenant's icons (#1495), under /internal/v1/. */
+    public const string REMOVE_CALL = 'domain-icons/remove';
 
     public function __construct(
         private readonly Connection $db,
@@ -87,6 +91,8 @@ final class DomainIconService
         private readonly LogoDevAccount $logoDev,
         private readonly RateLimiter $limiter,
         private readonly Logger $log,
+        // mk-mail's internal API, for Remove icons (#1495); null without MAILSERVER_URL and its token
+        private readonly ?MailboxData $mail = null,
     ) {
     }
 
@@ -347,6 +353,83 @@ final class DomainIconService
             $this->audit->record($actor, $tenant->id, 'domain_icons.key_removed', 'tenant', $tenant->publicId, ['was_enabled' => $current->enabled]);
             return $this->forTenant($tenant->id);
         });
+    }
+
+    /**
+     * Remove icons (#1495, decision 5 of the plan and the owner's answer A to question 2310): deletes the icons stored
+     * for the tenant, and turns the setting off in the same step, so no run fetches them again. Owners only
+     * (domain_icons:write), with an explicit confirm (true), as it cannot be undone.
+     *
+     * - The setting goes off first (audited as domain_icons.disabled, as a save would), so a run that starts after it
+     *   does not list the tenant.
+     * - Then mk-mail removes them (POST /internal/v1/domain-icons/remove on its internal port): the tenant's own
+     *   references and lookup state, every icon in its own store, and of the shared store of the operator key only
+     *   the icons no other tenant references. It answers a count, never a domain.
+     * - Then the status shows none, and domain_icons.removed is audited with that count and no domain.
+     *
+     * Turning the setting on again fetches every icon anew, and spends credits or CDN requests again. Without mk-mail
+     * (no MAILSERVER_URL) or when it does not answer: 503, and no icon is removed; the setting stays off.
+     */
+    public function removeIcons(Actor $actor, string $tenantPublicId, mixed $confirm): DomainIconSettings
+    {
+        $tenant = $this->tenant($actor, $tenantPublicId, Scope::DOMAIN_ICONS_WRITE);
+        if ($confirm !== true) {
+            throw Failure::field('/confirm', 'confirm_required', 'Removing the icons cannot be undone. Send "confirm": true to remove them.');
+        }
+        $this->db->transaction(function () use ($actor, $tenant): void {
+            $this->db->row('SELECT id FROM tenants WHERE id = ? FOR UPDATE', [$tenant->id]);
+            $current = $this->forTenant($tenant->id);
+            if ($current->enabled) {
+                $this->write($tenant->id, $actor, $current->version, ['enabled' => 0]);
+                $this->audit->record($actor, $tenant->id, 'domain_icons.disabled', 'tenant', $tenant->publicId, ['key_set' => $current->keySet, 'for' => 'remove_icons']);
+            }
+        });
+        $removed = $this->removeOnMailServer($tenant->id);
+        return $this->db->transaction(function () use ($actor, $tenant, $removed): DomainIconSettings {
+            $this->db->row('SELECT id FROM tenants WHERE id = ? FOR UPDATE', [$tenant->id]);
+            if ($this->forTenant($tenant->id)->version > 0) {
+                $this->db->update('tenant_domain_icons', ['icons_found' => 0, 'domains_without_logo' => 0], ['tenant_id' => $tenant->id]);
+            }
+            $this->audit->record($actor, $tenant->id, 'domain_icons.removed', 'tenant', $tenant->publicId, ['icons' => $removed]);
+            return $this->forTenant($tenant->id);
+        });
+    }
+
+    /**
+     * A tenant's icons removed before the tenant is erased (#1495): by the same call as Remove icons. Only for a
+     * tenant that ever had the setting, and only where mk-mail is set (MAILSERVER_URL): a 503 when it does not answer,
+     * so the erasure stops and nothing of the tenant is erased.
+     */
+    public function removeBeforeErasure(int $tenantId): void
+    {
+        if ($this->mail === null || $this->forTenant($tenantId)->version === 0) {
+            return;
+        }
+        $this->removeOnMailServer($tenantId);
+    }
+
+    /** mk-mail's removal of a tenant's icons; the count it removed. A tenant without a mail store has none. */
+    private function removeOnMailServer(int $tenantId): int
+    {
+        $store = $this->db->value('SELECT mail_store_id FROM tenants WHERE id = ?', [$tenantId]);
+        if ($store === null || $store === false || $store === '') {
+            return 0;
+        }
+        $refused = Failure::unavailable('mail_server_unavailable', 'The mail server could not remove the icons now, so none was removed. Try again in a minute.');
+        if ($this->mail === null) {
+            throw $refused;
+        }
+        try {
+            ['status' => $status, 'body' => $body] = $this->mail->post(self::REMOVE_CALL, ['tenant_store_id' => (string) $store]);
+        } catch (MailServerUnavailable) {
+            throw $refused;
+        }
+        $count = $body['icons_removed'] ?? null;
+        if ($status !== 200 || !is_int($count) || $count < 0) {
+            $this->log->warning('domain icons not removed by the mail server', ['tenant_id' => $tenantId, 'status' => $status]);
+            throw $refused;
+        }
+        return $count;
     }
 
     /**

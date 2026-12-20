@@ -22,6 +22,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/delivery"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/directory"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/discovery"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/pim"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/profilesign"
@@ -218,7 +219,7 @@ func pimAPI(l *calDAVListener, st *store.Store, token string, log *slog.Logger) 
 // nil signing answers 503). nil without the control plane, which is the only caller and the holder of the token.
 // exts serves the extensions' list and their internal calls (#1427 S2, extensions.go), and the paths an extension
 // took over from the core (legacyInternal).
-func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, signing profilesign.Certificate, signIn, exts http.Handler, token string, log *slog.Logger) http.Handler {
+func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, icons *domainicons.Runner, signing profilesign.Certificate, signIn, exts http.Handler, token string, log *slog.Logger) http.Handler {
 	if held == nil {
 		return nil
 	}
@@ -243,6 +244,11 @@ func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, signing 
 		used = st
 	}
 	mux.Handle(usage.Path, usage.Handler(used, token, log)) // what the mailboxes hold, for their quota use (#945)
+	var rm domainicons.Remover // a nil *Runner would be a non-nil interface
+	if icons != nil {
+		rm = icons
+	}
+	mux.Handle(domainicons.RemovePath, domainicons.Handler(rm, token, log)) // Remove icons (#1495)
 	mux.Handle(profilesign.Path, profilesign.Handler(signing, token, time.Now, log))
 	return mux
 }
