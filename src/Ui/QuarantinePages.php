@@ -21,7 +21,7 @@ use Mailkern\Tenancy\Scope;
 final class QuarantinePages
 {
     /** The tabs: the states, and virus (V5): the messages still held for a virus. */
-    public const array STATE_LABELS = ['held' => 'Held', 'virus' => 'Virus', 'released' => 'Released', 'deleted' => 'Deleted', 'expired' => 'Expired', 'all' => 'All'];
+    public const array STATE_LABELS = ['held' => 'Held', 'virus' => 'Virus', 'released' => 'Released', 'deleted' => 'Deleted', 'expired' => 'Expired', 'evicted' => 'Evicted', 'all' => 'All'];
     private const int PAGE_SIZE = 50;
 
     public function __construct(private readonly Pages $pages)

@@ -289,6 +289,7 @@ func (s *Store) FinishTenantErasure(tenant string) error {
 		if err := s.fs.Rename(live, gone); err != nil {
 			return fmt.Errorf("store: %w", err)
 		}
+		s.forgetHeld(tenant) // #1549: its held files are gone with it
 		if err := s.fs.SyncDir(tenants); err != nil {
 			return fmt.Errorf("store: %w", err)
 		}

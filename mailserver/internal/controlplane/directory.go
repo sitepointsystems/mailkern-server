@@ -27,11 +27,21 @@ type Directory struct {
 
 	mu     sync.Mutex
 	quotas map[store.Mailbox]store.Quota
+	// caps are each tenant's quarantine cap from its mailboxes' last answer (#1549), by tenant store id
+	caps map[string]int64
 }
 
 // NewDirectory wraps the client.
 func NewDirectory(c *Client) *Directory {
-	return &Directory{client: c, quotas: map[store.Mailbox]store.Quota{}}
+	return &Directory{client: c, quotas: map[store.Mailbox]store.Quota{}, caps: map[string]int64{}}
+}
+
+// QuarantineCap is the tenant's quarantine cap from its mailboxes' last answer (#1549); 0, no cap, before the first
+// or from a control plane that does not send one.
+func (d *Directory) QuarantineCap(tenant string) int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.caps[tenant]
 }
 
 // Client is the underlying client, for logins.
@@ -43,8 +53,10 @@ func (d *Directory) recipient(ctx context.Context, address string) (Mailbox, err
 		d.mu.Lock()
 		if len(d.quotas) >= MaxEntries {
 			clear(d.quotas) // filled again by the next lookups; a quota is always looked up before it is needed
+			clear(d.caps)
 		}
 		d.quotas[m.Store] = m.Quota
+		d.caps[m.Store.Tenant] = m.QuarantineCapBytes
 		d.mu.Unlock()
 	}
 	return m, err

@@ -1712,6 +1712,16 @@ components:
           description: The core protocols (imap, pop3, smtp, jmap, caldav) and those of the extensions (GET /internal/v1/extensions)
         state: { type: string, enum: [active, paused] }
         accepts_mail: { type: boolean }
+        quarantine_cap_bytes:
+          type: integer
+          minimum: 1048576
+          maximum: 1099511627776
+          description: |
+            #1549: the tenant's quarantine cap in bytes (its own, else the platform default, 1 GiB), counted over its
+            held copies, prefix included. The control plane evicts the oldest held copies above it; mk-mail's backstop
+            files a spam copy into Junk instead of holding it once its own count reaches 1.5 times it (a virus copy is
+            never filed into Junk). mk-mail reads an answer without the field (a control plane before it) as no cap.
+            Deploy mk-mail first: an older mk-mail refuses the unknown field.
     Changes:
       type: object
       additionalProperties: false

@@ -9,7 +9,8 @@ use Mailkern\Retention\LitigationHold;
 
 /**
  * Validation of tenant input: name 1 to 120 characters, status active or suspended, and limits (slice 10):
- * an object with daily_messages, a whole number from 1 to 10,000,000 or null for no limit. Limits are
+ * an object with daily_messages, a whole number from 1 to 10,000,000 or null for no limit, and quarantine_bytes
+ * (#1549), 1 MiB to 1 TiB or null for the platform default (only operators set it: TenantService). Limits are
  * stored as JSON, with the cleaned value of every known limit. Retention (slice 13) and the soft bounce rule
  * (#291) the same way.
  */
@@ -78,7 +79,14 @@ final class TenantRules
                 $ok = false;
                 continue;
             }
-            if ($value !== null && (!is_int($value) || $value < 1 || $value > self::MAX_DAILY_MESSAGES)) {
+            if ($name === 'quarantine_bytes') {
+                // #1549: the quarantine's cap, 1 MiB to 1 TiB; empty for the platform default
+                if ($value !== null && (!is_int($value) || $value < Tenant::QUARANTINE_CAP_MIN || $value > Tenant::QUARANTINE_CAP_MAX)) {
+                    $fields->error("limits/$name", 'range', 'The quarantine cap must be a whole number of bytes from ' . number_format(Tenant::QUARANTINE_CAP_MIN) . ' (1 MiB) to ' . number_format(Tenant::QUARANTINE_CAP_MAX) . ' (1 TiB), or empty for the platform default.');
+                    $ok = false;
+                    continue;
+                }
+            } elseif ($value !== null && (!is_int($value) || $value < 1 || $value > self::MAX_DAILY_MESSAGES)) {
                 $fields->error("limits/$name", 'range', 'The daily message limit must be a whole number from 1 to ' . number_format(self::MAX_DAILY_MESSAGES) . ', or empty for no limit.');
                 $ok = false;
                 continue;

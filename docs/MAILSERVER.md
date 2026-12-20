@@ -482,7 +482,7 @@ It scores 1000, so the verdict is the tenant's top outcome whatever the threshol
 - **Configuration.** PHP finds mk-mail at `MAILSERVER_URL` (for example `http://mk-mail:8025`). Without it, release and delete answer `503 mail_server_unavailable`. No compose file sets it yet: that belongs to mk-mail's go-live (#369). The e2e suite points it at `mk-mail-e2e`.
 - **The screen.** The tenant's *Quarantine* tab lists held, released or deleted messages, with Release, Release and allow sender, and Delete (in the row menu, which asks first). The lists' screen came with the spam policy screen in M5.5 (#448): the tenant's *Spam* tab.
 - **Not built:**
-  - ~~expiry after `quarantine_days`~~ (built in M6.3, below), and the quarantine's cap per tenant;
+  - ~~expiry after `quarantine_days`~~ (built in M6.3, below), and ~~the quarantine's cap per tenant~~ (#1549, below);
   - removing a mailbox's held files when the mailbox is erased (the rows go with it);
   - ~~the digest (M6.4, #454)~~ (built in M6.4, below).
 
@@ -502,7 +502,16 @@ It scores 1000, so the verdict is the tenant's top outcome whatever the threshol
   - The row then says `expired`, decided by `retention`, and the purge's audit record counts `quarantine_expired`. A held message's `expires_at` in the API says when.
   - Without `MAILSERVER_URL` nothing expires, and mk-mail away stops the run: a row is never marked for a file that is still there.
 - **e2e test 16** runs against a real mk-mail (`JunkTrainingLiveTest`, section 8).
-- **Not built:** the quarantine's cap per tenant; held files of an erased mailbox; a preview of the body (deliberately: the header is enough to decide, and spam's body is where its links are).
+- **Not built:** ~~the quarantine's cap per tenant~~ (#1549, below); held files of an erased mailbox; a preview of the body (deliberately: the header is enough to decide, and spam's body is where its links are).
+
+**As built (#1549, in part): the quarantine's cap per tenant.**
+
+- **The cap.** Bytes only: the sum of the held copies' sizes, the prefix included. It is the tenant's `limits.quarantine_bytes` (1 MiB to 1 TiB), else the platform's `MAILSERVER_QUARANTINE_CAP_BYTES` (default 1 GiB). Only operators set it; a parent sending a different value for its child gets `403 operator_required`, and leaving the key out keeps it. A child has its own cap, never its parent's. Held copies count in no mailbox quota.
+- **Eviction (PHP).** `QuarantineService::trim` deletes the oldest held copies while the tenant is above its cap, the way expiry does (locked as a release locks it, at most 200 a run; mk-mail away stops the run and marks nothing). The row says `evicted`, decided by `quarantine cap`. It runs as the `quarantine.trim` job, queued when a trace batch brought the tenant new held copies, and in the hourly retention run, whose audit record counts `quarantine_evicted`. The digest lists held rows only, so it never offers an evicted one.
+- **The answer to mk-mail.** The recipient answer carries `quarantine_cap_bytes`, the effective cap; an answer without it means no cap.
+- **The backstop (mk-mail).** The store keeps each tenant's held total (`store.HeldBytes`), counted from the files on first use after a start and changed by every hold, release and removal. At 1.5 times the cap, a spam copy that would be held is filed into Junk instead, and its `stored` event says `reason: "quarantine_full"`. A virus copy is never filed into Junk.
+- **The usage.** `quarantine.list` answers `usage` (`bytes`, `messages`, `cap_bytes`) of the held copies; evicted ones are listed with `state=evicted`.
+- **Not built yet (later slices of the plan):** refusing a virus copy with `554` at the end of DATA above the backstop; the usage line and 80 % warning on the *Quarantine* tab; `bin/console mail:quarantine-usage`; the runbook note.
 
 **As built (M6.4, #454; the owner's yes to question 643): the quarantine digest.**
 

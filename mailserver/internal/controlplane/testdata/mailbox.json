@@ -10,5 +10,6 @@
   "spam_policy": {"tag": 40, "quarantine": null, "reject": 200},
   "virus_policy": {"scan": "on", "action": "quarantine", "unscanned": "accept", "outbound": "off"},
   "sender_rules": {"mailbox": {"allow": ["friend@news.example"], "block": []}, "tenant": {"allow": [], "block": ["spam.example"]}},
-  "aliases": ["hello@mail.example.com", "sales@shop.example"]
+  "aliases": ["hello@mail.example.com", "sales@shop.example"],
+  "quarantine_cap_bytes": 1073741824
 }

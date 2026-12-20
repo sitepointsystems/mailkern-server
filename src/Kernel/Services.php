@@ -456,7 +456,20 @@ final class Services
 
     public function mailDirectory(): MailDirectory
     {
-        return new MailDirectory($this->db(), $this->clock);
+        return new MailDirectory($this->db(), $this->clock, $this->quarantineCapDefault());
+    }
+
+    /**
+     * The platform's quarantine cap per tenant in bytes (#1549), for a tenant without its own: MAILSERVER_QUARANTINE_CAP_BYTES,
+     * 1 MiB to 1 TiB, default 1 GiB. A value outside stops the start, like any bad setting.
+     */
+    public function quarantineCapDefault(): int
+    {
+        $cap = $this->config->int('MAILSERVER_QUARANTINE_CAP_BYTES', \Mailkern\Tenants\Tenant::QUARANTINE_CAP_DEFAULT);
+        if ($cap < \Mailkern\Tenants\Tenant::QUARANTINE_CAP_MIN || $cap > \Mailkern\Tenants\Tenant::QUARANTINE_CAP_MAX) {
+            throw new ConfigException('MAILSERVER_QUARANTINE_CAP_BYTES must be a number of bytes from 1048576 (1 MiB) to 1099511627776 (1 TiB), or empty for 1 GiB.');
+        }
+        return $cap;
     }
 
     /** The mail server's change feed (#1548): what changed, for mk-mail to drop its cached answers within a poll. */
@@ -854,7 +867,7 @@ final class Services
     /** The tenant's quarantine (M1.11 part 3): the list here, the messages in mk-mail's store. */
     public function quarantineService(): QuarantineService
     {
-        return new QuarantineService($this->db(), $this->tenantRepository(), $this->mailTrace(), $this->senderRuleService(), $this->audit(), $this->heldMail());
+        return new QuarantineService($this->db(), $this->tenantRepository(), $this->mailTrace(), $this->senderRuleService(), $this->audit(), $this->heldMail(), $this->quarantineCapDefault());
     }
 
     /**
@@ -1042,7 +1055,13 @@ final class Services
     /** The mail trace (M1.13): ingestion from mk-mail and the tenant's reading. */
     public function mailTrace(): MailTrace
     {
-        return new MailTrace($this->db(), $this->mailDirectory(), $this->lookupHasher(), $this->encryptor(), $this->clock, $this->usageRecorder());
+        // #1549: a batch that brought a tenant new held copies queues that tenant's quarantine trim (one queued at a time)
+        $trim = function (array $tenantIds): void {
+            foreach ($tenantIds as $id) {
+                $this->queue()->enqueue(QuarantineService::TRIM_JOB, ['tenant_id' => $id], ['tenant_id' => $id, 'unique_key' => QuarantineService::TRIM_JOB . ':' . $id, 'max_attempts' => 1]);
+            }
+        };
+        return new MailTrace($this->db(), $this->mailDirectory(), $this->lookupHasher(), $this->encryptor(), $this->clock, $this->usageRecorder(), $trim);
     }
 
     public function internalApi(): ?InternalApi
@@ -1570,6 +1589,7 @@ final class Services
         $registry = new JobRegistry();
         $registry->register(PruneJobsHandler::TYPE, fn (): PruneJobsHandler => new PruneJobsHandler($this->queue(), $this->db(), $this->clock, $this->config->int('JOBS_RETENTION_DAYS', 14), $this->passwordTokenRepository(), $this->viewAs(), $this->mailboxWebSessions()));
         $registry->register(RetentionPurgeHandler::TYPE, fn (): RetentionPurgeHandler => new RetentionPurgeHandler($this->retentionPurge()));
+        $registry->register(QuarantineService::TRIM_JOB, fn (): \Mailkern\MailServer\QuarantineTrimHandler => new \Mailkern\MailServer\QuarantineTrimHandler($this->quarantineService()));
         $registry->register(Dispatcher::JOB,fn (): DispatchJob => new DispatchJob($this->dispatcher()));
         $registry->register(WebhookService::JOB, fn (): WebhookDeliveryJob => new WebhookDeliveryJob($this->webhookService()));
         $registry->register(NoticeEmailHandler::TYPE, fn (): NoticeEmailHandler => new NoticeEmailHandler($this->db(), $this->noticeRepository(), $this->tenantRepository(), $this->messageService(), $this->audit()));

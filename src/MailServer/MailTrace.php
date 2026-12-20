@@ -61,6 +61,8 @@ final class MailTrace
         private readonly Encryptor $encryptor,
         private readonly Clock $clock,
         private readonly ?UsageRecorder $usage = null,
+        /** @var ?\Closure(list<int>): void told, after a batch is kept, which tenants got new held copies (#1549) */
+        private readonly ?\Closure $onHeld = null,
     ) {
     }
 
@@ -90,7 +92,8 @@ final class MailTrace
             $rows[] = $row;
         }
         $received = $this->db->format($this->clock->now());
-        $this->db->transaction(function () use ($rows, $received): void {
+        $heldTenants = [];
+        $this->db->transaction(function () use ($rows, $received, &$heldTenants): void {
             foreach ($rows as $row) {
                 $this->db->execute(
                     'INSERT IGNORE INTO mail_connection_events (trace_id, seq, at, event, tenant_hint, address_hmac, address_enc, message_id, outcome, data, received_at)'
@@ -101,11 +104,14 @@ final class MailTrace
                     // once per held copy: a repeated event (mk-mail posts again after an outage) changes nothing
                     $h = $row['held'];
                     // verdict says why it is held (V5): quarantine for the spam policy or a block rule, virus for a virus
-                    $this->db->execute(
+                    $added = $this->db->execute(
                         'INSERT IGNORE INTO mail_quarantine (public_id, tenant_id, mailbox_id, trace_id, seq, blob_id, size, verdict, held_at, state)'
                         . " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'held')",
                         [Ids::make(QuarantineService::PREFIX, $this->clock->now()), $h['tenant_id'], $h['mailbox_id'], $row['trace_id'], $row['seq'], $h['blob_id'], $h['size'], $h['verdict'], $row['at']],
                     );
+                    if ($added > 0) {
+                        $heldTenants[$h['tenant_id']] = true;
+                    }
                 }
             }
             $messages = [];
@@ -123,6 +129,9 @@ final class MailTrace
                 $this->attributeConnection((string) $connection);
             }
         });
+        if ($heldTenants !== [] && $this->onHeld !== null) {
+            ($this->onHeld)(array_keys($heldTenants)); // #1549: their quarantine is trimmed to its cap, after this answer's batch is kept
+        }
         return ['accepted' => count($rows), 'skipped' => $skipped];
     }
 

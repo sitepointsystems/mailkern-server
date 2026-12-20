@@ -44,6 +44,7 @@ final class Definitions
                 ['name' => 'name', 'label' => 'Name', 'type' => 'text', 'required' => true, 'max' => 120],
                 ['name' => 'status', 'label' => 'Status', 'type' => 'select', 'options' => ['active' => 'Active', 'suspended' => 'Suspended'], 'help' => 'A suspended tenant keeps its data and API keys but cannot send.'],
                 ['name' => 'daily_messages', 'in' => 'limits', 'label' => 'Daily message limit', 'type' => 'number', 'help' => 'Messages it may hand to SES per day (UTC). Leave empty for no limit. Over the limit, messages wait with the reason shown and go out the next day; none is dropped.'],
+                ['name' => 'quarantine_bytes', 'in' => 'limits', 'label' => 'Quarantine cap (bytes)', 'type' => 'number', 'help' => 'The most its quarantine may hold, from 1048576 (1 MiB) to 1099511627776 (1 TiB). Leave empty for the platform default (1 GiB unless set otherwise). Above it the oldest held messages are deleted.'],
                 ...self::retentionFields('Leave empty for Mailkern\'s default'),
                 ...self::softBounceFields('Leave empty for Mailkern\'s default'),
                 ...self::holdFields('any of its mailboxes', 'the tenant\'s name', true),

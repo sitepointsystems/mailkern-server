@@ -27,10 +27,17 @@ var (
 	two = store.Mailbox{Tenant: "22222222-2222-4222-8222-222222222222", ID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}
 )
 
-// resolver is a mailbox map the test can change.
+// resolver is a mailbox map the test can change, with each tenant's quarantine cap (#1549; none unless set).
 type resolver struct {
-	mu sync.Mutex
-	m  map[string]store.Mailbox
+	mu   sync.Mutex
+	m    map[string]store.Mailbox
+	caps map[string]int64
+}
+
+func (r *resolver) QuarantineCap(tenant string) int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.caps[tenant]
 }
 
 func (r *resolver) Resolve(rcpt string) (store.Mailbox, bool) {
@@ -284,6 +291,66 @@ func TestTheVerdictChoosesWhereTheMessageGoes(t *testing.T) {
 	e.agent.RunOnce()
 	if inInbox, _ := h.Messages(h.Inbox()); len(inInbox) != 2 {
 		t.Fatalf("Inbox: %+v", inInbox)
+	}
+}
+
+// #1549: the backstop. Below 1.5 times the tenant's quarantine cap a spam copy is held; at it, the copy goes into Junk
+// with reason quarantine_full on its stored event; another tenant with room is held as before, a virus copy is never
+// filed into Junk, and no cap (an older control plane) holds whatever the total.
+func TestTheQuarantineBackstop(t *testing.T) {
+	e := setup(t)
+	fill := func(mb store.Mailbox, blob string, n int) {
+		t.Helper()
+		if _, err := e.store.Quarantine(mb, blob, nil, strings.NewReader(strings.Repeat("x", n))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill(one, "00000000000000000000000000000001", 149)
+	e.res.caps = map[string]int64{one.Tenant: 100, two.Tenant: 100}
+	held := func(id string, mb store.Mailbox) bool {
+		ok, err := e.store.Quarantined(mb, store.DeliveryBlobID(id, mb))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	quarantine := func(se *smtpd.Envelope) {
+		se.Spam = &smtpd.SpamOutcome{Result: spam.Result{Score: 120, Hits: []spam.Hit{{Rule: "a", Score: 120}}}, Outcome: spam.Quarantine}
+	}
+	first, _ := e.putWith(t, msg, quarantine, rcpt("one@example.com"))
+	e.agent.RunOnce()
+	if !held(first, one) {
+		t.Fatalf("at 1.49 times the cap the copy is held: %s", e.logs)
+	}
+	// now well past 1.5 times: the next one goes into Junk; tenant two (empty) still holds
+	second, _ := e.putWith(t, msg, quarantine, rcpt("one@example.com"), rcpt("two@example.com"))
+	e.agent.RunOnce()
+	if held(second, one) || !held(second, two) {
+		t.Fatalf("one held %v, two held %v: %s", held(second, one), held(second, two), e.logs)
+	}
+	h, err := e.store.Open(one)
+	if err != nil {
+		t.Fatal(err)
+	}
+	junk, _ := h.FolderByName("Junk")
+	if inJunk, _ := h.Messages(junk.ID); len(inJunk) != 1 {
+		t.Fatalf("Junk: %+v", inJunk)
+	}
+	if !strings.Contains(e.logs.String(), "quarantine full") {
+		t.Fatalf("no warning: %s", e.logs)
+	}
+	// a virus copy is held all the same
+	virus, _ := e.putWith(t, msg, scannedWith(marked, holding), rcpt("one@example.com"))
+	e.agent.RunOnce()
+	if !held(virus, one) {
+		t.Fatalf("a virus copy was not held: %s", e.logs)
+	}
+	// no cap: held whatever the total
+	e.res.caps = nil
+	third, _ := e.putWith(t, msg, quarantine, rcpt("one@example.com"))
+	e.agent.RunOnce()
+	if !held(third, one) {
+		t.Fatalf("without a cap the copy is held: %s", e.logs)
 	}
 }
 

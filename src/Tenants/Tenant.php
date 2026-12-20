@@ -139,8 +139,24 @@ final readonly class Tenant
         return $this->deletedAt !== null || $this->parentDeletedAt !== null;
     }
 
-    /** The limits a tenant can have, and their defaults: none. */
-    public const array LIMITS = ['daily_messages' => null];
+    /** The limits a tenant can have, and their defaults: none (quarantine_bytes: the platform default, #1549). */
+    public const array LIMITS = ['daily_messages' => null, 'quarantine_bytes' => null];
+
+    /**
+     * The quarantine's cap per tenant (#1549, MAILSERVER.md section 4): bytes of held copies, prefix included. Without
+     * a value of its own a tenant gets the platform's, MAILSERVER_QUARANTINE_CAP_BYTES, else 1 GiB. A child has its own
+     * cap and never shares its parent's. Only operators set it.
+     */
+    public const int QUARANTINE_CAP_DEFAULT = 1_073_741_824;
+    public const int QUARANTINE_CAP_MIN = 1_048_576;
+    public const int QUARANTINE_CAP_MAX = 1_099_511_627_776;
+
+    /** The tenant's own quarantine cap in bytes (#1549); null when it has none and the platform default applies. */
+    public function quarantineCapBytes(): ?int
+    {
+        $cap = $this->limits['quarantine_bytes'] ?? null;
+        return is_int($cap) && $cap > 0 ? $cap : null;
+    }
 
     /** Messages SES may accept for this tenant per UTC day; null for no limit. */
     public function dailyMessageLimit(): ?int
@@ -227,7 +243,7 @@ final readonly class Tenant
             'parent_tenant_id' => $showParent ? $this->parentPublicId : null,
             'name' => $this->name,
             'status' => $this->status,
-            'limits' => ['daily_messages' => $this->dailyMessageLimit()],
+            'limits' => ['daily_messages' => $this->dailyMessageLimit(), 'quarantine_bytes' => $this->quarantineCapBytes()],
             // Slice 13: the tenant's own settings (null: not set) and what applies. What applies may come from a
             // parent; only the number is shown, never where it came from.
             'retention' => [

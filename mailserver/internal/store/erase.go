@@ -220,6 +220,7 @@ func (s *Store) finishErase(mb Mailbox, r Removal) error {
 			return err
 		}
 	}
+	s.forgetHeld(mb.Tenant) // #1549: the mailbox's held files are gone; the tenant's total is counted again
 	for _, st := range []AccountStorage{s.calendars, s.contacts} {
 		if st != nil {
 			if err := st.RemoveAccount(mb); err != nil {

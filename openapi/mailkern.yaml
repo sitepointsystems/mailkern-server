@@ -3965,7 +3965,8 @@ paths:
         policy holds it), with the names the scanner gave in `virus_names`; the `reason` filter lists one kind only.
         The message itself stays in the mail
         server's store; release it into the Inbox or delete it. One held longer than the tenant's quarantine_days
-        expires: the retention job has the mail server delete it.
+        expires: the retention job has the mail server delete it. `usage` (#1549) gives what is held against the
+        tenant's quarantine cap; above the cap the oldest held messages are evicted.
       tags: [Spam]
       x-mailkern-access: tenant
       x-mailkern-scope: quarantine:read
@@ -3974,7 +3975,7 @@ paths:
         - { $ref: "#/components/parameters/Limit" }
         - { name: cursor, in: query, schema: { type: string, maxLength: 40 }, description: "next_cursor of the previous page" }
         - { name: mailbox_id, in: query, schema: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }, description: "Only this mailbox's" }
-        - { name: state, in: query, schema: { type: string, enum: [held, released, deleted, expired, all], default: held } }
+        - { name: state, in: query, schema: { type: string, enum: [held, released, deleted, expired, evicted, all], default: held } }
         - { name: reason, in: query, schema: { type: string, enum: [spam, virus] }, description: "Only those held for this reason" }
       responses:
         "200": { description: Held messages, content: { application/json: { schema: { $ref: "#/components/schemas/HeldMessageList" } } } }
@@ -5196,8 +5197,12 @@ components:
         What the tenant may use. daily_messages: messages SES may accept for the tenant per UTC day; null for
         no limit. A tenant at its limit keeps its messages queued, held with the reason, until the next UTC
         day or a higher limit; nothing is dropped. Sent on update, it replaces the tenant's limits.
+        quarantine_bytes (#1549): the cap on the bytes the tenant's quarantine holds; null for the platform default
+        (1 GiB unless the operator set another). Above it the oldest held messages are evicted. Only platform
+        operators set it: a parent sending a different value for its child gets 403, and leaving it out keeps it.
       properties:
         daily_messages: { type: [integer, "null"], minimum: 1, maximum: 10000000 }
+        quarantine_bytes: { type: [integer, "null"], minimum: 1048576, maximum: 1099511627776 }
     TenantRetention:
       type: object
       additionalProperties: false
@@ -6153,7 +6158,7 @@ components:
         size: { type: integer, minimum: 0, description: "Bytes, with the header fields we added" }
         held_at: { type: string, format: date-time }
         expires_at: { type: [string, "null"], format: date-time, description: "While held: when the retention job deletes it, held_at plus the tenant's quarantine_days (M6.3); null once decided" }
-        state: { type: string, enum: [held, released, deleted, expired], description: "expired: held past the tenant's quarantine_days, then deleted by the retention job (decided_by retention)" }
+        state: { type: string, enum: [held, released, deleted, expired, evicted], description: "expired: held past the tenant's quarantine_days, then deleted by the retention job (decided_by retention); evicted: deleted, oldest first, while the tenant's quarantine was over its cap (decided_by quarantine cap)" }
         decided_at: { type: [string, "null"], format: date-time }
         decided_by: { type: [string, "null"] }
     Calendar:
@@ -6814,10 +6819,19 @@ components:
     HeldMessageList:
       type: object
       additionalProperties: false
-      required: [data, next_cursor]
+      required: [data, next_cursor, usage]
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/HeldMessage" } }
         next_cursor: { type: [string, "null"] }
+        usage:
+          type: object
+          additionalProperties: false
+          required: [bytes, messages, cap_bytes]
+          description: "#1549: what the quarantine holds now (held messages only, whatever the filters) against the tenant's quarantine cap"
+          properties:
+            bytes: { type: integer, minimum: 0 }
+            messages: { type: integer, minimum: 0 }
+            cap_bytes: { type: integer, minimum: 1048576, description: "The tenant's limits.quarantine_bytes, else the platform default (1 GiB unless the operator set another)" }
     QuarantineRelease:
       type: object
       additionalProperties: false

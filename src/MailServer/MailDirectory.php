@@ -38,8 +38,12 @@ final class MailDirectory
 
     private ?string $unknownHash = null;
 
-    public function __construct(private readonly Connection $db, private readonly Clock $clock)
-    {
+    public function __construct(
+        private readonly Connection $db,
+        private readonly Clock $clock,
+        // #1549: the platform's quarantine cap for a tenant without its own (MAILSERVER_QUARANTINE_CAP_BYTES)
+        private readonly int $quarantineCapDefault = \Mailkern\Tenants\Tenant::QUARANTINE_CAP_DEFAULT,
+    ) {
     }
 
     /** A lower-case domain name of at least two labels: letters, digits and hyphens, 63 per label, 253 in all. */
@@ -264,7 +268,7 @@ final class MailDirectory
     private function mailboxWhere(string $where, array $params): ?Mailbox
     {
         $row = $this->db->row(
-            'SELECT m.*, t.public_id AS tenant_public_id, t.mail_store_id, t.status AS tenant_status, p.status AS parent_status,'
+            'SELECT m.*, t.public_id AS tenant_public_id, t.mail_store_id, t.status AS tenant_status, t.limits AS tenant_limits, p.status AS parent_status,'
             . ' sp.tag_score, sp.quarantine_score, sp.reject_score, sp.virus_scan, sp.virus_action, sp.virus_unscanned, sp.virus_outbound, sp.version AS spam_version'
             . ' FROM mailboxes m JOIN mail_domains d ON d.id = m.mail_domain_id JOIN tenants t ON t.id = m.tenant_id'
             . ' LEFT JOIN tenants p ON p.id = t.parent_tenant_id LEFT JOIN mail_spam_policies sp ON sp.tenant_id = m.tenant_id'
@@ -292,7 +296,16 @@ final class MailDirectory
             SenderRuleService::forMailbox($this->db, (int) $row['tenant_id'], (int) $row['id']),
             $this->liveAliases((int) $row['id']),
             ($row['kind'] ?? 'user') === 'shared',
+            $this->quarantineCap($row['tenant_limits'] ?? null),
         );
+    }
+
+    /** The tenant's own quarantine cap from its limits JSON (#1549), else the platform default; never the parent's. */
+    private function quarantineCap(mixed $limits): int
+    {
+        $decoded = is_string($limits) ? json_decode($limits, true) : null;
+        $cap = is_array($decoded) ? ($decoded['quarantine_bytes'] ?? null) : null;
+        return is_int($cap) && $cap > 0 ? $cap : $this->quarantineCapDefault;
     }
 
     /**

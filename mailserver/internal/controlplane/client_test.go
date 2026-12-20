@@ -519,6 +519,32 @@ func TestTheSpamPolicyDecodes(t *testing.T) {
 	}
 }
 
+// The tenant's quarantine cap in the recipients answer (#1549): 1 MiB to 1 TiB; absent from an older control plane
+// is no cap; the backstop is 1.5 times it.
+func TestTheQuarantineCapDecodes(t *testing.T) {
+	m, err := DecodeMailbox(fixture(t, "mailbox.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.QuarantineCapBytes != 1<<30 || m.QuarantineBackstop() != 3<<29 {
+		t.Fatalf("%d %d", m.QuarantineCapBytes, m.QuarantineBackstop())
+	}
+	base := string(fixture(t, "mailbox.json"))
+	field := `,
+  "quarantine_cap_bytes": 1073741824`
+	if !strings.Contains(base, field) {
+		t.Fatal("the fixture has no quarantine_cap_bytes")
+	}
+	if m, err := DecodeMailbox([]byte(strings.Replace(base, field, "", 1))); err != nil || m.QuarantineCapBytes != 0 || m.QuarantineBackstop() != 0 {
+		t.Fatalf("without the field: %d %v", m.QuarantineCapBytes, err)
+	}
+	for _, bad := range []string{"0", "1048575", "1099511627777", `"1073741824"`, "1.5"} {
+		if _, err := DecodeMailbox([]byte(strings.Replace(base, "1073741824", bad, 1))); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
 // The allow and block lists in the recipients answer (M1.11 part 3): both levels with both lists, each entry an
 // address or a domain in lower case, at most spam.MaxListEntries in all; absent from an older control plane: none.
 func TestTheSenderRulesDecode(t *testing.T) {

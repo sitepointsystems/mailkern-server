@@ -60,6 +60,23 @@ type Resolver interface {
 	Resolve(recipient string) (store.Mailbox, bool)
 }
 
+// QuarantineCaps is what a Resolver may also tell (#1549): the tenant's quarantine cap in bytes, 0 for none. Above
+// 1.5 times it (the backstop: the control plane evicts above the cap itself), a spam copy that would be held is filed
+// into Junk instead, and its stored event says reason quarantine_full. A virus copy is never filed into Junk.
+type QuarantineCaps interface {
+	QuarantineCap(tenant string) int64
+}
+
+// QuarantineFull reports whether the tenant's held total has reached the backstop of its cap (#1549): 1.5 times it.
+// No cap, or a total that cannot be counted, is not full.
+func QuarantineFull(st *store.Store, tenant string, capBytes int64) bool {
+	if capBytes <= 0 {
+		return false
+	}
+	held, err := st.HeldBytes(tenant)
+	return err == nil && held >= capBytes+capBytes/2
+}
+
 // Pauses between attempts at an entry that could not be delivered: the first, doubled each time, at most the
 // last.
 const (
@@ -382,6 +399,15 @@ func (a *Agent) deliver(id string) error {
 	deliverOne := func(t target) error {
 		blob := store.DeliveryBlobID(id, t.mb)
 		verdict := env.VerdictOf(t.index)
+		if verdict == spool.VerdictQuarantine && !env.HeldForVirus(t.index) {
+			// #1549: the tenant's quarantine past the backstop: a spam copy goes into Junk, as for tag
+			if caps, ok := a.resolver.(QuarantineCaps); ok && QuarantineFull(a.store, t.mb.Tenant, caps.QuarantineCap(t.mb.Tenant)) {
+				if held, err := a.store.Quarantined(t.mb, blob); err == nil && !held { // a repeat of one held before stays held
+					verdict = spool.VerdictTag
+					a.log.Warn("quarantine full: a held copy filed into Junk", "trace_id", env.TraceID, "spool_id", id, "tenant", t.mb.Tenant, "mailbox", t.mb.ID)
+				}
+			}
+		}
 		if verdict == spool.VerdictQuarantine {
 			// held for the tenant, outside the mailbox and its quota (M1.11); a repeat finds it there
 			prefix := Prefix(env, t.rcpt, a.hostname)
@@ -562,7 +588,11 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 			return err
 		}
 		if seq >= 0 && i == 0 {
-			a.traceEvent(env, seq, trace.Stored, mb, withLearned(env, seq, map[string]any{"folder": pl.folder, "uid": m.UID, "blob_size": int64(len(prefix)) + env.Size, "verdict": verdict}))
+			data := map[string]any{"folder": pl.folder, "uid": m.UID, "blob_size": int64(len(prefix)) + env.Size, "verdict": verdict}
+			if verdict == spool.VerdictTag && env.VerdictOf(seq) == spool.VerdictQuarantine {
+				data["reason"] = "quarantine_full" // #1549: held, but the tenant's quarantine was past its backstop
+			}
+			a.traceEvent(env, seq, trace.Stored, mb, withLearned(env, seq, data))
 		}
 		a.mu.Lock()
 		a.copies++

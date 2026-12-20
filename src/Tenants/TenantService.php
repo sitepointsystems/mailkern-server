@@ -125,6 +125,9 @@ final class TenantService
             throw Failure::conflict('deleted', 'This tenant is deleted. Restore it before creating tenants in it.');
         }
         $clean = TenantRules::forCreate($input);
+        if (isset($clean['limits'])) {
+            $clean['limits'] = self::keepQuarantineCap($actor, $input, $clean['limits'], null);
+        }
         return $this->db->transaction(function () use ($actor, $parent, $clean): Tenant {
             $child = $this->tenants->create(['parent_tenant_id' => $parent->id, 'name' => $clean['name'], 'status' => $clean['status'] ?? 'active', 'limits' => $clean['limits'] ?? null, 'retention' => $clean['retention'] ?? null, 'soft_bounces' => $clean['soft_bounces'] ?? null], $actor);
             $this->audit->record($actor, $child->id, 'tenant.created', 'tenant', $child->publicId, ['name' => $child->name]);
@@ -236,13 +239,16 @@ final class TenantService
             throw Failure::preconditionRequired('version_required', 'Send the version you edited (If-Match header with the ETag) so a concurrent change is not overwritten.');
         }
         $clean = TenantRules::forUpdate($input);
-        return $this->db->transaction(function () use ($actor, $tenant, $version, $clean, $parent): Tenant {
+        return $this->db->transaction(function () use ($actor, $tenant, $version, $clean, $parent, $input): Tenant {
             $current = $this->tenants->lock($tenant->id) ?? throw Failure::notFound('tenant');
             if ($current->isDeleted()) {
                 throw Failure::conflict('deleted', 'This tenant is deleted. Restore it before editing it.');
             }
             if ($current->version !== $version) {
                 throw Failure::preconditionFailed("The tenant changed since version $version; it is at version {$current->version}. Load it again.");
+            }
+            if (isset($clean['limits'])) {
+                $clean['limits'] = self::keepQuarantineCap($actor, $input, $clean['limits'], $current->quarantineCapBytes());
             }
             // M8.3: the litigation hold on every mailbox of the tenant, with its own audit event
             // #969: lifted only from a level above whoever placed it, with the tenant's name typed in
@@ -274,6 +280,29 @@ final class TenantService
             $this->record($actor, $current, 'updated', $detail, $parent);
             return $this->tenants->byId($current->id) ?? throw Failure::notFound('tenant');
         });
+    }
+
+    /**
+     * The quarantine's cap (#1549) protects the platform's disk: only operators set it. Anyone else (a parent on its
+     * child) keeps the value that is there; sending a different one is refused. Leaving it out keeps it, for everyone,
+     * so the child form's other limits can be saved without it.
+     *
+     * @param array<string, mixed> $input
+     * @return string the limits JSON to store
+     */
+    private static function keepQuarantineCap(Actor $actor, array $input, string $limits, ?int $current): string
+    {
+        /** @var array<string, mixed> $clean */
+        $clean = json_decode($limits, true, 4, JSON_THROW_ON_ERROR);
+        $given = is_array($input['limits'] ?? null) && array_key_exists('quarantine_bytes', $input['limits']);
+        if ($given && $actor->operator) {
+            return $limits;
+        }
+        if ($given && $clean['quarantine_bytes'] !== $current) {
+            throw Failure::forbidden('operator_required', 'Only platform operators can set the quarantine cap.');
+        }
+        $clean['quarantine_bytes'] = $current; // left out (any form but the operators' tenant form): kept
+        return json_encode($clean, JSON_THROW_ON_ERROR);
     }
 
     private function remove(Actor $actor, Tenant $tenant, ?Tenant $parent): Tenant

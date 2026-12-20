@@ -46,7 +46,7 @@ final class QuarantineController
         }
         $state = $q['state'] ?? 'held';
         if (!is_string($state) || !in_array($state, [...QuarantineService::STATES, 'all'], true)) {
-            $errors[] = ['pointer' => '/state', 'code' => 'enum', 'message' => 'state is one of: held, released, deleted, expired, all.'];
+            $errors[] = ['pointer' => '/state', 'code' => 'enum', 'message' => 'state is one of: held, released, deleted, expired, evicted, all.'];
         }
         $limitRaw = $q['limit'] ?? 25;
         $limit = is_int($limitRaw) || (is_string($limitRaw) && preg_match('/^\d{1,3}$/', $limitRaw) === 1) ? (int) $limitRaw : 0;
@@ -68,6 +68,7 @@ final class QuarantineController
         /** @var ?string $cursor */
         /** @var ?string $reason */
         $page = $this->quarantine->list($r->actor, $r->param('tenant'), $mailbox, (string) $state, $limit, $cursor, $reason);
-        return new ApiResult(200, ['data' => $page->items, 'next_cursor' => $page->nextCursor]);
+        // #1549: what the quarantine holds against the tenant's cap
+        return new ApiResult(200, ['data' => $page->items, 'next_cursor' => $page->nextCursor, 'usage' => $this->quarantine->usageFor($r->actor, $r->param('tenant'))]);
     }
 }

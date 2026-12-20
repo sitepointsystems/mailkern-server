@@ -151,6 +151,16 @@ type Mailbox struct {
 	// Aliases are the mailbox's live aliases, lower case (M5.2b): the other addresses it may send as, on submission
 	// and as JMAP identities. None from a control plane before it.
 	Aliases []string
+	// QuarantineCapBytes is the tenant's quarantine cap (#1549); 0 is no cap (a control plane before it). Above 1.5
+	// times it, mk-mail's backstop files a spam copy into Junk and refuses a virus copy (QuarantineBackstop).
+	QuarantineCapBytes int64
+}
+
+// QuarantineBackstop is the held total at which mk-mail stops holding copies for the tenant (#1549, K3): 1.5 times the
+// cap; 0 when there is no cap. The control plane evicts the oldest copies above the cap itself, so mk-mail only
+// reaches this while it is away or behind.
+func (m Mailbox) QuarantineBackstop() int64 {
+	return m.QuarantineCapBytes + m.QuarantineCapBytes/2
 }
 
 // MaxAliases is the most aliases a mailbox answer may name (MailRules::MAX_ALIASES in the control plane).
@@ -561,7 +571,15 @@ type wireMailbox struct {
 	SenderRules *wireRules `json:"sender_rules"`
 	// Aliases are the mailbox's live aliases (M5.2b); absent from a control plane before it: none.
 	Aliases []string `json:"aliases"`
+	// QuarantineCapBytes is the tenant's quarantine cap (#1549); absent from a control plane before it: no cap.
+	QuarantineCapBytes *int64 `json:"quarantine_cap_bytes"`
 }
+
+// The range of a tenant's quarantine cap (#1549, Tenant::QUARANTINE_CAP_MIN and _MAX in the control plane).
+const (
+	minQuarantineCap = 1 << 20
+	maxQuarantineCap = 1 << 40
+)
 
 // checkAliases checks an aliases answer: at most MaxAliases distinct lower-case addresses local@domain.
 func checkAliases(aliases []string) error {
@@ -750,11 +768,18 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 	if err := checkAliases(w.Aliases); err != nil {
 		return Mailbox{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	var quarantineCap int64
+	if w.QuarantineCapBytes != nil {
+		if *w.QuarantineCapBytes < minQuarantineCap || *w.QuarantineCapBytes > maxQuarantineCap {
+			return Mailbox{}, fmt.Errorf("%w: a quarantine cap out of range", ErrUnavailable)
+		}
+		quarantineCap = *w.QuarantineCapBytes
+	}
 	return Mailbox{
 		Address: w.Address, TenantID: w.TenantID, MailboxID: w.MailboxID, Store: mb,
 		Quota:     store.Quota{Bytes: w.Quota.Bytes, Messages: w.Quota.Messages},
 		Protocols: protocols, Paused: w.State == "paused", AcceptsMail: *w.AcceptsMail,
-		Spam: policy, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases,
+		Spam: policy, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases, QuarantineCapBytes: quarantineCap,
 	}, nil
 }
 
