@@ -161,6 +161,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/delivery"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/directory"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dmarc"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsbl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsq"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/erasure"
@@ -208,6 +209,8 @@ const (
 	envReportsInDir     = "MK_MAIL_REPORTS_IN_DIR"
 	envSearchMemory     = "MK_MAIL_SEARCH_MEMORY"
 	envRDNSPolicy       = "MK_MAIL_RDNS_POLICY"
+	envDNSBL            = "MK_MAIL_DNSBL"
+	envDNSBLResolver    = "MK_MAIL_DNSBL_RESOLVER"
 	off                 = "off"
 )
 
@@ -571,7 +574,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 
 	var smtpServer *smtpd.Server
 	var smtpLn net.Listener
-	var spoolStatus, deliveryStatus, dnscheckStatus func() any
+	var spoolStatus, deliveryStatus, dnscheckStatus, dnsblStatus func() any
 	var agent *delivery.Agent
 	var mail mailSetup
 	var smtpRecipients smtpd.Recipients // SMTP's, for submission too
@@ -665,6 +668,29 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		srv.SetRDNS(rdnsChecker, rdnsPolicy)
 		dnscheckStatus = func() any {
 			return map[string]any{"rdns_policy": string(rdnsPolicy), "skipped": connectDNS.Skipped(), "rdns_cached": rdnsChecker.Len()}
+		}
+		// The platform's blocklists (MK_MAIL_DNSBL, none by default), asked through their own resolver when
+		// MK_MAIL_DNSBL_RESOLVER names one (a list's terms may ask for a resolver of the operator's own), under the
+		// same cap on lookups in flight.
+		lists, err := dnsbl.Parse(getenv(envDNSBL))
+		if err != nil {
+			log.Error("the blocklist setting is not valid", "setting", envDNSBL, "error", err.Error())
+			return 1
+		}
+		if len(lists) > 0 {
+			listDNS := connectDNS
+			if at := strings.TrimSpace(getenv(envDNSBLResolver)); at != "" {
+				own, err := dnsq.NewSystemAt(at, dnsbl.ZoneBudget)
+				if err != nil {
+					log.Error("the blocklist resolver is not valid", "setting", envDNSBLResolver, "error", err.Error())
+					return 1
+				}
+				listDNS = connectDNS.Also(own)
+			}
+			blChecker := dnsbl.New(lists, listDNS)
+			srv.SetDNSBL(blChecker)
+			dnsblStatus = func() any { return blChecker.Status() }
+			log.Info("blocklists on", "zones", len(lists))
 		}
 		if err := srv.SetSpam(spam.DefaultThresholds); err != nil {
 			log.Error("the spam thresholds are not valid", "error", err.Error())
@@ -1249,7 +1275,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	if ready != nil {
 		ready <- addrs
 	}
-	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus, DNSCheck: dnscheckStatus}
+	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus, DNSCheck: dnscheckStatus, DNSBL: dnsblStatus}
 	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
 	// is left of erasures from before it (#1573); both go on after a restart.
 	eraseDone := make(chan struct{})

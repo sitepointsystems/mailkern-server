@@ -41,6 +41,8 @@ type Input struct {
 	RDNS        string
 	HeloOurName bool // the HELO names our own host or address, from outside
 	HeloNotFQDN bool // the HELO is neither a full domain name nor an address literal
+	// Extra are hits scored outside the rules: the blocklists set to score (#1554), one per list that lists the client.
+	Extra []Hit
 }
 
 // Rule is one test with its score.
@@ -93,6 +95,12 @@ func Evaluate(in Input) (Result, error) {
 		if s.err != nil {
 			return Result{}, s.err
 		}
+	}
+	for _, h := range in.Extra {
+		if len(r.Hits) < MaxHits {
+			r.Hits = append(r.Hits, h)
+		}
+		r.Score += h.Score
 	}
 	return r, nil
 }

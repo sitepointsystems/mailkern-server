@@ -8,12 +8,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsbl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spam"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
 )
 
 // The connect-time checks (#1554, docs/MAILSERVER.md section 4, stages 2 and 3): the client's reverse DNS and its
-// HELO name. They run on port 25 only; a submission client logs in, and many good ones have no reverse DNS.
+// HELO name; and the platform's DNS blocklists. They run on port 25 only; a submission client logs in, and many
+// good ones have no reverse DNS.
+//
+// A blocklist set to reject refuses at RCPT, 550 5.7.1 per recipient, never at the greeting; postmaster@ and a
+// sender the recipient allows are still taken. One set to score adds its points to the verdict.
 //
 // The reverse DNS check starts at accept, beside the session, so the greeting never waits for DNS. The session
 // waits for it only where its answer is needed (at HELO for the match, at RCPT under reject_none, at the end of
@@ -58,14 +64,44 @@ func (s *Server) SetRDNS(c *rdns.Checker, policy RDNSPolicy) {
 	s.rdns, s.rdnsPolicy = c, policy
 }
 
-// startChecks starts the reverse DNS check of the client, on port 25 when the server has a Checker. It writes the
-// rdns event when the answer is in.
+// SetDNSBL makes port 25 ask the blocklists of c about each client (MK_MAIL_DNSBL). Call it before the server
+// serves; without it, or with no lists, nothing is asked.
+func (s *Server) SetDNSBL(c *dnsbl.Checker) {
+	if c != nil && len(c.Lists()) == 0 {
+		c = nil
+	}
+	s.dnsbl = c
+}
+
+// ChecksBudget is the most the session waits for all the connect-time checks, from accept (decision R7).
+const ChecksBudget = 4 * time.Second
+
+// The counters of the blocklists: clients listed by a list set to reject, and the recipients refused for it.
+const (
+	CountDNSBLListed  = "dnsbl_listed"
+	CountDNSBLRefused = "refused_dnsbl"
+)
+
+// startChecks starts the checks of the client, on port 25: reverse DNS when the server has a Checker, the
+// blocklists when it has lists. Each writes its event when its answers are in.
 func (s *session) startChecks() {
-	if s.srv.rdns == nil || s.cfg.Submission || !s.remote.Addr().IsValid() {
+	if s.cfg.Submission || !s.remote.Addr().IsValid() || s.srv.rdns == nil && s.srv.dnsbl == nil {
 		return
 	}
 	s.checksAt = time.Now()
 	ct, counts := s.ct, &s.srv.counts
+	if bl := s.srv.dnsbl; bl != nil {
+		s.dnsblCheck = bl.Start(s.ctx, s.remote.Addr(), func(answers []dnsbl.Answer) {
+			v := bl.Decide(answers)
+			if v.Action != "none" {
+				counts.add(CountDNSBLListed)
+			}
+			ct.Add(trace.DNSBL, "", "", dnsblData(answers, v))
+		})
+	}
+	if s.srv.rdns == nil {
+		return
+	}
 	s.rdnsCheck = s.srv.rdns.Start(s.ctx, s.remote.Addr(), func(c rdns.Check) {
 		counts.add(CountRDNSPrefix + string(c.Result))
 		ct.Add(trace.RDNS, "", "", map[string]any{
@@ -86,6 +122,54 @@ func (s *session) rdnsResult() rdns.Check {
 	ctx, cancel := context.WithDeadline(s.ctx, s.checksAt.Add(rdns.Budget))
 	defer cancel()
 	return s.rdnsCheck.Wait(ctx)
+}
+
+// dnsblData is the dnsbl event's data: each list's answer, and the action they led to.
+func dnsblData(answers []dnsbl.Answer, v dnsbl.Verdict) map[string]any {
+	zones := make([]map[string]any, 0, len(answers))
+	for _, a := range answers {
+		codes := a.Codes
+		if codes == nil {
+			codes = []string{}
+		}
+		z := map[string]any{"zone": a.Zone, "listed": a.Listed, "codes": codes, "ms": a.Took.Milliseconds(), "error": nil}
+		if a.Error != "" {
+			z["error"] = a.Error
+		}
+		zones = append(zones, z)
+	}
+	return map[string]any{"zones": zones, "action": v.Action}
+}
+
+// dnsblVerdict waits for the blocklists' answers, at most until ChecksBudget after accept. Without answers in time
+// it is no listing: an error never refuses.
+func (s *session) dnsblVerdict() dnsbl.Verdict {
+	if s.dnsblCheck == nil {
+		return dnsbl.Verdict{Action: "none"}
+	}
+	ctx, cancel := context.WithDeadline(s.ctx, s.checksAt.Add(ChecksBudget))
+	defer cancel()
+	return s.srv.dnsbl.Decide(s.dnsblCheck.Wait(ctx))
+}
+
+// refuseListed is the reply refusing RCPT to an accepted recipient p because a list set to reject lists the
+// client, or false. postmaster@ is always taken (RFC 5321 section 4.5.1), and so is a sender the recipient's
+// tenant or mailbox allows (M1.11 part 3), as an allow already wins over the verdict.
+func (s *session) refuseListed(p Path) (Reply, bool) {
+	if s.dnsblCheck == nil || strings.EqualFold(p.Local, "postmaster") {
+		return Reply{}, false
+	}
+	v := s.dnsblVerdict()
+	if v.Reject == "" {
+		return Reply{}, false
+	}
+	if !s.env.From.Null && s.env.From.Domain != "" && !s.env.From.Literal {
+		sender := s.env.From.Local + "@" + s.env.From.Domain
+		if s.srv.listsFor(s.ctx, p).Verdict([]string{sender}) == spam.Allowed {
+			return Reply{}, false
+		}
+	}
+	return Reply{550, "5.7.1", "Service unavailable; client host listed by " + v.Reject}, true
 }
 
 // rdnsScored is the result the rules see: none and mismatch, unless the policy only logs.

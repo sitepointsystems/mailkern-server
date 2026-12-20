@@ -48,6 +48,9 @@ type Status struct {
 	// DNSCheck is the connect-time checks on port 25 (#1554): the reverse DNS policy, the lookups skipped past the
 	// cap on lookups in flight, and the IPs cached.
 	DNSCheck any `json:"dnscheck,omitempty"`
+	// DNSBL is the blocklists on port 25 (#1554): each zone's action, its queries today (UTC) and its alarm, when the
+	// list answered with one of its error codes in the last day.
+	DNSBL any `json:"dnsbl,omitempty"`
 }
 
 // Info is what /healthz reports besides "ok".
@@ -73,6 +76,8 @@ type Info struct {
 	Changes func() any
 	// DNSCheck, when set, is asked for the connect-time checks' state on each request.
 	DNSCheck func() any
+	// DNSBL, when set, is asked for the blocklists' state on each request.
+	DNSBL func() any
 	// Internal, when set, serves mk-mail's internal API under /internal/v1/ (M1.11 part 3: the quarantine); it checks
 	// the service token itself. Without it that path is a plain 404.
 	Internal http.Handler
@@ -123,6 +128,9 @@ func HandlerFor(info Info) http.Handler {
 		}
 		if info.DNSCheck != nil {
 			st.DNSCheck = info.DNSCheck()
+		}
+		if info.DNSBL != nil {
+			st.DNSBL = info.DNSBL()
 		}
 		body, err := json.Marshal(st)
 		if err != nil {

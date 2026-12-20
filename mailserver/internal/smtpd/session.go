@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsbl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/traceid"
@@ -78,9 +79,11 @@ type session struct {
 	rcptTrace   *trace.Trace
 	rcptAddress string
 
-	// The connect-time checks (#1554, conncheck.go): the reverse DNS answer coming, and when it was started.
-	rdnsCheck *rdns.Pending
-	checksAt  time.Time
+	// The connect-time checks (#1554, conncheck.go): the reverse DNS and blocklist answers coming, and when they
+	// were started.
+	rdnsCheck  *rdns.Pending
+	dnsblCheck *dnsbl.Pending
+	checksAt   time.Time
 }
 
 func newSession(ctx context.Context, srv *Server, conn net.Conn, id string, remote netip.AddrPort) *session {
@@ -563,6 +566,10 @@ func (s *session) rcpt(arg string) {
 	s.log.Info("smtp rcpt", "message_trace_id", s.env.TraceID, "verdict", int(verdict))
 	switch verdict {
 	case RecipientAccept:
+		if r, refused := s.refuseListed(p); refused {
+			s.reply(r, CountDNSBLRefused)
+			return
+		}
 		for _, have := range s.env.Recipients {
 			if have.Address() == p.Address() {
 				s.reply(Reply{250, "2.1.5", "Ok"}, "")

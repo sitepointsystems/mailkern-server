@@ -142,6 +142,7 @@ func (g *verdictGate) judge(ctx context.Context, c Contents) error {
 	in.RDNS = s.rdnsScored()
 	helo := s.heloFacts(env.Helo)
 	in.HeloOurName, in.HeloNotFQDN = helo.ourName, helo.notFQDN()
+	in.Extra = s.dnsblVerdict().Hits
 	if env.SPF != nil {
 		in.SPF = string(env.SPF.Result)
 	}

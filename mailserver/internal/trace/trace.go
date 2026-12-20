@@ -55,13 +55,16 @@ const (
 	// RDNS is the client's reverse DNS on port 25 (#1554), written when the lookups end: result (pass, mismatch,
 	// none, temperror), name, names_checked, ms.
 	RDNS = "rdns"
+	// DNSBL is the blocklists' answers about a port 25 client (#1554): zones (zone, listed, codes, ms, error), action
+	// (none, log, score, reject).
+	DNSBL = "dnsbl"
 )
 
 var known = map[string]bool{
 	Connected: true, TLS: true, Helo: true, Auth: true, MailFrom: true, SPF: true, Rcpt: true, DataReceived: true,
 	DKIM: true, DMARC: true, SpamVerdict: true, Accepted: true, Rejected: true, Stored: true, Quarantined: true,
 	Submitted: true, OutboundHanded: true, FlaggedSpam: true, FlaggedHam: true, VirusVerdict: true, Discarded: true,
-	RDNS: true,
+	RDNS: true, DNSBL: true,
 }
 
 // FlagSeqBase is the first seq of the users' Junk and Not-junk actions in a message's trace (M6.2), above the
