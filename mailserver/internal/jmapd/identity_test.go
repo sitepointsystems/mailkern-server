@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
 )
 
 // identityCall runs JMAP calls with the submission capability as one of the two test users.
@@ -190,7 +192,7 @@ func FuzzIdentityPatch(f *testing.F) {
 		if json.Unmarshal([]byte(patch), &p) != nil {
 			return
 		}
-		next, _, se := patchIdentity(ident, identitySetting{}, p)
+		next, _, se := patchIdentity(ident, identitySetting{}, p, func() map[string]string { return nil })
 		if se != nil {
 			return
 		}
@@ -198,6 +200,91 @@ func FuzzIdentityPatch(f *testing.F) {
 			t.Fatalf("kept %+v", next)
 		}
 	})
+}
+
+// #968: mailkern:sendsFor names the mailbox a delegated Identity sends for (null for the account's own), and
+// mailkern:accountId its accountId while it is an account of the session; the same in a shared account's list; both
+// come with properties filtering; Identity/set accepts them only with the value they have.
+func TestIdentitySendsFor(t *testing.T) {
+	ts, svc := newSharingServer(t)
+	mine, team := acct(mbOne), acct(mbTeam)
+	teamID, twoID := delegatedIdentityID("team@example.com"), delegatedIdentityID(userTwo)
+	byID := func(g map[string]any) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, i := range g["list"].([]any) {
+			out[i.(map[string]any)["id"].(string)] = i.(map[string]any)
+		}
+		return out
+	}
+	get := func(account, props string) map[string]map[string]any {
+		t.Helper()
+		return byID(args(t, identityCall(t, ts, userOne, passOne, `["Identity/get",{"accountId":"`+account+`"`+props+`},"g"]`), 0, "Identity/get"))
+	}
+
+	// all properties: the own identity has both null, the shared mailbox both set
+	ids := get(mine, "")
+	own, d := ids["i1"], ids[teamID]
+	if v, ok := own[propSendsFor]; !ok || v != nil {
+		t.Fatalf("own sendsFor: %v", own)
+	}
+	if v, ok := own[propSendsForAccount]; !ok || v != nil {
+		t.Fatalf("own accountId: %v", own)
+	}
+	if d[propSendsFor] != "team@example.com" || d[propSendsForAccount] != team {
+		t.Fatalf("delegated: %v", d)
+	}
+	// the shared account's list is the session's own, with the same marks
+	if s := get(team, ""); asJSON(s[teamID]) != asJSON(d) || s["i1"][propSendsFor] != nil {
+		t.Fatalf("in the shared account: %v", s)
+	}
+
+	// properties filtering: only those asked for, and id
+	ids = get(mine, `,"properties":["mailkern:sendsFor"]`)
+	if len(ids[teamID]) != 2 || ids[teamID][propSendsFor] != "team@example.com" || len(ids["i1"]) != 2 {
+		t.Fatalf("filtered: %v", ids)
+	}
+	if _, ok := ids[teamID][propSendsForAccount]; ok {
+		t.Fatalf("accountId not asked for: %v", ids[teamID])
+	}
+	ids = get(mine, `,"properties":["email","mailkern:accountId"]`)
+	if len(ids[teamID]) != 3 || ids[teamID][propSendsForAccount] != team || ids[teamID]["email"] != "team@example.com" {
+		t.Fatalf("filtered: %v", ids)
+	}
+
+	// "p" on two@'s Inbox alone: an Identity that sends for two@, but no account of the session, so no accountId;
+	// with "l" as well it is one
+	two := ts.handle(t, mbTwo)
+	if err := svc.Grant(mbTwo, two.Inbox(), userOne, acl.Post); err != nil {
+		t.Fatal(err)
+	}
+	if d := get(mine, "")[twoID]; d[propSendsFor] != userTwo || d[propSendsForAccount] != nil {
+		t.Fatalf("p alone: %v", d)
+	}
+	if err := svc.Grant(mbTwo, two.Inbox(), userOne, acl.Post|acl.Lookup); err != nil {
+		t.Fatal(err)
+	}
+	if d := get(mine, "")[twoID]; d[propSendsFor] != userTwo || d[propSendsForAccount] != acct(mbTwo) {
+		t.Fatalf("p and l: %v", d)
+	}
+
+	// Identity/set: the values they have pass, any other is invalidProperties
+	rs := identityCall(t, ts, userOne, passOne, `["Identity/set",{"accountId":"`+mine+`","update":{`+
+		`"`+teamID+`":{"name":"Team desk","mailkern:sendsFor":"team@example.com","mailkern:accountId":"`+team+`"},`+
+		`"i1":{"mailkern:sendsFor":null,"mailkern:accountId":null}}},"s"],`+
+		`["Identity/set",{"accountId":"`+mine+`","update":{`+
+		`"`+teamID+`":{"mailkern:sendsFor":"other@example.com"},"`+twoID+`":{"mailkern:accountId":"`+team+`"},"i1":{"mailkern:sendsFor":"team@example.com"}}},"s2"]`)
+	if s := args(t, rs, 0, "Identity/set"); s["notUpdated"] != nil || len(s["updated"].(map[string]any)) != 2 {
+		t.Fatalf("the same values: %v", s)
+	}
+	nu := args(t, rs, 1, "Identity/set")["notUpdated"].(map[string]any)
+	for _, id := range []string{teamID, twoID, "i1"} {
+		if e, _ := nu[id].(map[string]any); e == nil || e["type"] != "invalidProperties" {
+			t.Errorf("%s: %v", id, nu[id])
+		}
+	}
+	if d := get(mine, "")[teamID]; d["name"] != "Team desk" {
+		t.Fatalf("%v", d)
+	}
 }
 
 // A setting that cannot be read is taken as none: the account still reads its identities and sends.

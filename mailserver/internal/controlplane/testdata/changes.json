@@ -1,0 +1,11 @@
+{
+  "changes": [
+    {"id": 41, "kind": "mailbox.credentials", "tenant_store_id": "0f8fad5b-d9cb-469f-a165-70867728950e", "mailbox_store_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "domain": null, "address": null},
+    {"id": 42, "kind": "alias.added", "tenant_store_id": "0f8fad5b-d9cb-469f-a165-70867728950e", "mailbox_store_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "domain": null, "address": "sales@example.com"},
+    {"id": 44, "kind": "domain.changed", "tenant_store_id": "0f8fad5b-d9cb-469f-a165-70867728950e", "mailbox_store_id": null, "domain": "example.com", "address": null},
+    {"id": 45, "kind": "tenant.changed", "tenant_store_id": "0f8fad5b-d9cb-469f-a165-70867728950e", "mailbox_store_id": null, "domain": null, "address": null}
+  ],
+  "next_cursor": 45,
+  "more": false,
+  "reset": false
+}

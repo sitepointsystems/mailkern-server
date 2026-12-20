@@ -1,9 +1,12 @@
 # Mailkern
 
-Mailkern is a mail platform by SitePoint Systems ApS. The first part is a sending server: SMTP and an HTTP API on your own Amazon SES, with domains, DKIM and DNS set up automatically. IMAP, JMAP and shared mailboxes are planned for later. The aim is a product you can host yourself and that is also offered as a cheap hosted service.
+Mailkern is a mail platform by SitePoint Systems ApS: a mail server you can host yourself, with SMTP, IMAP, POP3, JMAP, CalDAV and CardDAV, a webmail, and a control plane with an admin UI, an HTTP API and MCP tools. Outgoing mail goes through your own Amazon SES, with domains, DKIM and DNS set up automatically. The aim is a product you can host yourself and that is also offered as a cheap hosted service.
 
-Status: early. The repository holds the plan, the Docker environment and the platform base (`GET /healthz`, migrations, the job queue with its worker and scheduler), and the first resources with their API, MCP tools and admin UI: platform operators and their sessions, tenants, their members with roles, the tenants' API keys with scopes, and the audit log. Nothing sends mail yet. Mailkern is open source under the AGPL-3.0, commercial licence available ([LICENSING.md](LICENSING.md)).
+Status: in development; [docs/PROGRESS.md](docs/PROGRESS.md) says what is done. Mailkern is open source under the AGPL-3.0, commercial licence available ([LICENSING.md](LICENSING.md)).
 
+![How Mailkern is put together](docs/architecture.png)
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the source is put together, in one picture: the parts, where each lives, how to change or add something, and how to add an extension.
 - [docs/PLAN.md](docs/PLAN.md): the feature outline, the file structure, the slices and how each is built, the test plan, the owner's decisions and the risks.
 - [docs/PROGRESS.md](docs/PROGRESS.md): what is done, what is next, test status, open questions.
 - [docs/REUSE.md](docs/REUSE.md): which files come from HeySender, and from which commit.
@@ -254,7 +257,7 @@ The raw `mariadb-data` volume mirror is not a restorable backup of a running dat
 Every operation is described in [openapi/mailkern.yaml](openapi/mailkern.yaml); the admin UI and the MCP tools call the same operations.
 
 - **API keys** belong to a tenant. An operator creates the first key of a tenant in the UI (*Tenants* → the tenant → *API keys* → *Create API key*); the secret (`mk_` and 48 hexadecimal characters) is shown once. Send it as `Authorization: Bearer mk_…`. `GET /v1/me` tells a caller who it is, its tenant and its scopes.
-- **Scopes:** `api_keys:read`, `api_keys:write`, `api_keys:delete`, `audit:read`, `members:read`, `members:write`, `members:delete`, `ses_connections:read`, `ses_connections:write`, `ses_connections:delete`, `domains:read`, `domains:write`, `domains:delete`, `suppressions:read`, `suppressions:write`, `suppressions:delete`, `messages:read`, `messages:write`, `messages:delete`, `webhooks:read`, `webhooks:write`, `webhooks:delete`, `usage:read`, `tenants:read`, `tenants:write`, `tenants:delete` (child tenants, see "Parent tenants" below). A new key gets the two read scopes `api_keys:read` and `audit:read` unless others are named; a delete scope is never given unless asked for, and a key cannot give another key a scope it does not hold itself.
+- **Scopes:** `api_keys:read`, `api_keys:write`, `api_keys:delete`, `audit:read`, `members:read`, `members:write`, `members:delete`, `ses_connections:read`, `ses_connections:write`, `ses_connections:delete`, `domains:read`, `domains:write`, `domains:delete`, `suppressions:read`, `suppressions:write`, `suppressions:delete`, `messages:read`, `messages:write`, `messages:delete`, `webhooks:read`, `webhooks:write`, `webhooks:delete`, `usage:read`, `tenants:read`, `tenants:write`, `tenants:delete` (child tenants, see "Parent tenants" below), `tenant_ai:read`, `tenant_ai:write` and `ai:use` (AI assist, see below). A new key gets the two read scopes `api_keys:read` and `audit:read` unless others are named; a delete scope is never given unless asked for, and a key cannot give another key a scope it does not hold itself.
 - **Members:** people who are not platform operators reach a tenant through a membership, added under *Tenants* → the tenant → *Members* (or `POST /v1/tenants/{tenant}/members` with `email`, `role` and, for an address without an account, `name`).
   - **Existing account:** it is attached as it is, with no detail about it.
   - **Unknown address:** Mailkern creates the account (never an operator) and the membership together, and answers once with `initial_password`. That is 20 generated characters in five groups (no look-alike characters such as `0`/`O` or `1`/`l`). Mailkern keeps only its Argon2id hash and sends no e-mail: pass it on yourself. In the UI it is shown once, in a modal, with copy buttons and a ready invitation text.
@@ -276,6 +279,11 @@ Every operation is described in [openapi/mailkern.yaml](openapi/mailkern.yaml); 
 - **Sending domains:** see "Sending domains" below.
 - **Suppressions:** see "Suppressions" below.
 - **Messages:** see "Sending messages" below.
+- **AI assist** (translate, rewrite, summarise, draft a reply, suggest a subject, with the tenant's own OpenRouter key): see [docs/AI-ASSIST.md](docs/AI-ASSIST.md).
+  - **The API:** `POST /v1/ai/translate`, `/rewrite`, `/summarize`, `/draft-reply` and `/suggest-subject`, with an API key holding `ai:use`. Owners and members hold it; a new key gets it only when it is named.
+  - **MCP:** the same five as the tools `ai_translate`, `ai_rewrite`, `ai_summarize`, `ai_draft_reply` and `ai_suggest_subject`.
+  - **The tenant's setting:** `GET`/`PATCH /v1/tenants/{tenant}/ai` and `DELETE …/ai/key` (`tenant_ai:read` and `tenant_ai:write`, owners only; MCP `tenant_ai_get`, and never a key through MCP).
+  - **A user's own switch:** `GET …/mailboxes/{mailbox}/ai` (`mailboxes:read`, MCP `mailbox_ai_get`), read only.
 - **Deleting:** `DELETE` is a soft delete, undone with `POST …/restore`. A permanent delete takes two steps: `POST …/permanent-delete/preview` lists what will be lost and returns a `confirm_token`; `DELETE …/permanent` with the header `Mailkern-Confirm: <token>` deletes. The token is valid for ten minutes, once, for the caller who asked for the preview.
 - **MCP over HTTP:** `POST /mcp` with the same `Authorization` header, one JSON-RPC 2.0 message per request (`initialize`, `tools/list`, `tools/call`). Each operation is a tool (`tenants_list`, `api_keys_create`, …); a `*_delete_permanently` tool called without `confirm_token` returns the preview and deletes only when called again with the token.
 - **MCP on the server:** `php bin/mcp --as=you@example.com` in the `web` container speaks the same protocol on stdin and stdout and acts as that platform operator, for an AI client running on the server itself.

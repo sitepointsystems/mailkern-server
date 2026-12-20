@@ -19,7 +19,7 @@ use Mailkern\Usage\UsageRecorder;
  * The tenant dashboard's figures (work item #738): sending against the limit with 14 days of bars and the shares
  * of what became of the mail; the health of the domains and the SES connection with "Check now"; mailboxes and
  * the paused ones; quarantine; the last traces and audit entries; Get started for an empty tenant. Per role:
- * a viewer reads it without "Check now" and without what only owners read. Empty and busy.
+ * a viewer reads it without "Check now" (quarantine and traces included, #873). Empty and busy.
  */
 final class TenantDashboardTest extends AppTestCase
 {
@@ -191,7 +191,7 @@ final class TenantDashboardTest extends AppTestCase
         self::assertSame(1, $x->query('//*[@data-tile="health"]')->length);
         self::assertSame(1, $x->query('//*[@data-tile="mailboxes"]')->length);
         self::assertSame(0, $x->query('//*[@data-check-now]')->length, 'a viewer changes nothing');
-        self::assertSame(0, $x->query('//*[@data-tile="quarantine"] | //*[@data-tile="traces"]')->length, 'quarantine and traces are for owners');
+        self::assertSame(2, $x->query('//*[@data-tile="quarantine"] | //*[@data-tile="traces"]')->length, 'a viewer reads the quarantine and the traces too (#873)');
         self::assertSame(0, $x->query('//main//form[@method="post"]')->length);
 
         // An operator sees everything, Check now too.

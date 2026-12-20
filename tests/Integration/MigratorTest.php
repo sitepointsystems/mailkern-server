@@ -86,6 +86,54 @@ final class MigratorTest extends TestCase
         $this->assertAddsAndRollsBack('0050_tenant_domain_icons_source');
     }
 
+    /** #1465: 0052 only adds the AI assist setting, its rollback takes it away, and the cap and privacy defaults hold. */
+    public function testTheTenantAiSettingsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0052_tenant_ai_settings');
+        $defaults = $this->db->rows("SELECT column_name AS name, column_default AS value FROM information_schema.columns WHERE table_schema = ? AND table_name = 'tenant_ai_settings' AND column_name IN ('cap_micro_usd', 'zero_retention', 'region') ORDER BY column_name", [self::DATABASE]);
+        self::assertSame(['cap_micro_usd' => '10000000', 'region' => 'global', 'zero_retention' => '1'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), array_column($defaults, 'value', 'name')));
+    }
+
+    /** #1465: 0053 only adds the monthly AI assist spend, and its rollback takes it away. */
+    public function testTheTenantAiUsageMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0053_tenant_ai_usage');
+    }
+
+    /** #1467: 0054 only adds a mailbox user's own AI assist setting, its rollback takes it away, and AI is on by default. */
+    public function testTheMailboxAiSettingsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0054_mailbox_ai_settings');
+        $default = $this->db->value("SELECT column_default FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_ai_settings' AND column_name = 'enabled'", [self::DATABASE]);
+        self::assertSame('1', trim((string) $default, "'"));
+    }
+
+    /** #872: 0055 only adds the recipient domain hash and its index on tenant and hash, and its rollback takes them away. */
+    public function testTheMessageDomainHashMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0055_message_to_domain_hash');
+        $index = $this->db->rows("SELECT column_name AS c FROM information_schema.statistics WHERE table_schema = ? AND table_name = 'messages' AND index_name = 'ix_messages_to_domain' ORDER BY seq_in_index", [self::DATABASE]);
+        self::assertSame(['tenant_id', 'to_domain_hash'], array_map(static fn (array $r): string => (string) $r['c'], $index));
+        $nullable = $this->db->value("SELECT is_nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = 'messages' AND column_name = 'to_domain_hash'", [self::DATABASE]);
+        self::assertSame('YES', $nullable, 'a row from before 0055 has no domain hash until the backfill');
+    }
+
+    /** #785: 0056 only adds where a connection's feedback is subscribed, empty for a connection from before it, and its rollback takes it away. */
+    public function testTheSesFeedbackEndpointMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0056_ses_feedback_endpoint');
+        $nullable = $this->db->value("SELECT is_nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = 'ses_connections' AND column_name = 'feedback_endpoint'", [self::DATABASE]);
+        self::assertSame('YES', $nullable, 'not known for a connection subscribed before 0056');
+    }
+
+    /** #1492: 0057 only adds a tenant's never look up list, empty for a setting from before it, and its rollback takes it away. */
+    public function testTheDomainIconsNeverLookUpMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0057_tenant_domain_icons_never_look_up');
+        $nullable = $this->db->value("SELECT is_nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = 'tenant_domain_icons' AND column_name = 'never_look_up'", [self::DATABASE]);
+        self::assertSame('YES', $nullable, 'no list for a setting saved before 0057');
+    }
+
     /** #1098: so does 0045, and a policy from before it has the defaults. */
     public function testTheVirusPolicyMigrationAndItsRollback(): void
     {

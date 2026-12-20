@@ -1,0 +1,544 @@
+/* SPDX-FileCopyrightText: 2026 SitePoint Systems ApS */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/*
+ * The control plane's sign-in page (work item #1447): the same look as the webmail's sign-in (#1443, direction A,
+ * mailkern-client apps/web/src/signin.css), with the mailkern.com tokens. These are fixed values, kept apart from the
+ * admin UI's palette. Light by default; dark for an explicit dark theme and for the system's, the two blocks below
+ * with the same properties (tests/Architecture/SignInLookTest.php). The form comes first. The picture is decorative
+ * and sits on the right. It becomes a 180 px band above the form at 900 px and narrower, and a 96 px strip at 480 px
+ * and narrower. The control plane's CSP allows no inline style, so every size in the picture is a class here.
+ * Unlayered, so it wins over the admin UI's base and component layers.
+ */
+.si-page {
+  --si-bg: #fafaf7;
+  --si-bg-2: #f2f2ec;
+  --si-surface: #ffffff;
+  --si-surface-2: #f6f6f1;
+  --si-border: #e2e2da;
+  --si-border-strong: #cdcdc3;
+  --si-text: #111318;
+  --si-text-2: #474d59;
+  --si-muted: #646b77;
+  --si-mark: #111318;
+  --si-accent: #5b45f0;
+  --si-accent-hover: #4a35d8;
+  --si-accent-ink: #ffffff;
+  --si-accent-soft: rgba(91, 69, 240, 0.08);
+  --si-ok: #0f7f58;
+  --si-danger: #b42318;
+  --si-danger-soft: rgba(180, 35, 24, 0.07);
+  --si-grid: rgba(17, 19, 24, 0.06);
+  --si-shadow: rgba(17, 19, 24, 0.18);
+  --si-radius: 14px;
+  --si-radius-sm: 8px;
+  --si-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --si-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(22rem, 1fr) minmax(0, 1.15fr);
+  background: var(--si-bg);
+  color: var(--si-text);
+  font-family: var(--si-font);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="dark"] .si-page {
+  --si-bg: #0b0c0f;
+  --si-bg-2: #111318;
+  --si-surface: #15181e;
+  --si-surface-2: #1b1f27;
+  --si-border: #262b35;
+  --si-border-strong: #363c48;
+  --si-text: #eef0f3;
+  --si-text-2: #a9b0bc;
+  --si-muted: #858d9a;
+  --si-mark: #ffffff;
+  --si-accent: #8b7bff;
+  --si-accent-hover: #a597ff;
+  --si-accent-ink: #0b0c0f;
+  --si-accent-soft: rgba(139, 123, 255, 0.12);
+  --si-ok: #4ad4a4;
+  --si-danger: #ff8a8a;
+  --si-danger-soft: rgba(255, 138, 138, 0.1);
+  --si-grid: rgba(255, 255, 255, 0.045);
+  --si-shadow: rgba(0, 0, 0, 0.55);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .si-page {
+    --si-bg: #0b0c0f;
+    --si-bg-2: #111318;
+    --si-surface: #15181e;
+    --si-surface-2: #1b1f27;
+    --si-border: #262b35;
+    --si-border-strong: #363c48;
+    --si-text: #eef0f3;
+    --si-text-2: #a9b0bc;
+    --si-muted: #858d9a;
+    --si-mark: #ffffff;
+    --si-accent: #8b7bff;
+    --si-accent-hover: #a597ff;
+    --si-accent-ink: #0b0c0f;
+    --si-accent-soft: rgba(139, 123, 255, 0.12);
+    --si-ok: #4ad4a4;
+    --si-danger: #ff8a8a;
+    --si-danger-soft: rgba(255, 138, 138, 0.1);
+    --si-grid: rgba(255, 255, 255, 0.045);
+    --si-shadow: rgba(0, 0, 0, 0.55);
+  }
+}
+.si-page *,
+.si-page *::before,
+.si-page *::after {
+  box-sizing: border-box;
+}
+
+/* The form column */
+.si-form-col {
+  display: flex;
+  flex-direction: column;
+  padding: 2rem clamp(1.5rem, 4vw, 4rem);
+}
+.si-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 720;
+  font-size: 1.12rem;
+  letter-spacing: -0.03em;
+  color: var(--si-text);
+}
+/* The shared logo partial (templates/_logo.twig, #1440) in the webmail's size and the page's own ink: a 20 px mark
+   beside the wordmark, its two colours from the tokens above, the link quiet until it has the focus. */
+.si-page .si-brand a,
+.si-page .si-brand a:hover {
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--si-radius-sm);
+}
+.si-brand [data-logo] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--si-text);
+}
+:root .si-page .si-brand .logo-mark {
+  height: 20px;
+  width: auto;
+  --logo-neutral: var(--si-mark);
+  --logo-accent: var(--si-accent);
+}
+.si-form-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+.si-form {
+  width: 100%;
+  max-width: 23rem;
+}
+.si-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--si-mono);
+  font-size: 0.78rem;
+  color: var(--si-text-2);
+  border: 1px solid var(--si-border-strong);
+  border-radius: 999px;
+  padding: 0.22rem 0.7rem;
+  margin: 0;
+  background: var(--si-surface);
+}
+.si-pill i {
+  display: block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--si-ok);
+}
+.si-page .si-title {
+  font-size: clamp(1.9rem, 1.3rem + 1.6vw, 2.6rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 720;
+  color: var(--si-text);
+  margin: 1rem 0 0.5rem;
+  text-wrap: balance;
+}
+.si-promise {
+  color: var(--si-text-2);
+  margin: 0 0 1.75rem;
+  max-width: 21rem;
+}
+.si-page .si-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--si-text);
+  margin: 0 0 0.35rem;
+}
+.si-field {
+  margin-bottom: 1rem;
+}
+.si-page .si-input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: var(--si-text);
+  background: var(--si-surface);
+  border: 1px solid var(--si-border-strong);
+  border-radius: var(--si-radius-sm);
+  box-shadow: none;
+  padding: 0.7rem 0.85rem;
+  transition: border-color 0.15s;
+}
+.si-page .si-input:focus,
+.si-page .si-input:focus-visible {
+  outline: 2px solid var(--si-accent);
+  outline-offset: 1px;
+  border-color: var(--si-accent);
+  box-shadow: none;
+}
+.si-page .si-input[aria-invalid="true"] {
+  border-color: var(--si-danger);
+}
+.si-page .si-field-error {
+  font-size: 0.8rem;
+  color: var(--si-danger);
+  margin: 0.35rem 0 0;
+}
+.si-page a {
+  color: var(--si-accent);
+  text-decoration: none;
+}
+.si-page a:hover {
+  color: var(--si-accent-hover);
+  text-decoration: underline;
+}
+.si-page a:focus-visible,
+.si-button:focus-visible {
+  outline: 2px solid var(--si-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.si-page .si-button {
+  width: 100%;
+  font: inherit;
+  font-weight: 650;
+  color: var(--si-accent-ink);
+  background: var(--si-accent);
+  border: 0;
+  border-radius: var(--si-radius-sm);
+  padding: 0.75rem 1rem;
+  margin-top: 0.5rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  opacity: 1;
+}
+.si-page .si-button:hover {
+  background: var(--si-accent-hover);
+}
+/* While it signs in: app.js marks the posted form busy (data-busy) and disables its button (#707). */
+.si-page .si-button:disabled,
+.si-form[data-busy] .si-button {
+  opacity: 0.75;
+  cursor: progress;
+}
+.si-spin,
+.si-busy-text {
+  display: none;
+}
+.si-form[data-busy] .si-spin {
+  display: block;
+}
+.si-form[data-busy] .si-busy-text {
+  display: inline;
+}
+.si-form[data-busy] .si-idle-text {
+  display: none;
+}
+.si-spin {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: si-spin 0.8s linear infinite;
+}
+@keyframes si-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.si-msg {
+  border: 1px solid;
+  border-radius: var(--si-radius-sm);
+  padding: 0.65rem 0.8rem;
+  font-size: 0.9rem;
+  margin: 0 0 1rem;
+}
+.si-msg.si-alert {
+  color: var(--si-danger);
+  background: var(--si-danger-soft);
+  border-color: color-mix(in srgb, var(--si-danger) 35%, transparent);
+}
+.si-msg.si-note {
+  color: var(--si-text-2);
+  background: var(--si-surface-2);
+  border-color: var(--si-border);
+}
+.si-fine {
+  font-size: 0.8rem;
+  color: var(--si-muted);
+  margin: 1.25rem 0 0;
+}
+.si-foot {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-family: var(--si-mono);
+  font-size: 0.75rem;
+  color: var(--si-muted);
+}
+
+/* The picture: the product, drawn (an Inbox, a calendar week, the labels) */
+.si-side {
+  position: relative;
+  overflow: hidden;
+  border-left: 1px solid var(--si-border);
+  background: var(--si-bg-2);
+}
+.si-grid {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(var(--si-grid) 1px, transparent 1px), linear-gradient(90deg, var(--si-grid) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+.si-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60% 50% at 70% 30%, var(--si-accent-soft), transparent 70%);
+}
+.si-collage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.si-stack {
+  position: relative;
+  width: min(34rem, 82%);
+  aspect-ratio: 1 / 1;
+}
+.si-card {
+  position: absolute;
+  background: var(--si-surface);
+  border: 1px solid var(--si-border);
+  border-radius: var(--si-radius);
+  box-shadow: 0 24px 60px -24px var(--si-shadow);
+}
+.si-card-hd {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--si-mono);
+  font-size: 0.72rem;
+  color: var(--si-muted);
+  margin-bottom: 0.6rem;
+}
+.si-inbox {
+  left: 0;
+  top: 6%;
+  width: 68%;
+  padding: 1rem;
+}
+.si-mrow {
+  display: grid;
+  grid-template-columns: 0.65rem 1fr auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.55rem 0.25rem;
+  border-top: 1px solid var(--si-border);
+}
+.si-from {
+  display: block;
+  height: 0.55rem;
+  border-radius: 4px;
+  background: var(--si-text);
+  opacity: 0.8;
+}
+.si-subject {
+  display: block;
+  height: 0.45rem;
+  border-radius: 4px;
+  background: var(--si-muted);
+  opacity: 0.45;
+  margin-top: 0.35rem;
+}
+/* The widths of the drawn sender and subject lines, as shares of their row. */
+.si-w36 { width: 36%; }
+.si-w42 { width: 42%; }
+.si-w48 { width: 48%; }
+.si-w55 { width: 55%; }
+.si-w58 { width: 58%; }
+.si-w64 { width: 64%; }
+.si-w70 { width: 70%; }
+.si-w78 { width: 78%; }
+.si-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--si-accent);
+}
+.si-dot.si-read {
+  background: transparent;
+}
+.si-chip {
+  font-family: var(--si-mono);
+  font-size: 0.66rem;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid;
+  color: var(--si-accent);
+  border-color: color-mix(in srgb, var(--si-accent) 40%, transparent);
+  background: var(--si-accent-soft);
+}
+.si-chip.si-green {
+  color: var(--si-ok);
+  border-color: color-mix(in srgb, var(--si-ok) 40%, transparent);
+  background: transparent;
+}
+.si-cal {
+  right: 0;
+  top: 38%;
+  width: 52%;
+  padding: 0.9rem;
+}
+.si-week {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.3rem;
+  height: 8.5rem;
+}
+.si-day {
+  position: relative;
+  border-radius: 6px;
+  background: var(--si-surface-2);
+}
+.si-ev {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  border-radius: 5px;
+  background: var(--si-accent);
+}
+.si-ev.si-soft {
+  background: var(--si-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--si-accent) 45%, transparent);
+}
+/* Where each drawn event sits in its day: its top and its height, as shares of the day. */
+.si-ev-1 { top: 12%; height: 22%; }
+.si-ev-2 { top: 40%; height: 30%; }
+.si-ev-3 { top: 22%; height: 18%; }
+.si-ev-4 { top: 60%; height: 20%; }
+.si-ev-5 { top: 8%; height: 44%; }
+.si-labels {
+  left: 10%;
+  bottom: 4%;
+  width: 58%;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.si-cap {
+  position: absolute;
+  left: clamp(1.5rem, 4vw, 3.5rem);
+  bottom: 2rem;
+  font-family: var(--si-mono);
+  font-size: 0.78rem;
+  color: var(--si-muted);
+}
+
+/* A tablet, a narrow desktop window: the picture becomes a band above the form. */
+@media (max-width: 900px) {
+  .si-page {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .si-side {
+    order: -1;
+    height: 180px;
+    border: 0;
+    border-bottom: 1px solid var(--si-border);
+  }
+  .si-cap,
+  .si-labels {
+    display: none;
+  }
+  .si-stack {
+    width: min(30rem, 90%);
+    aspect-ratio: auto;
+    height: 150px;
+  }
+  .si-inbox {
+    top: 18px;
+    width: 62%;
+  }
+  .si-cal {
+    top: 42px;
+    width: 44%;
+  }
+  .si-form-col {
+    padding: 1.5rem 1.5rem 2rem;
+  }
+  .si-form-wrap {
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 1.5rem;
+  }
+  .si-form-col > .si-brand,
+  .si-form-col > .si-foot {
+    width: 100%;
+    max-width: 23rem;
+    margin-inline: auto;
+  }
+}
+/* A phone: a thin strip that keeps the brand without pushing the form down. */
+@media (max-width: 480px) {
+  .si-side {
+    height: 96px;
+  }
+  .si-cal {
+    display: none;
+  }
+  .si-inbox {
+    width: 86%;
+    top: 14px;
+  }
+  .si-page .si-title {
+    font-size: 1.75rem;
+  }
+  .si-form-col {
+    padding: 1.25rem 1.25rem 1.5rem;
+  }
+}
+/* Reduce motion: the spinner stands still. */
+@media (prefers-reduced-motion: reduce) {
+  .si-spin {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+  .si-page .si-input {
+    transition: none;
+  }
+}

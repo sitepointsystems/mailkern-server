@@ -260,6 +260,7 @@ final class Pages
             ['key' => 'usage', 'label' => 'Usage', 'href' => '/usage'],
             ['key' => 'audit', 'label' => 'Audit log', 'href' => '/audit'],
             ['key' => 'raw_events', 'label' => 'Feedback events', 'href' => '/raw-events'],
+            ['key' => 'domain_icons', 'label' => 'Domain icons', 'href' => '/platform/domain-icons'],
         ];
     }
 

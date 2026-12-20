@@ -1,0 +1,13 @@
+-- SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+-- SPDX-License-Identifier: AGPL-3.0-only
+--
+-- Work item #1492, of the plan "Mailkern: domain icons from logo.dev" (#1425): the tenant's own "never look up" list.
+--
+-- never_look_up holds the domains the tenant's owners do not want sent to logo.dev, set on the Domain icons page: at
+-- most 500 plain host names, lower case, one a line (LF), without duplicates. mk-mail gets them with the tenant list
+-- and never looks them up, nor the domain each is registered under, in either source (api and cdn_test). NULL is no
+-- list, as every row has until its owner saves one. 500 names of 253 bytes and their line ends do not fit in a TEXT,
+-- hence MEDIUMTEXT.
+--
+-- Additive only. Undo: database/rollbacks/0057_tenant_domain_icons_never_look_up.sql.
+ALTER TABLE tenant_domain_icons ADD COLUMN IF NOT EXISTS never_look_up MEDIUMTEXT CHARACTER SET ascii NULL AFTER monthly_request_cap;

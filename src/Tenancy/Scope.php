@@ -66,6 +66,9 @@ final class Scope
     public const string DISCOVERY_READ = 'discovery:read';
     public const string DOMAIN_ICONS_READ = 'domain_icons:read';
     public const string DOMAIN_ICONS_WRITE = 'domain_icons:write';
+    public const string TENANT_AI_READ = 'tenant_ai:read';
+    public const string TENANT_AI_WRITE = 'tenant_ai:write';
+    public const string AI_USE = 'ai:use';
 
     public const array ALL = [
         self::API_KEYS_READ, self::API_KEYS_WRITE, self::API_KEYS_DELETE,
@@ -93,6 +96,8 @@ final class Scope
         self::LINKED_ACCOUNTS_READ, self::LINKED_ACCOUNTS_WRITE,
         self::DISCOVERY_READ,
         self::DOMAIN_ICONS_READ, self::DOMAIN_ICONS_WRITE,
+        self::TENANT_AI_READ, self::TENANT_AI_WRITE,
+        self::AI_USE,
     ];
 
     /** What a key gets when its creator names no scopes. */
@@ -154,6 +159,9 @@ final class Scope
         self::DISCOVERY_READ => 'Search and export the mail of all the tenant\'s mailboxes for a case (eDiscovery), what litigation holds kept included',
         self::DOMAIN_ICONS_READ => 'Read the domain icon setting (whether a logo.dev key is set, never the key)',
         self::DOMAIN_ICONS_WRITE => 'Turn domain icons from logo.dev on or off, set the monthly credit cap, set and remove the logo.dev key',
+        self::TENANT_AI_READ => 'Read the AI assist setting and this month\'s spend (whether an OpenRouter key is set, never the key)',
+        self::TENANT_AI_WRITE => 'Set the AI assist model, monthly cap, privacy and region, set and remove the OpenRouter key',
+        self::AI_USE => 'Use AI assist (translate, rewrite, summarise, draft a reply, suggest a subject): sends the text given to OpenRouter and spends from the monthly cap',
     ];
 
     public static function isDelete(string $scope): bool

@@ -15,7 +15,7 @@ use Mailkern\Kernel\Fields;
 use Mailkern\Kernel\Logger;
 use Mailkern\Kernel\Time;
 use Mailkern\Shared\Crypto\CryptoException;
-use Mailkern\Shared\Crypto\Encryptor;
+use Mailkern\Shared\Crypto\TenantSecret;
 use Mailkern\Shared\RateLimit\RateLimiter;
 use Mailkern\Tenancy\Access;
 use Mailkern\Tenancy\Actor;
@@ -35,16 +35,33 @@ use Mailkern\Tenants\TenantRepository;
  *   only a publishable key, checked with one fetch of logo.dev's own logo from img.logo.dev.
  * - is checked with logo.dev's GET /v2/account (not billed) before it is kept; a key logo.dev refuses is not kept.
  *   The checks are counted per tenant and hour (KEY_CHECKS_PER_HOUR), so a form cannot be used to hammer logo.dev.
- * - is sealed with Encryptor for the tenant and the purpose logo_dev_key (context()), so a copy on another tenant's
- *   row does not open.
+ * - is sealed with the shared TenantSecret for the area domain_icons, the tenant and the purpose logo_dev_key
+ *   (context(); #1465 moved it there with the context unchanged), so a copy on another tenant's row does not open.
  * - is opened in one place only, keyForMailServer(), for mk-mail's internal call. It is never in an answer, the page,
  *   the audit, a log line or an exception's message; the answers say only whether one is set, since when and by whom.
  *
  * Without the switch on and a key, mk-mail gets no key, and nothing is sent to logo.dev.
+ *
+ * The operator key (#1498, one icon store per logo.dev account): a platform operator may set one server-wide logo.dev
+ * key on the platform's Domain icons page (platform_domain_icons.*), sealed for the platform with the purpose
+ * logo_dev_operator_key, with its own switch, source and caps. Every tenant that turns icons on without a key of its
+ * own then runs on it, sharing one icon store, one cap and one cost. A tenant with its own key keeps its own store.
+ * A tenant with the switch off is on neither: nothing is sent for it.
  */
 final class DomainIconService
 {
+    public const string AREA = 'domain_icons';
     public const string PURPOSE = 'logo_dev_key';
+    /**
+     * The operator key (#1498): sealed for the area domain_icons, in the place of a tenant the platform (no tenant's
+     * public id has this form), and the purpose logo_dev_operator_key, so neither a tenant's key nor the operator's
+     * opens as the other.
+     */
+    public const string OPERATOR = 'platform';
+    public const string OPERATOR_PURPOSE = 'logo_dev_operator_key';
+    /** Whose key a listed tenant runs on (#1498): its own, or the operator's. */
+    public const string ACCOUNT_TENANT = 'tenant';
+    public const string ACCOUNT_OPERATOR = 'operator';
     /** A secret key as logo.dev's dashboard shows it: sk_ and letters, digits, _ or -. */
     public const string KEY_PATTERN = '/\Ask_[A-Za-z0-9_-]{8,200}\z/';
     /** A publishable key, the only kind the CDN test mode takes (#1480): pk_ and letters, digits, _ or -. */
@@ -53,6 +70,8 @@ final class DomainIconService
     public const int MAX_LISTED = 5000;
     /** The own domains of a tenant given with it at most: they are never looked up. */
     public const int MAX_OWN_DOMAINS = 2000;
+    /** The most domains on a tenant's own never look up list (#1492). */
+    public const int MAX_NEVER_LOOK_UP = 500;
     public const array PAUSE_REASONS = ['credits', 'cap', 'rate', 'backoff'];
     public const int MAX_CAP = 10_000_000;
     public const int KEY_CHECKS_PER_HOUR = 20;
@@ -63,7 +82,7 @@ final class DomainIconService
         private readonly Connection $db,
         private readonly Clock $clock,
         private readonly TenantRepository $tenants,
-        private readonly Encryptor $encryptor,
+        private readonly TenantSecret $secrets,
         private readonly AuditLog $audit,
         private readonly LogoDevAccount $logoDev,
         private readonly RateLimiter $limiter,
@@ -73,7 +92,134 @@ final class DomainIconService
 
     public function get(Actor $actor, string $tenantPublicId): DomainIconSettings
     {
-        return $this->forTenant($this->tenant($actor, $tenantPublicId, Scope::DOMAIN_ICONS_READ)->id);
+        $settings = $this->forTenant($this->tenant($actor, $tenantPublicId, Scope::DOMAIN_ICONS_READ)->id);
+        return $settings->withSharedAccount($this->onOperatorKey($settings));
+    }
+
+    /**
+     * Whether a tenant's lookups run on the platform operator's key (#1498, the owner's answer 3 to question 2066):
+     * its setting is on, it keeps no key of its own (a key of its own that logo.dev refused is still its own: it is
+     * not moved onto the operator's account), and the operator key is on and not refused.
+     */
+    private function onOperatorKey(DomainIconSettings $tenant): bool
+    {
+        return $tenant->enabled && !$tenant->keySet && $this->operatorSettings()->active();
+    }
+
+    /** The platform operator's domain icon setting (#1498): the operator key, its caps and its status. */
+    public function operatorSettings(): DomainIconSettings
+    {
+        return DomainIconSettings::fromRow($this->db->row('SELECT * FROM platform_domain_icons WHERE id = 1'));
+    }
+
+    /** The live tenants with domain icons on and no key of their own: those the operator key serves while active. */
+    public function tenantsOnOperatorKey(): int
+    {
+        return (int) $this->db->value(
+            'SELECT COUNT(*) FROM tenant_domain_icons i JOIN tenants t ON t.id = i.tenant_id LEFT JOIN tenants p ON p.id = t.parent_tenant_id'
+            . " WHERE i.enabled = 1 AND i.key_sealed IS NULL AND t.mail_store_id IS NOT NULL AND t.deleted_at IS NULL AND t.status = 'active'"
+            . " AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'active'))",
+        );
+    }
+
+    /** The operator key's setting, for a platform operator (platform_domain_icons.get). */
+    public function operatorGet(Actor $actor): DomainIconSettings
+    {
+        Access::requireOperator($actor);
+        return $this->operatorSettings();
+    }
+
+    /**
+     * Changes the operator key's switch, source, caps and key (platform_domain_icons.update, #1498), platform operators
+     * only, as update() does a tenant's: from the version seen, the key checked with logo.dev first and sealed for the
+     * platform with the purpose logo_dev_operator_key, each change audited as platform_domain_icons.* without the key.
+     * There is no never look up list here: each tenant on the key keeps its own.
+     *
+     * @param array<string, mixed> $input enabled, source, monthly_credit_cap, monthly_request_cap, key
+     */
+    public function operatorUpdate(Actor $actor, ?int $version, #[\SensitiveParameter] array $input): DomainIconSettings
+    {
+        Access::requireOperator($actor);
+        if ($version === null) {
+            throw Failure::preconditionRequired('version_required', 'Send the version you edited (If-Match header with the ETag; "v0" when nothing was set yet) so a concurrent change is not overwritten.');
+        }
+        $before = $this->operatorSettings();
+        $given = self::parse($input, $before, false);
+        $account = null;
+        if (array_key_exists('key', $given)) {
+            $account = ($given['source'] ?? $before->source) === DomainIconSettings::SOURCE_CDN_TEST
+                ? $this->checkPublishable('logo-dev-key-check:operator', $given['key'])
+                : $this->check('logo-dev-key-check:operator', $given['key']);
+        }
+        return $this->db->transaction(function () use ($actor, $version, $given, $account): DomainIconSettings {
+            $this->db->execute('INSERT IGNORE INTO platform_domain_icons (id) VALUES (1)');
+            $this->db->row('SELECT id FROM platform_domain_icons WHERE id = 1 FOR UPDATE');
+            $current = $this->operatorSettings();
+            if ($current->version !== $version) {
+                throw Failure::preconditionFailed("The operator key's setting changed since version $version; it is at version {$current->version}. Load it again.");
+            }
+            [$set, $events] = $this->changes($current, $given, $account, 'platform_domain_icons', fn (#[\SensitiveParameter] string $key): string => $this->secrets->seal(self::AREA, self::OPERATOR, self::OPERATOR_PURPOSE, $key), $actor->labelIn(null));
+            if ($set === []) {
+                return $current;
+            }
+            $this->writeOperator($actor, $version, $set);
+            foreach ($events as [$action, $detail]) {
+                $this->audit->record($actor, null, $action, 'platform', 'domain_icons', $detail);
+            }
+            return $this->operatorSettings();
+        });
+    }
+
+    /**
+     * Removes the operator key (platform_domain_icons.key_delete, #1498): the sealed value goes, with what logo.dev
+     * said of its account. The tenants on it look nothing up until a key is set again, by an operator or by the
+     * tenant itself; the icons in the shared store stay.
+     */
+    public function operatorDeleteKey(Actor $actor): DomainIconSettings
+    {
+        Access::requireOperator($actor);
+        return $this->db->transaction(function () use ($actor): DomainIconSettings {
+            $this->db->execute('INSERT IGNORE INTO platform_domain_icons (id) VALUES (1)');
+            $this->db->row('SELECT id FROM platform_domain_icons WHERE id = 1 FOR UPDATE');
+            $current = $this->operatorSettings();
+            if (!$current->keySet) {
+                return $current;
+            }
+            $this->writeOperator($actor, $current->version, [
+                'key_sealed' => null, 'key_set_at' => null, 'key_set_by_label' => null, 'key_refused_at' => null,
+                'account_plan' => null, 'account_credits_remaining' => null, 'account_monthly_allowance' => null, 'account_renews_at' => null, 'account_checked_at' => null,
+                'paused_until' => null, 'paused_reason' => null,
+            ]);
+            $this->audit->record($actor, null, 'platform_domain_icons.key_removed', 'platform', 'domain_icons', ['was_enabled' => $current->enabled]);
+            return $this->operatorSettings();
+        });
+    }
+
+    /** @param array<string, mixed> $set */
+    private function writeOperator(Actor $actor, int $version, array $set): void
+    {
+        $this->db->update('platform_domain_icons', $set + ['version' => $version + 1, 'updated_at' => $this->db->now(), 'updated_by_label' => $actor->labelIn(null)], ['id' => 1]);
+    }
+
+    /**
+     * The operator key, opened, for mk-mail's run of the tenants on it (POST /internal/v1/domain-icons/operator-key,
+     * #1498): the one place it is opened. Only while the operator setting is active (on, a key logo.dev has not
+     * refused); null otherwise, and for a sealed value that does not open. Logged and counted as a tenant's key.
+     */
+    public function operatorKeyForMailServer(): ?string
+    {
+        $row = $this->db->row('SELECT enabled, key_sealed, key_refused_at FROM platform_domain_icons WHERE id = 1');
+        if ($row === null || !(bool) $row['enabled'] || $row['key_sealed'] === null || $row['key_refused_at'] !== null) {
+            return null;
+        }
+        try {
+            $key = $this->secrets->open(self::AREA, self::OPERATOR, self::OPERATOR_PURPOSE, (string) $row['key_sealed']);
+        } catch (CryptoException) {
+            $this->log->warning('domain icon operator key does not open', []);
+            return null;
+        }
+        $this->handedOver(self::OPERATOR);
+        return $key;
     }
 
     public function forTenant(int $tenantId): DomainIconSettings
@@ -87,7 +233,9 @@ final class DomainIconService
      * it replaces the one kept, and clears a refusal and a pause of the old one. What is the same as before changes
      * nothing and keeps the version. Each change is audited on its own, never with the key.
      *
-     * @param array<string, mixed> $input enabled, monthly_credit_cap, key
+     * The never look up list (never_look_up, #1492) is given whole and replaces the one kept; an empty list is none.
+     *
+     * @param array<string, mixed> $input enabled, source, monthly_credit_cap, monthly_request_cap, never_look_up, key
      */
     public function update(Actor $actor, string $tenantPublicId, ?int $version, #[\SensitiveParameter] array $input): DomainIconSettings
     {
@@ -103,8 +251,8 @@ final class DomainIconService
         $account = null;
         if (array_key_exists('key', $given)) {
             $account = ($given['source'] ?? $before->source) === DomainIconSettings::SOURCE_CDN_TEST
-                ? $this->checkPublishable($tenant, $given['key'])
-                : $this->check($tenant, $given['key']);
+                ? $this->checkPublishable("logo-dev-key-check:{$tenant->id}", $given['key'])
+                : $this->check("logo-dev-key-check:{$tenant->id}", $given['key']);
         }
         return $this->db->transaction(function () use ($actor, $tenant, $version, $given, $account): DomainIconSettings {
             // The tenant's row, not the setting's: there may be none yet, and two first saves must not both insert.
@@ -113,42 +261,7 @@ final class DomainIconService
             if ($current->version !== $version) {
                 throw Failure::preconditionFailed("The domain icon setting changed since version $version; it is at version {$current->version}. Load it again.");
             }
-            $set = [];
-            $events = [];
-            if (array_key_exists('enabled', $given) && $given['enabled'] !== $current->enabled) {
-                $set['enabled'] = $given['enabled'] ? 1 : 0;
-                $events[] = [$given['enabled'] ? 'domain_icons.enabled' : 'domain_icons.disabled', ['key_set' => $current->keySet || $account !== null]];
-            }
-            if (array_key_exists('source', $given) && $given['source'] !== $current->source) {
-                $set['source'] = $given['source'];
-                $events[] = ['domain_icons.source_changed', ['before' => $current->source, 'after' => $given['source']]];
-            }
-            if (array_key_exists('monthly_credit_cap', $given) && $given['monthly_credit_cap'] !== $current->monthlyCreditCap) {
-                $set['monthly_credit_cap'] = $given['monthly_credit_cap'];
-                $events[] = ['domain_icons.cap_changed', ['before' => $current->monthlyCreditCap, 'after' => $given['monthly_credit_cap']]];
-            }
-            if (array_key_exists('monthly_request_cap', $given) && $given['monthly_request_cap'] !== $current->monthlyRequestCap) {
-                $set['monthly_request_cap'] = $given['monthly_request_cap'];
-                $events[] = ['domain_icons.request_cap_changed', ['before' => $current->monthlyRequestCap, 'after' => $given['monthly_request_cap']]];
-            }
-            if ($account !== null) {
-                $now = $this->db->now();
-                $set += [
-                    'key_sealed' => $this->encryptor->encrypt($given['key'], self::context($tenant->publicId)),
-                    'key_set_at' => $now,
-                    'key_set_by_label' => $actor->labelIn($tenant->id),
-                    'key_refused_at' => null,
-                    'paused_until' => null,
-                    'paused_reason' => null,
-                    'account_plan' => $account['plan'],
-                    'account_credits_remaining' => $account['credits_remaining'],
-                    'account_monthly_allowance' => $account['monthly_allowance'],
-                    'account_renews_at' => $account['renews_at'],
-                    // a publishable key has no account to ask about (#1480)
-                    'account_checked_at' => ($given['source'] ?? $current->source) === DomainIconSettings::SOURCE_CDN_TEST ? null : $now,
-                ];
-                $events[] = [$current->keySet ? 'domain_icons.key_replaced' : 'domain_icons.key_set', ['plan' => $account['plan']]];
-            }
+            [$set, $events] = $this->changes($current, $given, $account, 'domain_icons', fn (#[\SensitiveParameter] string $key): string => $this->secrets->seal(self::AREA, $tenant->publicId, self::PURPOSE, $key), $actor->labelIn($tenant->id));
             if ($set === []) {
                 return $current;
             }
@@ -158,6 +271,59 @@ final class DomainIconService
             }
             return $this->forTenant($tenant->id);
         });
+    }
+
+    /**
+     * What an update changes, and its audit events, each without the key; the key given is sealed with $seal.
+     *
+     * @param array<string, mixed> $given what parse() took
+     * @param array{plan: ?string, credits_remaining: ?int, monthly_allowance: ?int, renews_at: ?string}|null $account what logo.dev said of a key given
+     * @param \Closure(string): string $seal
+     * @return array{0: array<string, mixed>, 1: list<array{0: string, 1: array<string, mixed>}>}
+     */
+    private function changes(DomainIconSettings $current, #[\SensitiveParameter] array $given, ?array $account, string $family, \Closure $seal, string $label): array
+    {
+        $set = [];
+        $events = [];
+        if (array_key_exists('enabled', $given) && $given['enabled'] !== $current->enabled) {
+            $set['enabled'] = $given['enabled'] ? 1 : 0;
+            $events[] = [$given['enabled'] ? "$family.enabled" : "$family.disabled", ['key_set' => $current->keySet || $account !== null]];
+        }
+        if (array_key_exists('source', $given) && $given['source'] !== $current->source) {
+            $set['source'] = $given['source'];
+            $events[] = ["$family.source_changed", ['before' => $current->source, 'after' => $given['source']]];
+        }
+        if (array_key_exists('monthly_credit_cap', $given) && $given['monthly_credit_cap'] !== $current->monthlyCreditCap) {
+            $set['monthly_credit_cap'] = $given['monthly_credit_cap'];
+            $events[] = ["$family.cap_changed", ['before' => $current->monthlyCreditCap, 'after' => $given['monthly_credit_cap']]];
+        }
+        if (array_key_exists('monthly_request_cap', $given) && $given['monthly_request_cap'] !== $current->monthlyRequestCap) {
+            $set['monthly_request_cap'] = $given['monthly_request_cap'];
+            $events[] = ["$family.request_cap_changed", ['before' => $current->monthlyRequestCap, 'after' => $given['monthly_request_cap']]];
+        }
+        if (array_key_exists('never_look_up', $given) && $given['never_look_up'] !== $current->neverLookUp) {
+            $set['never_look_up'] = $given['never_look_up'] === [] ? null : implode("\n", $given['never_look_up']);
+            $events[] = ["$family.never_look_up_changed", ['before' => count($current->neverLookUp), 'after' => count($given['never_look_up'])]];
+        }
+        if ($account !== null) {
+            $now = $this->db->now();
+            $set += [
+                'key_sealed' => $seal($given['key']),
+                'key_set_at' => $now,
+                'key_set_by_label' => $label,
+                'key_refused_at' => null,
+                'paused_until' => null,
+                'paused_reason' => null,
+                'account_plan' => $account['plan'],
+                'account_credits_remaining' => $account['credits_remaining'],
+                'account_monthly_allowance' => $account['monthly_allowance'],
+                'account_renews_at' => $account['renews_at'],
+                // a publishable key has no account to ask about (#1480)
+                'account_checked_at' => ($given['source'] ?? $current->source) === DomainIconSettings::SOURCE_CDN_TEST ? null : $now,
+            ];
+            $events[] = [$current->keySet ? "$family.key_replaced" : "$family.key_set", ['plan' => $account['plan']]];
+        }
+        return [$set, $events];
     }
 
     /**
@@ -202,7 +368,7 @@ final class DomainIconService
             return null;
         }
         try {
-            $key = $this->encryptor->decrypt((string) $row['key_sealed'], self::context($tenantPublicId));
+            $key = $this->secrets->open(self::AREA, $tenantPublicId, self::PURPOSE, (string) $row['key_sealed']);
         } catch (CryptoException) {
             $this->log->warning('domain icon key does not open', ['tenant' => $tenantPublicId]);
             return null;
@@ -211,10 +377,10 @@ final class DomainIconService
         return $key;
     }
 
-    /** The context a tenant's key is sealed with: a copy on another tenant's row does not open. */
+    /** The context a tenant's key is sealed with (TenantSecret's): a copy on another tenant's row does not open. */
     public static function context(string $tenantPublicId): string
     {
-        return "domain_icons:$tenantPublicId:" . self::PURPOSE;
+        return TenantSecret::context(self::AREA, $tenantPublicId, self::PURPOSE);
     }
 
     /**
@@ -222,10 +388,10 @@ final class DomainIconService
      *
      * @return array{plan: ?string, credits_remaining: ?int, monthly_allowance: ?int, renews_at: ?string}
      */
-    private function check(Tenant $tenant, #[\SensitiveParameter] string $key): array
+    private function check(string $limit, #[\SensitiveParameter] string $key): array
     {
         try {
-            [$ok, , $reset] = $this->limiter->hit("logo-dev-key-check:{$tenant->id}", self::KEY_CHECKS_PER_HOUR, 3600);
+            [$ok, , $reset] = $this->limiter->hit($limit, self::KEY_CHECKS_PER_HOUR, 3600);
         } catch (\Throwable) {
             throw self::unavailable();
         }
@@ -263,10 +429,10 @@ final class DomainIconService
      *
      * @return array{plan: null, credits_remaining: null, monthly_allowance: null, renews_at: null}
      */
-    private function checkPublishable(Tenant $tenant, #[\SensitiveParameter] string $key): array
+    private function checkPublishable(string $limit, #[\SensitiveParameter] string $key): array
     {
         try {
-            [$ok, , $reset] = $this->limiter->hit("logo-dev-key-check:{$tenant->id}", self::KEY_CHECKS_PER_HOUR, 3600);
+            [$ok, , $reset] = $this->limiter->hit($limit, self::KEY_CHECKS_PER_HOUR, 3600);
         } catch (\Throwable) {
             throw self::unavailable();
         }
@@ -291,17 +457,27 @@ final class DomainIconService
      * The tenants mk-mail looks icons up for now (GET /internal/v1/domain-icons/tenants, #1480): live and active, with
      * the setting on, a key logo.dev has not refused and a mail store. Never a key: mk-mail asks for it with the key
      * call when it runs. Each with its source, the cap and what was spent of it this month (credits for the API,
-     * requests for the CDN test mode), a pause still running, and the tenant's own mail domains, which are never
-     * looked up.
+     * requests for the CDN test mode), a pause still running, and the tenant's own mail domains and its own never look
+     * up list (#1492), which are never looked up.
+     *
+     * #1498: account says whose key it runs on. A tenant with the setting on and no key of its own is listed on the
+     * operator key (account operator) while that is on and not refused, with the operator key's source, cap, spend and
+     * pause; mk-mail runs those tenants as one job on one shared store.
      *
      * @return list<array<string, mixed>>
      */
     public function tenantsForMailServer(): array
     {
+        // #1498: a tenant with the setting on and no key of its own runs on the operator key while that is active,
+        // with the operator key's source, cap, spend and pause; never one whose own key logo.dev refused.
+        $operator = $this->db->row('SELECT * FROM platform_domain_icons WHERE id = 1');
+        $operatorActive = DomainIconSettings::fromRow($operator)->active();
+        $keyed = 'i.key_sealed IS NOT NULL AND i.key_refused_at IS NULL';
         $rows = $this->db->rows(
-            'SELECT t.id, t.public_id, t.mail_store_id, i.source, i.monthly_credit_cap, i.monthly_request_cap, i.credits_month, i.credits_spent, i.requests_month, i.requests_spent, i.paused_until, i.paused_reason'
+            'SELECT t.id, t.public_id, t.mail_store_id, i.key_sealed IS NULL AS on_operator, i.source, i.monthly_credit_cap, i.monthly_request_cap, i.credits_month, i.credits_spent, i.requests_month, i.requests_spent, i.paused_until, i.paused_reason, i.never_look_up'
             . ' FROM tenant_domain_icons i JOIN tenants t ON t.id = i.tenant_id LEFT JOIN tenants p ON p.id = t.parent_tenant_id'
-            . " WHERE i.enabled = 1 AND i.key_sealed IS NOT NULL AND i.key_refused_at IS NULL AND t.mail_store_id IS NOT NULL AND t.deleted_at IS NULL AND t.status = 'active'"
+            . ' WHERE i.enabled = 1 AND (' . ($operatorActive ? "($keyed) OR i.key_sealed IS NULL" : $keyed) . ")"
+            . " AND t.mail_store_id IS NOT NULL AND t.deleted_at IS NULL AND t.status = 'active'"
             . " AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'active'))"
             . ' ORDER BY t.id LIMIT ' . self::MAX_LISTED,
         );
@@ -309,6 +485,11 @@ final class DomainIconService
         $month = $now->format('Y-m');
         $out = [];
         foreach ($rows as $r) {
+            $onOperator = (bool) $r['on_operator'];
+            if ($onOperator && is_array($operator)) {
+                // the account's figures, the same for every tenant on it
+                $r = ['id' => $r['id'], 'public_id' => $r['public_id'], 'mail_store_id' => $r['mail_store_id'], 'never_look_up' => $r['never_look_up']] + $operator;
+            }
             $cdn = $r['source'] === DomainIconSettings::SOURCE_CDN_TEST;
             $paused = $r['paused_until'] !== null && new \DateTimeImmutable((string) $r['paused_until'], new \DateTimeZone('UTC')) > $now;
             $cap = $cdn ? $r['monthly_request_cap'] : $r['monthly_credit_cap'];
@@ -318,6 +499,7 @@ final class DomainIconService
             $out[] = [
                 'tenant' => (string) $r['public_id'],
                 'tenant_store_id' => (string) $r['mail_store_id'],
+                'account' => $onOperator ? self::ACCOUNT_OPERATOR : self::ACCOUNT_TENANT,
                 'source' => $cdn ? DomainIconSettings::SOURCE_CDN_TEST : DomainIconSettings::SOURCE_API,
                 'monthly_cap' => $cap === null ? null : (int) $cap,
                 'spent_this_month' => $spent,
@@ -327,6 +509,7 @@ final class DomainIconService
                     'SELECT domain FROM mail_domains WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY domain LIMIT ' . self::MAX_OWN_DOMAINS,
                     [(int) $r['id']],
                 )),
+                'never_look_up' => array_slice(DomainIconSettings::lines($r['never_look_up']), 0, self::MAX_NEVER_LOOK_UP),
             ];
         }
         return $out;
@@ -346,8 +529,30 @@ final class DomainIconService
         if ($tenant === null) {
             return false;
         }
-        return $this->db->transaction(function () use ($tenant, $report): bool {
-            $row = $this->db->row('SELECT source, credits_month, credits_spent, requests_month, requests_spent, key_refused_at FROM tenant_domain_icons WHERE tenant_id = ? FOR UPDATE', [$tenant->id]);
+        return $this->applyReport('tenant_domain_icons', ['tenant_id' => $tenant->id], $tenant->publicId, $report);
+    }
+
+    /**
+     * What a run of the operator key found and spent (POST /internal/v1/domain-icons/operator-status, #1498), as
+     * reportFromMailServer() for a tenant: the spend goes to the operator key's month, a refusal marks the operator key
+     * refused (and no tenant is put on it until an operator replaces it). False while there is no operator setting.
+     *
+     * @param array{icons_found: int, domains_without_logo: int, spent: int, key_refused: bool, paused_until: ?string, paused_reason: ?string, account: ?array{credits_remaining: ?int, monthly_allowance: ?int, renews_at: ?string}} $report
+     */
+    public function reportOperatorFromMailServer(array $report): bool
+    {
+        return $this->applyReport('platform_domain_icons', ['id' => 1], self::OPERATOR, $report);
+    }
+
+    /**
+     * @param array<string, int> $where
+     * @param array{icons_found: int, domains_without_logo: int, spent: int, key_refused: bool, paused_until: ?string, paused_reason: ?string, account: ?array{credits_remaining: ?int, monthly_allowance: ?int, renews_at: ?string}} $report
+     */
+    private function applyReport(string $table, array $where, string $label, array $report): bool
+    {
+        $column = (string) array_key_first($where);
+        return $this->db->transaction(function () use ($table, $where, $column, $label, $report): bool {
+            $row = $this->db->row("SELECT source, credits_month, credits_spent, requests_month, requests_spent, key_refused_at FROM $table WHERE $column = ? FOR UPDATE", [$where[$column]]);
             if ($row === null) {
                 return false;
             }
@@ -367,7 +572,7 @@ final class DomainIconService
             ];
             if ($report['key_refused'] && $row['key_refused_at'] === null) {
                 $set['key_refused_at'] = $now;
-                $this->log->warning('domain icon key refused by logo.dev', ['tenant' => $tenant->publicId, 'source' => $row['source']]);
+                $this->log->warning('domain icon key refused by logo.dev', ['tenant' => $label, 'source' => $row['source']]);
             }
             if (!$cdn && $report['account'] !== null) {
                 $set += [
@@ -377,7 +582,7 @@ final class DomainIconService
                     'account_checked_at' => $now,
                 ];
             }
-            $this->db->update('tenant_domain_icons', $set, ['tenant_id' => $tenant->id]);
+            $this->db->update($table, $set, $where);
             return true;
         });
     }
@@ -405,9 +610,19 @@ final class DomainIconService
      * @param array<string, mixed> $input
      * @return array{enabled?: bool, source?: string, monthly_credit_cap?: ?int, monthly_request_cap?: ?int, key?: string}
      */
-    private static function parse(#[\SensitiveParameter] array $input, DomainIconSettings $current): array
+    private static function parse(#[\SensitiveParameter] array $input, DomainIconSettings $current, bool $tenant = true): array
     {
-        $fields = (new Fields($input))->only(['enabled', 'source', 'monthly_credit_cap', 'monthly_request_cap', 'key'])->bool('enabled', 'enabled');
+        // the operator key has no never look up list of its own (#1498): each tenant on it keeps its own
+        $known = $tenant ? ['enabled', 'source', 'monthly_credit_cap', 'monthly_request_cap', 'never_look_up', 'key'] : ['enabled', 'source', 'monthly_credit_cap', 'monthly_request_cap', 'key'];
+        $fields = (new Fields($input))->only($known)->bool('enabled', 'enabled');
+        if ($tenant && array_key_exists('never_look_up', $input)) {
+            [$list, $error] = self::neverLookUp($input['never_look_up']);
+            if ($list !== null) {
+                $fields->accept('never_look_up', $list);
+            } else {
+                $fields->error('never_look_up', $error[0], $error[1]);
+            }
+        }
         $source = $current->source;
         if (array_key_exists('source', $input)) {
             if (is_string($input['source']) && in_array($input['source'], DomainIconSettings::SOURCES, true)) {
@@ -449,8 +664,66 @@ final class DomainIconService
                 ? 'The key kept is a secret key for the API. Paste your publishable key (pk_) for the CDN test mode, or remove the key first.'
                 : 'The key kept is a publishable key for the CDN test mode. Paste your secret key (sk_) for the API, or remove the key first.');
         }
-        /** @var array{enabled?: bool, source?: string, monthly_credit_cap?: ?int, monthly_request_cap?: ?int, key?: string} */
+        /** @var array{enabled?: bool, source?: string, monthly_credit_cap?: ?int, monthly_request_cap?: ?int, never_look_up?: list<string>, key?: string} */
         return $fields->done();
+    }
+
+    /**
+     * The never look up list given (#1492): a list of at most MAX_NEVER_LOOK_UP plain host names, each one read as
+     * mk-mail reads a domain (lower case, without a final dot), the same name twice kept once, in the order given.
+     * Refused, naming the first few entries that are not a plain host name: anything with a scheme, a path, a port, an
+     * @, a wildcard or a space, a single label, an IP address, a label over 63 or a name over 253 bytes, and a name
+     * that is not ASCII (its xn-- form is taken).
+     *
+     * @return array{0: ?list<string>, 1: array{0: string, 1: string}}
+     */
+    public static function neverLookUp(mixed $given): array
+    {
+        if (!is_array($given) || !array_is_list($given)) {
+            return [null, ['type', 'The never look up list is a list of domain names.']];
+        }
+        $out = [];
+        $bad = [];
+        foreach ($given as $i => $entry) {
+            $host = is_string($entry) ? self::hostName($entry) : null;
+            if ($host === null) {
+                $bad[] = is_string($entry) && trim($entry) !== ''
+                    ? '"' . (mb_strlen(trim($entry)) > 60 ? mb_substr(trim($entry), 0, 60) . '…' : trim($entry)) . '"'
+                    : 'entry ' . ($i + 1);
+                continue;
+            }
+            $out[$host] = true;
+        }
+        if ($bad !== []) {
+            $named = implode(', ', array_slice($bad, 0, 5)) . (count($bad) > 5 ? ' and ' . (count($bad) - 5) . ' more' : '');
+            return [null, ['host_name', "Each line is one domain name, such as example.com, with no https://, path, @ or *. Not a domain name: $named. A name in another script goes in its xn-- form."]];
+        }
+        if (count($out) > self::MAX_NEVER_LOOK_UP) {
+            return [null, ['too_many', 'The never look up list holds at most ' . self::MAX_NEVER_LOOK_UP . ' domains; this one has ' . count($out) . '.']];
+        }
+        return [array_keys($out), ['', '']];
+    }
+
+    /** A plain host name, lower case and without a final dot, as mk-mail's domainicons.Plain reads one; null otherwise. */
+    public static function hostName(string $entry): ?string
+    {
+        $host = strtolower(trim($entry));
+        if (str_ends_with($host, '.')) {
+            $host = substr($host, 0, -1);
+        }
+        if ($host === '' || strlen($host) > 253) {
+            return null;
+        }
+        $labels = explode('.', $host);
+        if (count($labels) < 2 || ctype_digit(end($labels))) {
+            return null;
+        }
+        foreach ($labels as $label) {
+            if (preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/', $label) !== 1) {
+                return null;
+            }
+        }
+        return $host;
     }
 
     private static function unavailable(): Failure

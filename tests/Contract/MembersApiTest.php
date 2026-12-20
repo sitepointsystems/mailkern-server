@@ -22,7 +22,7 @@ final class MembersApiTest extends AppTestCase
         $this->assertMatchesResponseSchema('members.create', 201, $created->data());
         self::assertSame('"v1"', $created->headers['ETag']);
         $id = $created->data()['id'];
-        self::assertSame([$tenant->publicId, $person->publicId, 'viewer', [Scope::API_KEYS_READ, Scope::AUDIT_READ, Scope::MEMBERS_READ, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::MESSAGES_READ, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ]], [$created->data()['tenant_id'], $created->data()['user_id'], $created->data()['role'], $created->data()['scopes']]);
+        self::assertSame([$tenant->publicId, $person->publicId, 'viewer', [Scope::API_KEYS_READ, Scope::AUDIT_READ, Scope::MEMBERS_READ, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::MESSAGES_READ, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ, Scope::MAIL_TRACES_READ, Scope::QUARANTINE_READ]], [$created->data()['tenant_id'], $created->data()['user_id'], $created->data()['role'], $created->data()['scopes']]);
 
         $got = $this->httpAs($owner, 'GET', "$base/$id");
         self::assertSame(200, $got->status);
@@ -88,7 +88,7 @@ final class MembersApiTest extends AppTestCase
     {
         $tenant = $this->tenant();
         $this->member($tenant, 'owner');
-        $key = $this->key($tenant, [Scope::MEMBERS_READ, Scope::MEMBERS_WRITE, Scope::API_KEYS_READ, Scope::API_KEYS_WRITE, Scope::AUDIT_READ, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::SUPPRESSIONS_WRITE, Scope::MESSAGES_READ, Scope::MESSAGES_WRITE, Scope::SMTP_SEND, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ]);
+        $key = $this->key($tenant, [Scope::MEMBERS_READ, Scope::MEMBERS_WRITE, Scope::API_KEYS_READ, Scope::API_KEYS_WRITE, Scope::AUDIT_READ, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::SUPPRESSIONS_WRITE, Scope::MESSAGES_READ, Scope::MESSAGES_WRITE, Scope::SMTP_SEND, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ, Scope::AI_USE, Scope::MAIL_TRACES_READ, Scope::QUARANTINE_READ]);
         $this->plainUser('pat@example.com');
         $base = "/v1/tenants/{$tenant->publicId}/members";
 

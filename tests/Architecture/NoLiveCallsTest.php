@@ -84,7 +84,8 @@ final class NoLiveCallsTest extends TestCase
         // V5 of virus scanning: mk-mail's /healthz for the scanner's state, the same way as the quarantine.
         // Work item #1425: the check of a logo.dev key, refused in the test environment (testTheTestEnvironmentNeverAsksLogoDev).
         // #1427 S4: mk-mail's extension list from its internal port, the same way as the quarantine (no source here).
-        self::assertSame(['src/MailServer/ClientSetup/CurlProfileSigner.php: curl_init(', 'src/MailServer/CurlHeldMail.php: curl_init(', 'src/MailServer/CurlMailServerHealth.php: curl_init(', 'src/MailServer/CurlMailboxData.php: curl_init(', 'src/MailServer/Discovery/CurlMailDiscovery.php: curl_init(', 'src/MailServer/DomainConnect/CurlDomainConnectHttp.php: curl_init(', 'src/MailServer/DomainIcons/CurlLogoDevAccount.php: curl_init(', 'src/MailServer/Extensions/CurlExtensionSource.php: curl_init(', 'src/MailServer/Import/CurlMicrosoftDeviceCode.php: curl_init(', 'src/MailServer/Linked/CurlGoogleOAuthHttp.php: curl_init(', 'src/Webhooks/CurlWebhookHttp.php: curl_init('], $offenders);
+        // Work item #1465: OpenRouter's key check and model list, refused in the test environment (testTheTestEnvironmentNeverAsksOpenRouter).
+        self::assertSame(['src/Ai/CurlOpenRouter.php: curl_init(', 'src/MailServer/ClientSetup/CurlProfileSigner.php: curl_init(', 'src/MailServer/CurlHeldMail.php: curl_init(', 'src/MailServer/CurlMailServerHealth.php: curl_init(', 'src/MailServer/CurlMailboxData.php: curl_init(', 'src/MailServer/Discovery/CurlMailDiscovery.php: curl_init(', 'src/MailServer/DomainConnect/CurlDomainConnectHttp.php: curl_init(', 'src/MailServer/DomainIcons/CurlLogoDevAccount.php: curl_init(', 'src/MailServer/Extensions/CurlExtensionSource.php: curl_init(', 'src/MailServer/Import/CurlMicrosoftDeviceCode.php: curl_init(', 'src/MailServer/Linked/CurlGoogleOAuthHttp.php: curl_init(', 'src/Webhooks/CurlWebhookHttp.php: curl_init('], $offenders);
         $services = new Services(Config::fromEnvironment(), new FrozenClock(new \DateTimeImmutable('2026-12-03 12:00:00')));
         self::assertNull($services->heldMail());
         self::assertNull($services->mailServerHealth());
@@ -114,6 +115,20 @@ final class NoLiveCallsTest extends TestCase
         self::assertInstanceOf(\Mailkern\MailServer\DomainIcons\NoLiveLogoDevAccount::class, $services->logoDevAccount());
         $this->expectExceptionMessage(\Mailkern\MailServer\DomainIcons\NoLiveLogoDevAccount::MESSAGE);
         $services->logoDevAccount()->get('sk_not_a_real_key_0000');
+    }
+
+    public function testTheTestEnvironmentNeverAsksOpenRouter(): void
+    {
+        $services = new Services(Config::fromEnvironment(), new FrozenClock(new \DateTimeImmutable('2026-12-03 12:00:00')));
+        self::assertInstanceOf(\Mailkern\Ai\NoLiveOpenRouter::class, $services->openRouter());
+        foreach ([fn (): array => $services->openRouter()->key('sk-or-v1-not-a-real-key-0000'), fn (): array => $services->openRouter()->models(), fn (): array => $services->openRouter()->chat('sk-or-v1-not-a-real-key-0000', 'global', ['model' => 'x/y'])] as $call) {
+            try {
+                $call();
+                self::fail('OpenRouter was asked in the test environment.');
+            } catch (\RuntimeException $e) {
+                self::assertSame(\Mailkern\Ai\NoLiveOpenRouter::MESSAGE, $e->getMessage());
+            }
+        }
     }
 
     public function testTheTestEnvironmentNeverAsksADnsProvider(): void

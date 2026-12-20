@@ -6,6 +6,7 @@ package jmapd
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,9 +34,10 @@ import (
 //     its domain is the domain, exactly (example.com, not mail.example.com): the rule's address :is and
 //     address :domain :is. The word index narrows the messages down; each one it leaves is read for its From field,
 //     and so is each one it does not hold yet.
-//   - A run adds the keyword one message at a time, each under the folder's lock for that message only, so the
-//     mailbox goes on being used while it runs; a change made meanwhile to a message's other flags is kept
-//     (store.Handle.AddKeyword). A message that has the label is left alone, so a second run changes nothing. One run
+//   - A run adds the keyword to a batch of a folder's messages at a time (senderBatch), with one write and one fsync
+//     of the folder's log for the batch and the folder's lock for that batch only (#1429), so the mailbox goes on
+//     being used while it runs; a change made meanwhile to a message's other flags is kept
+//     (store.Handle.AddKeywordMany). A message that has the label is left alone, so a second run changes nothing. One run
 //     at a time per account; it is not resumed after a restart, and running it again finishes it.
 //   - The run is logged at its start and end with the account, the owner, the tenant and the counts; never the
 //     address, the domain or the label's name.
@@ -329,22 +331,39 @@ func (s *Server) runSender(m *mailAcct, sd sender, label labels.Label, run *send
 		s.log.Error("jmap labels: part of the word index could not be read; those messages were read", append(logArgs, "error", err.Error())...)
 	}
 	s.senderRuns.update(func() { run.found, run.searched = len(msgs), true })
+	// the messages to label by folder, in the order found, a batch of senderBatch at a time: one fsync a batch
+	var order []string
+	byFolder := map[string][]uint32{}
 	for _, x := range msgs {
 		if x.has {
 			s.senderRuns.update(func() { run.had++ })
 			continue
 		}
-		_, err := m.h.AddKeyword(x.folder, x.uid, label.Keyword())
-		switch {
-		case errors.Is(err, store.ErrNoMessage):
-			// moved or removed since it was found: not counted
-		case err != nil: // over the keywords a message or a folder may have
-			s.senderRuns.update(func() { run.failed++ })
-		default:
-			s.senderRuns.update(func() { run.labelled++ })
+		if byFolder[x.folder] == nil {
+			order = append(order, x.folder)
+		}
+		byFolder[x.folder] = append(byFolder[x.folder], x.uid)
+	}
+	for _, f := range order {
+		for uids := range slices.Chunk(byFolder[f], senderBatch) {
+			res, err := m.h.AddKeywordMany(f, uids, label.Keyword())
+			s.senderRuns.update(func() {
+				if err != nil { // the folder is gone or its keywords are full, or the write failed
+					run.failed += len(uids)
+					return
+				}
+				// a message moved or removed since it was found (Missing) is not counted
+				run.labelled += len(res.Added)
+				run.had += len(res.Had)
+				run.failed += len(res.Refused) // over the keywords a message may have
+			})
 		}
 	}
 }
+
+// senderBatch is how many messages a run labels with one write to a folder's log: one fsync for them, and the
+// folder's lock held for that long.
+const senderBatch = 200
 
 func labelApplyToSenderStatus(c *call, args map[string]json.RawMessage) (any, *methodError) {
 	var a struct {

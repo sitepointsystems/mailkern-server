@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mailkern\Tests\Ui;
 
 use Mailkern\Tenancy\Actor;
+use Mailkern\Tenancy\Scope;
 use Mailkern\Tenants\Tenant;
 use Mailkern\Tests\Support\AppTestCase;
 use Mailkern\Ui\MailTracePages;
@@ -163,7 +164,7 @@ final class MailTracePagesTest extends AppTestCase
         self::assertSame(200, $this->browser($operator, 'GET', "$base/" . self::CONN . '.1')->status);
     }
 
-    public function testOnlyOwnersAndOperatorsSeeTracesAndOnlyTheirTenants(): void
+    public function testTheTenantsPeopleSeeTracesAndOnlyTheirTenants(): void
     {
         $tenant = $this->mailTenant('Acme', 'mail.example.com', 'one');
         $this->seed($tenant);
@@ -171,15 +172,18 @@ final class MailTracePagesTest extends AppTestCase
         $base = "/tenants/{$tenant->publicId}/mail-traces";
         $trace = "$base/" . self::CONN . '.1';
 
+        // #873: members and viewers read the list and one trace (there is nothing to change on either)
         foreach (['member', 'viewer'] as $role) {
             $session = $this->signIn($this->member($tenant, $role));
             foreach ([$base, $trace] as $path) {
                 $page = $this->browser($session, 'GET', $path);
-                self::assertSame(403, $page->status, "$role $path");
-                self::assertStringContainsString('for the tenant&#039;s owners', $page->body);
-                self::assertStringNotContainsString('friend@example.net', $page->body);
+                self::assertSame(200, $page->status, "$role $path");
+                self::assertStringContainsString('friend@example.net', $page->body, "$role $path");
             }
         }
+        // a key without mail_traces:read is still refused
+        $key = $this->key($tenant, [Scope::MAILBOXES_READ], 'No traces')['secret'];
+        self::assertSame(403, $this->http('GET', "/v1/tenants/{$tenant->publicId}/mail-traces", $key)->status);
         // the other tenant's owner: its own list is empty, and Acme's traces are not found from either side
         $theirs = $this->signIn($this->member($other, 'owner', 'owner@other.example.com'));
         $own = $this->dom($this->browser($theirs, 'GET', "/tenants/{$other->publicId}/mail-traces"));

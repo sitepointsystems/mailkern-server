@@ -189,7 +189,7 @@ final class MessageService
      * Newest first. Filters: state, to (an address, matched exactly by its hash), submission_id and
      * sending_domain_id. The search text matches the subject, the from address, the reason and the ids.
      *
-     * @param array{state?: ?string, to?: ?string, submission_id?: ?string, sending_domain_id?: ?string} $filters
+     * @param array{state?: ?string, to?: ?string, to_domain?: ?string, submission_id?: ?string, sending_domain_id?: ?string, trace_id?: ?string} $filters
      * @return Page<Message>
      */
     public function list(Actor $actor, string $tenantPublicId, ListQuery $query, array $filters = []): Page
@@ -205,6 +205,12 @@ final class MessageService
         if (($filters['to'] ?? null) !== null) {
             $email = Email::canonical((string) $filters['to']) ?? throw Failure::field('/to', 'format', 'To must be one e-mail address.');
             $where['to_email_hash'] = $this->hasher->email($email);
+        }
+        if (($filters['to_domain'] ?? null) !== null) {
+            // #872 S3: the recipient's domain, by its keyed hash (to_domain_hash). A message from before 0055 that the
+            // backfill has not reached yet has none, and is not found.
+            $domain = self::recipientDomain((string) $filters['to_domain']) ?? throw Failure::field('/to_domain', 'format', 'To domain must be one domain name, such as example.org.');
+            $where['to_domain_hash'] = $this->hasher->domain($domain);
         }
         if (($filters['submission_id'] ?? null) !== null) {
             $where['submission_id'] = (string) $filters['submission_id'];
@@ -225,7 +231,27 @@ final class MessageService
         if ($search !== null) {
             return $this->messages->list($query, $tenant->id, $where, ['to_email_hash' => $this->hasher->email($search)]);
         }
+        // A domain (example.org, or @example.org) searches the recipients' domains the same way (#872 S3): the whole
+        // domain, exactly, never a part of one.
+        $domain = self::recipientDomain($query->search);
+        if ($domain !== null) {
+            return $this->messages->list($query, $tenant->id, $where, ['to_domain_hash' => $this->hasher->domain($domain)]);
+        }
         return $this->messages->list($query, $tenant->id, $where);
+    }
+
+    /**
+     * A domain as a recipient's address has it after Email::canonical (ASCII, lower case; an @ in front is allowed),
+     * or null when the text is not one domain name with a dot.
+     */
+    public static function recipientDomain(string $text): ?string
+    {
+        $text = trim($text);
+        if ($text === '' || strlen($text) > 254 || str_contains(substr($text, 1), '@')) {
+            return null;
+        }
+        $canonical = Email::canonical('a@' . ltrim($text, '@'));
+        return $canonical === null ? null : Email::domain($canonical);
     }
 
     /**
@@ -416,7 +442,7 @@ final class MessageService
                     $reasons = $this->suppressions->activeReasons($tenant->id, $toHash);
                     sort($reasons);
                     $state = $reasons === [] ? 'queued' : 'suppressed';
-                    $message = $this->messages->addMessage($tenant->id, $body['id'], $domain->id, $domain->sesConnectionId, $from, $to, $toHash, $subject, $tags, $state, $reasons === [] ? null : 'suppressed:' . implode(',', $reasons), $scheduledAt, $actor);
+                    $message = $this->messages->addMessage($tenant->id, $body['id'], $domain->id, $domain->sesConnectionId, $from, $to, $toHash, $this->hasher->domain(Email::domain($to)), $subject, $tags, $state, $reasons === [] ? null : 'suppressed:' . implode(',', $reasons), $scheduledAt, $actor);
                     if ($state === 'queued') {
                         $queued++;
                         $this->messages->addEvent($tenant->id, $message->id, 'queued', $scheduledAt === null ? [] : ['scheduled_at' => Time::api($scheduledAt)]);

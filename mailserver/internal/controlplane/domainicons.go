@@ -23,6 +23,8 @@ import (
 //	GET  /internal/v1/domain-icons/tenants            the tenants to run for, without a key
 //	POST /internal/v1/domain-icons/{tenant}/key       a tenant's logo.dev key, opened, for the run about to happen
 //	POST /internal/v1/domain-icons/{tenant}/status    what a run found
+//	POST /internal/v1/domain-icons/operator-key       the platform operator's logo.dev key (#1498)
+//	POST /internal/v1/domain-icons/operator-status    what the operator key's run found and spent (#1498)
 //
 // The key is never logged or put in an error here.
 
@@ -30,6 +32,7 @@ import (
 const (
 	MaxDomainIconTenants = 5000
 	maxOwnDomains        = 2000
+	maxNeverLookUp       = 500 // the tenant's "never look up" list (#1492)
 	maxDomainIconKey     = 300
 )
 
@@ -61,12 +64,14 @@ func DecodeDomainIconTenants(data []byte) ([]domainicons.Tenant, error) {
 		Tenants []struct {
 			Tenant        string   `json:"tenant"`
 			TenantStoreID string   `json:"tenant_store_id"`
+			Account       *string  `json:"account"`
 			Source        string   `json:"source"`
 			MonthlyCap    *int     `json:"monthly_cap"`
 			Spent         int      `json:"spent_this_month"`
 			PausedUntil   *string  `json:"paused_until"`
 			PausedReason  *string  `json:"paused_reason"`
 			OwnDomains    []string `json:"own_domains"`
+			NeverLookUp   []string `json:"never_look_up"`
 		} `json:"tenants"`
 	}
 	if err := decodeStrict(data, &w); err != nil {
@@ -81,10 +86,19 @@ func DecodeDomainIconTenants(data []byte) ([]domainicons.Tenant, error) {
 	for _, t := range w.Tenants {
 		if !validID(t.Tenant, "tnt") || seen[t.Tenant] || !store.ValidStoreID(t.TenantStoreID) ||
 			t.Source != domainicons.SourceAPI && t.Source != domainicons.SourceCDN ||
-			t.MonthlyCap != nil && *t.MonthlyCap < 1 || t.Spent < 0 || len(t.OwnDomains) > maxOwnDomains {
+			t.MonthlyCap != nil && *t.MonthlyCap < 1 || t.Spent < 0 || len(t.OwnDomains) > maxOwnDomains ||
+			len(t.NeverLookUp) > maxNeverLookUp {
 			return nil, bad
 		}
-		tn := domainicons.Tenant{ID: t.Tenant, Store: t.TenantStoreID, Source: t.Source, Cap: t.MonthlyCap, Spent: t.Spent}
+		// a control plane from before #1498 names no account: every tenant then ran on its own key
+		account := domainicons.AccountTenant
+		if t.Account != nil {
+			account = *t.Account
+		}
+		if account != domainicons.AccountTenant && account != domainicons.AccountOperator {
+			return nil, bad
+		}
+		tn := domainicons.Tenant{ID: t.Tenant, Store: t.TenantStoreID, Account: account, Source: t.Source, Cap: t.MonthlyCap, Spent: t.Spent}
 		if t.PausedUntil != nil {
 			at, err := time.Parse(time.RFC3339, *t.PausedUntil)
 			if err != nil {
@@ -101,6 +115,12 @@ func DecodeDomainIconTenants(data []byte) ([]domainicons.Tenant, error) {
 			}
 			tn.Own = append(tn.Own, d)
 		}
+		for _, d := range t.NeverLookUp {
+			if d == "" || len(d) > domainicons.MaxDomain || !printable(d) {
+				return nil, bad
+			}
+			tn.Never = append(tn.Never, d)
+		}
 		seen[t.Tenant] = true
 		out = append(out, tn)
 	}
@@ -109,11 +129,21 @@ func DecodeDomainIconTenants(data []byte) ([]domainicons.Tenant, error) {
 
 // Key asks for a tenant's logo.dev key. One the control plane holds none for now is domainicons.ErrNoKey.
 func (d *DomainIconControl) Key(ctx context.Context, tenant string) (domainicons.Key, error) {
-	none := domainicons.Key{}
 	if !validID(tenant, "tnt") {
-		return none, errors.New("controlplane: a bad tenant id")
+		return domainicons.Key{}, errors.New("controlplane: a bad tenant id")
 	}
-	status, data, err := d.client.do(ctx, http.MethodPost, "/internal/v1/domain-icons/"+url.PathEscape(tenant)+"/key", []byte("{}"))
+	return d.key(ctx, "/internal/v1/domain-icons/"+url.PathEscape(tenant)+"/key")
+}
+
+// OperatorKey asks for the platform operator's logo.dev key (#1498). None set, or none to run with now, is
+// domainicons.ErrNoKey.
+func (d *DomainIconControl) OperatorKey(ctx context.Context) (domainicons.Key, error) {
+	return d.key(ctx, "/internal/v1/domain-icons/operator-key")
+}
+
+func (d *DomainIconControl) key(ctx context.Context, path string) (domainicons.Key, error) {
+	none := domainicons.Key{}
+	status, data, err := d.client.do(ctx, http.MethodPost, path, []byte("{}"))
 	switch {
 	case err != nil:
 		return none, err
@@ -142,6 +172,24 @@ func (d *DomainIconControl) Report(ctx context.Context, tenant string, r domaini
 		return err
 	}
 	status, data, err := d.client.do(ctx, http.MethodPost, "/internal/v1/domain-icons/"+url.PathEscape(tenant)+"/status", body)
+	switch {
+	case err != nil:
+		return err
+	case status == http.StatusNotFound:
+		return problemError(data, map[string]error{"not_found": ErrUnknownTenant})
+	case status != http.StatusNoContent && status != http.StatusOK:
+		return fmt.Errorf("%w: status %d", ErrUnavailable, status)
+	}
+	return nil
+}
+
+// OperatorReport writes the operator key's run back (#1498).
+func (d *DomainIconControl) OperatorReport(ctx context.Context, r domainicons.Report) error {
+	body, err := json.Marshal(encodeDomainIconReport(r))
+	if err != nil {
+		return err
+	}
+	status, data, err := d.client.do(ctx, http.MethodPost, "/internal/v1/domain-icons/operator-status", body)
 	switch {
 	case err != nil:
 		return err

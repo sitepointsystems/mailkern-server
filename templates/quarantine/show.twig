@@ -15,8 +15,10 @@
   </div>
 
   {% if held.state == 'held' %}
+    {% if can_release or can_delete %}
     <div class="mb-4 flex flex-wrap gap-2" data-actions>
-      {% if held.reason == 'virus' %}
+      {% if not can_release %}
+      {% elseif held.reason == 'virus' %}
       {# a virus hold asks twice, in its own modal, and is never released with an allow (D25) #}
       {{ ui.modal_link(held.show, held.release_virus, 'Release…', 'btn-secondary btn-sm', 'release-virus-open') }}
       {% else %}
@@ -25,15 +27,16 @@
         <button class="btn-primary btn-sm">Release</button>
       </form>
       {% endif %}
-      {% if held.sender and held.reason != 'virus' %}
+      {% if can_allow and held.sender and held.reason != 'virus' %}
       <form method="post" action="{{ held.release }}" data-release-allow>
         <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
         <input type="hidden" name="allow_sender" value="1">
         <button class="btn-secondary btn-sm" title="Release it, and from now on take this sender's mail for {{ held.mailbox_address }}">Release and allow sender</button>
       </form>
       {% endif %}
-      {{ ui.kebab_button(held.id, held.sender ?: 'the held message') }}
+      {% if can_delete %}{{ ui.kebab_button(held.id, held.sender ?: 'the held message') }}{% endif %}
     </div>
+    {% endif %}
     {% if held.expires_at %}<p class="muted mb-4 text-sm" data-expires>Unless someone releases it, it is deleted for good on {{ held.expires_at|date('j M Y', 'UTC') }} (the tenant's quarantine retention).</p>{% endif %}
   {% endif %}
 
@@ -109,5 +112,5 @@
 {% endblock %}
 
 {% block menus %}
-  {% if held.state == 'held' %}{{ ui.kebab_menu(held.id, held.sender ?: 'the held message', [], [{key: 'delete', label: 'Delete', modal: held.delete, danger: true}]) }}{% endif %}
+  {% if held.state == 'held' and can_delete %}{{ ui.kebab_menu(held.id, held.sender ?: 'the held message', [], [{key: 'delete', label: 'Delete', modal: held.delete, danger: true}]) }}{% endif %}
 {% endblock %}

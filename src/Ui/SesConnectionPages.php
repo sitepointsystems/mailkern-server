@@ -24,7 +24,23 @@ final class SesConnectionPages
     public function routes(): array
     {
         $base = $this->connections->definition()->routeBase . '/{connection}';
-        return [['GET', $base, 'show'], ['GET', "$base/check", 'checkModal'], ['POST', "$base/check", 'check']];
+        return [['GET', $base, 'show'], ['GET', "$base/check", 'checkModal'], ['POST', "$base/check", 'check'], ['POST', "$base/subscribe-feedback", 'subscribeFeedback']];
+    }
+
+    /**
+     * "Subscribe this installation too" (#785), from the warning on the connection's page when its feedback goes to
+     * another installation or nobody knows where.
+     *
+     * @param array<string, string> $params
+     */
+    public function subscribeFeedback(Request $r, array $params, UiContext $ctx): Response
+    {
+        $result = $ctx->call('ses_connections.subscribe_feedback', $params);
+        $at = $this->connections->definition()->basePath($params) . '/' . rawurlencode($params['connection']);
+        $result->ok()
+            ? $this->pages->notify($ctx, 'ok', 'Subscribed this installation too. Amazon SNS confirms it within a minute or so; then bounces and complaints arrive here.')
+            : $this->pages->notify($ctx, 'error', (string) ($result->body['detail'] ?? 'That did not work.'));
+        return Response::redirect($at);
     }
 
     /** @param array<string, string> $params */

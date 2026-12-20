@@ -173,6 +173,13 @@ const (
 	KindIcons
 	KindIconState
 	KindIcon
+	// KindSharedIcons is the shared icons/ directory of the platform operator's logo.dev account (#1498, icons.go):
+	// <root>/icons/shared, outside every tenant, filled only with the operator key's lookups. KindSharedIconState is
+	// its state, icons/shared/state.json, and KindSharedIcon one domain's icon, icons/shared/<Blob>.png. No id but
+	// Blob is used. A tenant's own key never reads or writes it; a backup leaves it out, as the tenants' icons.
+	KindSharedIcons
+	KindSharedIconState
+	KindSharedIcon
 )
 
 // Loc is a place in the store, by ids.
@@ -206,6 +213,15 @@ func Path(root string, l Loc) (string, error) {
 		return filepath.Join(root, "tmp", l.Blob+".tmp"), nil
 	case KindTenants:
 		return filepath.Join(root, "tenants"), nil
+	case KindSharedIcons:
+		return filepath.Join(root, "icons", "shared"), nil
+	case KindSharedIconState:
+		return filepath.Join(root, "icons", "shared", "state.json"), nil
+	case KindSharedIcon:
+		if !ValidBlobID(l.Blob) {
+			return "", errBadID
+		}
+		return filepath.Join(root, "icons", "shared", l.Blob+".png"), nil
 	case KindTenant, KindMailboxes, KindQuarantines, KindBayes, KindHolds, KindRemovals, KindIcons, KindIconState, KindIcon:
 		if !ValidStoreID(l.Mailbox.Tenant) {
 			return "", errBadID

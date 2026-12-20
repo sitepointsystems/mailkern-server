@@ -1043,6 +1043,34 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
 
+  /v1/tenants/{tenant}/ses-connections/{connection}/subscribe-feedback:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/ConnectionId" }]
+    post:
+      operationId: ses_connections.subscribe_feedback
+      summary: Subscribe this installation to the connection's feedback too
+      description: |
+        For a connection whose feedback goes to another installation (`feedback_endpoint_here: false`, such
+        as a test server made from a copy of the production database), or goes nobody knows where
+        (`feedback_endpoint: null`). Subscribes the connection's SNS topic to this installation's feedback
+        address. SNS adds a subscription and never removes another one, so the other installation keeps
+        getting its feedback too. The answer is the connection with `feedback_subscription:
+        pending_confirmation` and `feedback_endpoint` set to this installation. SNS's confirmation then
+        arrives here, and a check asks again if it has not arrived after ten minutes. Audited as
+        `ses_connection.feedback_subscribed`. `no_public_url` (409): this installation does not know its own
+        address (PUBLIC_URL). `feedback_not_configured` (409): check the connection first. `aws_unavailable`
+        (503): AWS did not take it.
+      tags: [SES connections]
+      x-mailkern-access: tenant
+      x-mailkern-scope: ses_connections:write
+      x-mcp-tool: ses_connections_subscribe_feedback
+      responses:
+        "200": { description: "The connection, subscribed here too", content: { application/json: { schema: { $ref: "#/components/schemas/SesConnection" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
   /v1/tenants/{tenant}/ses-connections/{connection}/permanent-delete/preview:
     parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/ConnectionId" }]
     post:
@@ -1852,6 +1880,27 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
+  /v1/tenants/{tenant}/mailboxes/{mailbox}/ai:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }]
+    get:
+      operationId: mailbox_ai.get
+      summary: A mailbox user's own AI assist setting
+      description: |
+        Whether the mailbox's user has AI assist on (the default) or turned it off for themselves, when they read the
+        statement of what is sent where (null: not yet, so no call is sent for them), and the language they translate
+        into (null: the browser's). tenant_ai_available says whether the tenant has AI assist at all (an OpenRouter
+        key set). Read only: the switch is the user's choice, set in their mail client; turning it on or off is in the
+        audit.
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:read
+      x-mcp-tool: mailbox_ai_get
+      responses:
+        "200": { description: "The user's setting", content: { application/json: { schema: { $ref: "#/components/schemas/MailboxAi" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
   /v1/tenants/{tenant}/mailboxes/{mailbox}/setup:
     parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }]
     get:
@@ -2192,6 +2241,10 @@ paths:
         source while a key is kept needs the key of the new kind in the same update (422 key_required).
         monthly_request_cap is the most CDN requests in a month for cdn_test (5000 to start; null is up to what
         logo.dev allows). Audited as domain_icons.source_changed and .request_cap_changed too.
+
+        #1492: never_look_up is the tenant's own list of domains the mail server never looks up, in either source: each
+        as it is and as the domain it is registered under (mail.example.com keeps example.com too). An icon found
+        before stays. Audited as domain_icons.never_look_up_changed, with the counts before and after.
       tags: [Domain icons]
       x-mailkern-access: tenant
       x-mailkern-scope: domain_icons:write
@@ -2226,6 +2279,278 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/domain-icons:
+    get:
+      operationId: platform_domain_icons.get
+      summary: The platform operator's logo.dev key for domain icons, whether one is set (never the key), and its status
+      description: |
+        #1498, one icon store per logo.dev account. An optional server-wide logo.dev key, set by a platform operator:
+        every tenant that turns domain icons on without a key of its own then runs on it, and those tenants share one
+        icon store, one monthly cap and one cost. A tenant with its own key keeps its own store; a tenant with the
+        switch off sends nothing on either. Each tenant is shown only the icons of its own senders and contacts.
+        tenants_on_key is how many live tenants it serves. The ETag is the version. Platform operators only. An MCP tool,
+        as domain_icons.get is; the update and the key removal are not, so a key is never sent through one.
+      tags: [Domain icons]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_domain_icons_get
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformDomainIcons" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: platform_domain_icons.update
+      summary: Turn the operator key on or off, set its monthly caps, or set the key
+      description: |
+        #1498. As domain_icons.update, for the operator key: key is checked with logo.dev's GET /v2/account (not
+        billed; a publishable key is checked with one CDN fetch in cdn_test) and kept only when logo.dev takes it,
+        sealed for the platform, never answered, logged or audited. monthly_credit_cap is for every tenant on the key
+        together; a fresh install starts at 400 credits (200 logos) and 5000 CDN requests. Send the version you saw as
+        If-Match. Audited as platform_domain_icons.enabled, .disabled, .source_changed, .cap_changed,
+        .request_cap_changed, .key_set and .key_replaced, without the key. Platform operators only. Not an MCP tool.
+      tags: [Domain icons]
+      x-mailkern-access: operator
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformDomainIconsUpdate" } } } }
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformDomainIcons" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/domain-icons/key:
+    delete:
+      operationId: platform_domain_icons.key_delete
+      summary: Remove the operator key; the tenants on it look nothing up until a key is set again
+      description: |
+        #1498. The sealed operator key is deleted, with what logo.dev said of its account; the switch, the caps and
+        the icons in the shared store stay. Audited as platform_domain_icons.key_removed. Nothing changes at logo.dev.
+        Platform operators only. Not an MCP tool.
+      tags: [Domain icons]
+      x-mailkern-access: operator
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformDomainIcons" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/ai:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: tenant_ai.get
+      summary: The tenant's AI assist setting, whether an OpenRouter key is set (never the key), and this month's spend
+      description: |
+        #1465 (plan #1433, S1). AI assist (translate, rewrite, summarise, draft a reply, suggest a subject) runs through
+        OpenRouter with the tenant's own OpenRouter key, which the tenant pays OpenRouter for. The key is the opt-in:
+        there is no switch; with a key set AI assist is on for the tenant's mailboxes, without one there is no AI at all.
+        When someone uses it, the text they selected or the message they opened goes, with their instruction, to
+        OpenRouter (USA) and from there to the model's provider. Nothing is sent in the background, and Mailkern stores
+        no text.
+
+        key says only whether a key is set, since when and by whom: the key itself is never answered. model is the
+        OpenRouter model the calls use, and provider its maker. monthly_cap_usd is the most the calls may spend in a
+        calendar month (UTC). usage is this month's spend and number of actions; status.last_error an error that needs an
+        admin (providerKey: OpenRouter refused the key; providerCredits: the OpenRouter credits are used up;
+        modelUnavailable: the model is no longer offered). key_check is null here. A child tenant has its own setting.
+        The ETag is the version, for tenant_ai.update. Owners only: tenant_ai:read.
+      tags: [AI assist]
+      x-mailkern-access: tenant
+      x-mailkern-scope: tenant_ai:read
+      x-mcp-tool: tenant_ai_get
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/TenantAi" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: tenant_ai.update
+      summary: Set the tenant's OpenRouter key, the model, the monthly cap, zero-retention providers only or the region
+      description: |
+        #1465. Each field changes only when it is given. key is an OpenRouter API key: it is checked with OpenRouter's
+        GET /api/v1/key, which costs nothing, and kept only when OpenRouter takes it (422 key_refused when it answers 401;
+        503 openrouter_unavailable when OpenRouter cannot be asked, and nothing is saved; 429 key_check_limit past 20
+        checks an hour). It is kept sealed for the tenant, replaces the key kept before, and clears a providerKey or
+        providerCredits status. It is never answered, logged or audited. key_check then says what OpenRouter told of the
+        key's own limit; setting a limit on the key at OpenRouter too is a second guard.
+
+        model must be one OpenRouter lists as a text model (tenant_ai.models; 422 model_unknown otherwise, 503
+        openrouter_unavailable when the list cannot be read); a new model clears a modelUnavailable status. A first save
+        starts with mistralai/mistral-small-2603. monthly_cap_usd is required: an amount in US dollars with at most two
+        decimals, from 0.01 to 100000; a first save starts at 10. zero_retention (on to start) sends the calls only to
+        providers that keep nothing, so some models then have no provider. region is global (openrouter.ai) or eu
+        (eu.openrouter.ai, which needs OpenRouter's Business plan).
+
+        Send the version you saw as If-Match (`"v0"` while nothing was ever set). What is as before changes nothing.
+        Audited as tenant_ai.key_set, .key_replaced, .model_changed, .cap_changed, .zero_retention_changed and
+        .region_changed, never with the key. 409 parent_deleted for a deleted tenant. Owners only: tenant_ai:write. Not an
+        MCP tool: a key is never sent through one.
+      tags: [AI assist]
+      x-mailkern-access: tenant
+      x-mailkern-scope: tenant_ai:write
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TenantAiUpdate" } } } }
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/TenantAi" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/ai/key:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    delete:
+      operationId: tenant_ai.key_delete
+      summary: Remove the tenant's OpenRouter key, which turns AI assist off for every mailbox
+      description: |
+        #1465. The sealed key is deleted; the buttons go for every user at their next session refresh. The model, the cap
+        and the rest stay. No key kept is not an error. Audited as tenant_ai.key_removed. Nothing changes at OpenRouter:
+        the key stays valid there until it is deleted there. Owners only: tenant_ai:write. Not an MCP tool.
+      tags: [AI assist]
+      x-mailkern-access: tenant
+      x-mailkern-scope: tenant_ai:write
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/TenantAi" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/ai/models:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: tenant_ai.models
+      summary: The OpenRouter models AI assist can use, with their prices per million tokens and their context length
+      description: |
+        #1465. The text-in, text-out models of OpenRouter's public model list, sorted by id, read again at most once a day.
+        A model without a price OpenRouter names (its routers) is left out. 503 openrouter_unavailable when the list
+        cannot be read. The same for every tenant; owners only, as the page that picks the model: tenant_ai:read.
+      tags: [AI assist]
+      x-mailkern-access: tenant
+      x-mailkern-scope: tenant_ai:read
+      responses:
+        "200": { description: The models, content: { application/json: { schema: { $ref: "#/components/schemas/AiModelList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/ai/translate:
+    post:
+      operationId: ai.translate
+      summary: Translate a text into a language, with the language it was written in
+      description: |
+        #1466 (AI assist). The text goes to OpenRouter with the tenant's own key and model; nothing is stored but the
+        audit line (who, the door, the model, the characters in and out, the cost, the outcome: never the text) and the
+        month's spend. At most 20,000 characters (422 too_large). Errors: 409 ai_not_available (no key), 429
+        rate_limit (30 an hour and 200 a day per key, or OpenRouter busy; Retry-After), 409 cap_reached, 503
+        provider_credits, provider_key, provider_refused, no_provider, model_unavailable or provider_unavailable,
+        each with a sentence to show as it is. Nothing is retried. An API key only, with ai:use.
+      tags: [AI assist]
+      x-mailkern-access: key
+      x-mailkern-scope: ai:use
+      x-mcp-tool: ai_translate
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AiTranslateInput" } } } }
+      responses:
+        "200": { description: The answer, content: { application/json: { schema: { $ref: "#/components/schemas/AiResult" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/ai/rewrite:
+    post:
+      operationId: ai.rewrite
+      summary: Rewrite a text shorter, friendlier or more formal, or fix its spelling and grammar only
+      description: |
+        #1466 (AI assist). As ai.translate: the text to OpenRouter with the tenant's key, at most 20,000 characters, the
+        same errors. style is shorter, friendlier, formal or fix (spelling and grammar only, the meaning unchanged). An
+        API key only, with ai:use.
+      tags: [AI assist]
+      x-mailkern-access: key
+      x-mailkern-scope: ai:use
+      x-mcp-tool: ai_rewrite
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AiRewriteInput" } } } }
+      responses:
+        "200": { description: The answer, content: { application/json: { schema: { $ref: "#/components/schemas/AiResult" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/ai/summarize:
+    post:
+      operationId: ai.summarize
+      summary: Summarise an email or a thread given as text, with the questions asked of the reader
+      description: |
+        #1466 (AI assist). As ai.translate, with at most 60,000 characters; the answer is at most 600 tokens. Over JMAP
+        (S3) the mail server builds the text itself from what the session may read. An API key only, with ai:use.
+      tags: [AI assist]
+      x-mailkern-access: key
+      x-mailkern-scope: ai:use
+      x-mcp-tool: ai_summarize
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AiTextInput" } } } }
+      responses:
+        "200": { description: The answer, content: { application/json: { schema: { $ref: "#/components/schemas/AiResult" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/ai/draft-reply:
+    post:
+      operationId: ai.draft_reply
+      summary: Draft the body of a reply to an email given as text, following an instruction
+      description: |
+        #1466 (AI assist). As ai.translate, with at most 60,000 characters of the email and 1,000 of the instruction
+        (such as "say yes, Thursday 10:00 works"). The answer is a reply body in plain text, in the email's language.
+        An API key only, with ai:use.
+      tags: [AI assist]
+      x-mailkern-access: key
+      x-mailkern-scope: ai:use
+      x-mcp-tool: ai_draft_reply
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AiDraftReplyInput" } } } }
+      responses:
+        "200": { description: The answer, content: { application/json: { schema: { $ref: "#/components/schemas/AiResult" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/ai/suggest-subject:
+    post:
+      operationId: ai.suggest_subject
+      summary: Suggest up to three subjects for a draft's body
+      description: |
+        #1466 (AI assist). As ai.translate, with at most 20,000 characters. The answer's subjects hold up to three lines.
+        An API key only, with ai:use.
+      tags: [AI assist]
+      x-mailkern-access: key
+      x-mailkern-scope: ai:use
+      x-mcp-tool: ai_suggest_subject
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AiTextInput" } } } }
+      responses:
+        "200": { description: The answer, content: { application/json: { schema: { $ref: "#/components/schemas/AiResult" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
 
   /v1/tenants/{tenant}/linked-account-presets:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
@@ -3807,7 +4132,11 @@ paths:
         stands), `to` (one address, matched exactly: recipients are stored encrypted), `submission_id`,
         `sending_domain_id` and `trace_id` (the messages the mail server handed over with that mail trace).
         `q` searches the subject, the from address, the reason and the ids; a whole e-mail address in `q` also
-        matches the recipient, exactly (To, Cc and Bcc recipients each have their own message).
+        matches the recipient, exactly (To, Cc and Bcc recipients each have their own message), and a whole
+        domain (`example.org` or `@example.org`) matches every recipient at that domain, exactly: not its
+        subdomains, and never a part of a name. `to_domain` filters by a recipient's domain the same way.
+        Recipients are stored encrypted and found by keyed hashes, so a message sent before the domain hash
+        existed is found by its domain once the backfill (`messages.domain_backfill`) has reached it.
       tags: [Messages]
       x-mailkern-access: tenant
       x-mailkern-scope: messages:read
@@ -3819,6 +4148,7 @@ paths:
         - { $ref: "#/components/parameters/Q" }
         - { name: message_state, in: query, description: Only messages in this state, schema: { $ref: "#/components/schemas/MessageState" } }
         - { name: to, in: query, description: Only messages to this address, schema: { type: string, maxLength: 320 } }
+        - { name: to_domain, in: query, description: "Only messages to an address at this domain (example.org), exactly", schema: { type: string, maxLength: 254 } }
         - { name: submission_id, in: query, description: "Only the recipients of this submission (sub_…)", schema: { type: string, maxLength: 40 } }
         - { name: sending_domain_id, in: query, description: "Only messages from this sending domain (dom_…)", schema: { type: string, maxLength: 40 } }
         - { name: trace_id, in: query, description: "Only the messages handed over through the mail server with this message trace (tr_….n)", schema: { type: string, maxLength: 40 } }
@@ -4939,7 +5269,7 @@ components:
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/Session" } }
 
-    Scope: { type: string, enum: ["api_keys:read", "api_keys:write", "api_keys:delete", "audit:read", "members:read", "members:write", "members:delete", "ses_connections:read", "ses_connections:write", "ses_connections:delete", "domains:read", "domains:write", "domains:delete", "suppressions:read", "suppressions:write", "suppressions:delete", "messages:read", "messages:write", "messages:delete", "smtp:send", "webhooks:read", "webhooks:write", "webhooks:delete", "usage:read", "notices:read", "notices:write", "tenants:read", "tenants:write", "tenants:delete", "mail_domains:read", "mail_domains:write", "mail_domains:delete", "mailboxes:read", "mailboxes:write", "mailboxes:delete", "mail_traces:read", "spam:read", "spam:write", "quarantine:read", "quarantine:write", "quarantine:delete", "calendars:read", "calendars:write", "contacts:read", "notes:read", "todos:read", "todos:write", "mailbox_imports:read", "mailbox_imports:write", "linked_accounts:read", "linked_accounts:write", "discovery:read", "domain_icons:read", "domain_icons:write"] }
+    Scope: { type: string, enum: ["api_keys:read", "api_keys:write", "api_keys:delete", "audit:read", "members:read", "members:write", "members:delete", "ses_connections:read", "ses_connections:write", "ses_connections:delete", "domains:read", "domains:write", "domains:delete", "suppressions:read", "suppressions:write", "suppressions:delete", "messages:read", "messages:write", "messages:delete", "smtp:send", "webhooks:read", "webhooks:write", "webhooks:delete", "usage:read", "notices:read", "notices:write", "tenants:read", "tenants:write", "tenants:delete", "mail_domains:read", "mail_domains:write", "mail_domains:delete", "mailboxes:read", "mailboxes:write", "mailboxes:delete", "mail_traces:read", "spam:read", "spam:write", "quarantine:read", "quarantine:write", "quarantine:delete", "calendars:read", "calendars:write", "contacts:read", "notes:read", "todos:read", "todos:write", "mailbox_imports:read", "mailbox_imports:write", "linked_accounts:read", "linked_accounts:write", "discovery:read", "domain_icons:read", "domain_icons:write", "tenant_ai:read", "tenant_ai:write", "ai:use"] }
     Role: { type: string, enum: [owner, member, viewer], description: "owner: every scope; member: API keys without delete, audit, the member list, reading SES connections and sending domains, suppressing addresses (not releasing them), and sending messages (also by SMTP), changing and cancelling queued ones (not deleting them); viewer: read only" }
     Membership:
       type: object
@@ -5051,7 +5381,7 @@ components:
     SesConnection:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, name, region, state, state_reason, paused, paused_reason, access_key_id, has_secret, aws_account_id, sandbox, sending_enabled, quota, configuration_set, sns_topic_arn, feedback_configured_at, feedback_subscription, feedback_subscribed_at, feedback_confirmed_at, key_verified_at, last_checked_at, last_error, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, name, region, state, state_reason, paused, paused_reason, access_key_id, has_secret, aws_account_id, sandbox, sending_enabled, quota, configuration_set, sns_topic_arn, feedback_configured_at, feedback_subscription, feedback_subscribed_at, feedback_endpoint, feedback_endpoint_here, feedback_confirmed_at, key_verified_at, last_checked_at, last_error, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^conn_[0-9A-Z]{26}$" }
         object: { const: ses_connection }
@@ -5094,6 +5424,8 @@ components:
             check subscribes once the address Mailkern is reached at is known). pending_confirmation: SNS was
             asked and its confirmation has not arrived. confirmed: bounces and complaints reach Mailkern.
         feedback_subscribed_at: { $ref: "#/components/schemas/NullableTimestamp" }
+        feedback_endpoint: { type: [string, "null"], description: "The origin (such as https://app.example.com) Mailkern last subscribed the topic to, without the path and its token; null when not known (subscribed before Mailkern kept it) or never subscribed" }
+        feedback_endpoint_here: { type: [boolean, "null"], description: "Whether feedback_endpoint is this installation's own address. false: SNS posts this connection's feedback to another installation (a copied database, for one); subscribe this one too with ses_connections.subscribe_feedback. null when either is not known" }
         feedback_confirmed_at: { $ref: "#/components/schemas/NullableTimestamp" }
         key_verified_at: { $ref: "#/components/schemas/NullableTimestamp" }
         last_checked_at: { $ref: "#/components/schemas/NullableTimestamp" }
@@ -5339,10 +5671,19 @@ components:
     Mailbox:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, mail_domain_id, address, aliases, quota, protocols, state, send_limits, sending_paused, sending_paused_at, sending_paused_reason, litigation_hold, password_changed_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, mail_domain_id, address, aliases, quota, usage, protocols, state, send_limits, sending_paused, sending_paused_at, sending_paused_reason, litigation_hold, password_changed_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
         object: { const: mailbox }
+        usage:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [bytes, messages, percent]
+          description: "What the mailbox holds now, from the mail server's store, over every folder (#945). Null when not known: the mail server is not set or did not answer, or the mailbox is deleted"
+          properties:
+            bytes: { type: integer, minimum: 0 }
+            messages: { type: integer, minimum: 0 }
+            percent: { type: [integer, "null"], minimum: 0, maximum: 100, description: "How full it is against its quota: the larger of bytes and messages, rounded down, 100 at or over it; null without a quota" }
         tenant_id: { type: string, pattern: "^tnt_[0-9A-Z]{26}$" }
         mail_domain_id: { type: string, pattern: "^mdm_[0-9A-Z]{26}$" }
         address: { type: string, description: "The address, lower case; fixed once created. Also the login name" }
@@ -6529,6 +6870,18 @@ components:
         object: { const: mailbox_app_passwords_revoked }
         mailbox_id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
         revoked: { type: integer, minimum: 0, maximum: 10 }
+    MailboxAi:
+      type: object
+      additionalProperties: false
+      required: [object, mailbox_id, tenant_ai_available, enabled, notice_seen_at, language, updated_at]
+      properties:
+        object: { type: string, enum: [mailbox_ai] }
+        mailbox_id: { type: string }
+        tenant_ai_available: { type: boolean, description: "The tenant has an OpenRouter key set." }
+        enabled: { type: boolean, description: "The user's own switch: false when they turned AI assist off." }
+        notice_seen_at: { type: [string, "null"], format: date-time }
+        language: { type: [string, "null"] }
+        updated_at: { type: [string, "null"], format: date-time, description: "The user's last change; null when they never changed it." }
     MailboxSendUsage:
       type: object
       additionalProperties: false
@@ -6695,14 +7048,16 @@ components:
     DomainIcons:
       type: object
       additionalProperties: false
-      required: [object, tenant_id, enabled, active, source, key, monthly_credit_cap, monthly_request_cap, account, status, version, updated_at, updated_by]
+      required: [object, tenant_id, enabled, active, shared_account, source, key, monthly_credit_cap, monthly_request_cap, never_look_up, account, status, version, updated_at, updated_by]
       properties:
         object: { type: string, enum: [domain_icons] }
         tenant_id: { type: string }
         enabled: { type: boolean, description: "The tenant's opt-in; off until it is turned on" }
-        active: { type: boolean, description: "Whether the lookups run: on, with a key logo.dev has not refused" }
+        active: { type: boolean, description: "Whether the lookups run with the tenant's own key: on, with a key logo.dev has not refused" }
+        shared_account: { type: boolean, description: "#1498: whether the lookups run on the server's shared logo.dev account (the platform operator's key), which they do while the tenant has the switch on and no key of its own and the operator key is on. The icons are then kept in one store for every tenant on that account, and each tenant is shown only the icons of its own senders and contacts. With a key of its own, the tenant keeps its own store" }
         source: { type: string, enum: [api, cdn_test], description: "api: logo.dev's API with the secret key (the default); cdn_test: img.logo.dev with a publishable key, a test with your own account only, as logo.dev's fair use does not allow a server to fetch CDN images" }
         monthly_request_cap: { type: [integer, "null"], minimum: 1, description: "The most img.logo.dev requests in a calendar month (UTC) in the cdn_test source; null is up to what logo.dev allows" }
+        never_look_up: { type: array, maxItems: 500, items: { type: string, maxLength: 253 }, description: "#1492: the tenant's own domains never to look up, in either source, nor the domain each is registered under; empty for none" }
         key:
           type: object
           additionalProperties: false
@@ -6743,6 +7098,67 @@ components:
         version: { type: integer, minimum: 0, description: "0 while nothing was ever set" }
         updated_at: { type: [string, "null"], format: date-time }
         updated_by: { type: [string, "null"] }
+    PlatformDomainIcons:
+      type: object
+      additionalProperties: false
+      description: "#1498: the platform operator's logo.dev key, for every tenant that turns domain icons on without a key of its own"
+      required: [object, enabled, active, source, key, monthly_credit_cap, monthly_request_cap, tenants_on_key, account, status, version, updated_at, updated_by]
+      properties:
+        object: { type: string, enum: [platform_domain_icons] }
+        enabled: { type: boolean, description: "Whether the operator key serves the tenants; off until it is turned on" }
+        active: { type: boolean, description: "Whether it runs: on, with a key logo.dev has not refused" }
+        source: { type: string, enum: [api, cdn_test] }
+        key:
+          type: object
+          additionalProperties: false
+          required: [set, set_at, set_by, refused_at]
+          description: "Whether the operator key is kept. The key itself is never answered"
+          properties:
+            set: { type: boolean }
+            set_at: { type: [string, "null"], format: date-time }
+            set_by: { type: [string, "null"] }
+            refused_at: { type: [string, "null"], format: date-time }
+        monthly_credit_cap: { type: [integer, "null"], minimum: 2, description: "The most API credits the shared account spends in a calendar month (UTC) for all its tenants together; 400 to start; null is up to what logo.dev allows" }
+        monthly_request_cap: { type: [integer, "null"], minimum: 1, description: "The same for CDN requests in the cdn_test source; 5000 to start" }
+        tenants_on_key: { type: integer, minimum: 0, description: "The live tenants with domain icons on and no key of their own: those the operator key serves while it is active" }
+        account:
+          oneOf:
+            - type: "null"
+            - type: object
+              additionalProperties: false
+              required: [plan, credits_remaining, monthly_allowance, renews_at, checked_at]
+              properties:
+                plan: { type: [string, "null"] }
+                credits_remaining: { type: [integer, "null"] }
+                monthly_allowance: { type: [integer, "null"] }
+                renews_at: { type: [string, "null"], format: date-time }
+                checked_at: { type: [string, "null"], format: date-time }
+        status:
+          type: object
+          additionalProperties: false
+          required: [last_run_at, icons_found, domains_without_logo, credits_spent_this_month, requests_this_month, paused_until, paused_reason]
+          description: "Written by the mail server's run of the tenants on the key: icons_found is the icons in the shared store"
+          properties:
+            last_run_at: { type: [string, "null"], format: date-time }
+            icons_found: { type: integer, minimum: 0 }
+            domains_without_logo: { type: integer, minimum: 0 }
+            credits_spent_this_month: { type: integer, minimum: 0 }
+            requests_this_month: { type: integer, minimum: 0 }
+            paused_until: { type: [string, "null"], format: date-time }
+            paused_reason: { type: [string, "null"], enum: [credits, cap, rate, backoff, null] }
+        version: { type: integer, minimum: 0, description: "0 while nothing was ever set" }
+        updated_at: { type: [string, "null"], format: date-time }
+        updated_by: { type: [string, "null"] }
+    PlatformDomainIconsUpdate:
+      type: object
+      additionalProperties: false
+      description: "Each field changes only when given"
+      properties:
+        enabled: { type: boolean, description: "Serve the tenants without a key of their own, or not" }
+        source: { type: string, description: "api or cdn_test (a test with your own account only)" }
+        monthly_credit_cap: { type: [integer, "null"], description: "2 to 10000000, or null for up to what logo.dev allows" }
+        monthly_request_cap: { type: [integer, "null"], description: "1 to 10000000 CDN requests a month for cdn_test, or null for up to what logo.dev allows" }
+        key: { type: string, maxLength: 300, writeOnly: true, description: "The operator's logo.dev secret key (sk_), or for cdn_test its publishable key (pk_). Never answered" }
     DomainIconsUpdate:
       type: object
       additionalProperties: false
@@ -6752,7 +7168,130 @@ components:
         source: { type: string, description: "api or cdn_test (a test with your own account only)" }
         monthly_credit_cap: { type: [integer, "null"], description: "2 to 10000000, or null for up to what logo.dev allows" }
         monthly_request_cap: { type: [integer, "null"], description: "1 to 10000000 CDN requests a month for cdn_test, or null for up to what logo.dev allows" }
+        never_look_up: { type: array, items: { type: string }, description: "#1492: the whole never look up list, replacing the one kept: at most 500 plain host names (example.com), read in lower case without a final dot, the same name twice kept once; an empty list is none. 422 host_name names the entries that are not one, 422 too_many past 500" }
         key: { type: string, maxLength: 300, writeOnly: true, description: "The logo.dev secret key (sk_), or the publishable key (pk_) for cdn_test; checked with logo.dev, kept sealed, never answered" }
+    TenantAi:
+      type: object
+      additionalProperties: false
+      required: [object, tenant_id, key, key_check, model, provider, monthly_cap_usd, zero_retention, region, usage, status, version, updated_at, updated_by]
+      properties:
+        object: { type: string, enum: [tenant_ai] }
+        tenant_id: { type: string }
+        key:
+          type: object
+          additionalProperties: false
+          required: [set, set_at, set_by]
+          description: "Whether an OpenRouter key is kept, which is what turns AI assist on. The key itself is never answered"
+          properties:
+            set: { type: boolean }
+            set_at: { type: [string, "null"], format: date-time }
+            set_by: { type: [string, "null"] }
+        key_check:
+          oneOf:
+            - type: "null"
+            - type: object
+              additionalProperties: false
+              required: [limit_usd, limit_remaining_usd, limit_reset]
+              properties:
+                limit_usd: { type: [number, "null"], description: "The key's own spending limit at OpenRouter; null when none is set" }
+                limit_remaining_usd: { type: [number, "null"] }
+                limit_reset: { type: [string, "null"], description: "When OpenRouter resets the key's limit, such as monthly" }
+          description: "What OpenRouter's GET /api/v1/key said of a key checked in this very update; null otherwise"
+        model: { type: string, description: "The OpenRouter model slug the calls use" }
+        provider: { type: string, description: "The model's maker, from the slug; OpenRouter may serve it from another provider of the same model" }
+        monthly_cap_usd: { type: number, minimum: 0.01, description: "The most the calls may spend in a calendar month (UTC), in US dollars" }
+        zero_retention: { type: boolean, description: "Only providers that keep nothing (OpenRouter's zero data retention); some models then have no provider" }
+        region: { type: string, enum: [global, eu], description: "global: openrouter.ai; eu: eu.openrouter.ai, which keeps prompts and answers in Europe and needs OpenRouter's Business plan" }
+        usage:
+          type: object
+          additionalProperties: false
+          required: [month, spent_usd, actions, renews_on]
+          properties:
+            month: { type: string, description: "YYYY-MM, UTC" }
+            spent_usd: { type: number, minimum: 0 }
+            actions: { type: integer, minimum: 0 }
+            renews_on: { type: string, format: date, description: "The first day of the next month, when the cap starts again" }
+        status:
+          type: object
+          additionalProperties: false
+          required: [last_error, last_error_at]
+          properties:
+            last_error: { type: [string, "null"], enum: [providerKey, providerCredits, modelUnavailable, null], description: "providerKey: OpenRouter refused the key, replace it; providerCredits: the OpenRouter credits are used up; modelUnavailable: the model is no longer offered, pick another" }
+            last_error_at: { type: [string, "null"], format: date-time }
+        version: { type: integer, minimum: 0, description: "0 while nothing was ever set" }
+        updated_at: { type: [string, "null"], format: date-time }
+        updated_by: { type: [string, "null"] }
+    TenantAiUpdate:
+      type: object
+      additionalProperties: false
+      description: "Each field changes only when given"
+      properties:
+        key: { type: string, maxLength: 300, writeOnly: true, description: "An OpenRouter API key (sk-or-…); checked with OpenRouter, kept sealed, never answered" }
+        model: { type: string, maxLength: 200, description: "An OpenRouter text model slug, such as mistralai/mistral-small-2603 (tenant_ai.models)" }
+        monthly_cap_usd: { type: number, description: "US dollars, 0.01 to 100000, at most two decimals; required, so never null" }
+        zero_retention: { type: boolean }
+        region: { type: string, description: "global or eu" }
+    AiModelList:
+      type: object
+      additionalProperties: false
+      required: [object, data]
+      properties:
+        object: { type: string, enum: [list] }
+        data:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [object, id, name, provider, prompt_usd_per_million, completion_usd_per_million, context_length]
+            properties:
+              object: { type: string, enum: [ai_model] }
+              id: { type: string, description: "The slug, for tenant_ai.update's model" }
+              name: { type: string }
+              provider: { type: string, description: "The model's maker" }
+              prompt_usd_per_million: { type: number, minimum: 0, description: "US dollars per million input tokens" }
+              completion_usd_per_million: { type: number, minimum: 0, description: "US dollars per million output tokens" }
+              context_length: { type: [integer, "null"] }
+    AiTextInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, description: "The text to work on: never stored, never logged" }
+    AiTranslateInput:
+      type: object
+      additionalProperties: false
+      required: [text, target_language]
+      properties:
+        text: { type: string, description: "The text to translate: never stored, never logged" }
+        target_language: { type: string, maxLength: 35, description: "The language to translate into, as a BCP 47 tag (en, de, pt-BR)" }
+    AiRewriteInput:
+      type: object
+      additionalProperties: false
+      required: [text, style]
+      properties:
+        text: { type: string, description: "The text to rewrite: never stored, never logged" }
+        style: { type: string, enum: [shorter, friendlier, formal, fix] }
+    AiDraftReplyInput:
+      type: object
+      additionalProperties: false
+      required: [text, instruction]
+      properties:
+        text: { type: string, description: "The email replied to: never stored, never logged" }
+        instruction: { type: string, description: "What the reply should say, at most 1,000 characters" }
+    AiResult:
+      type: object
+      additionalProperties: false
+      required: [object, operation, model, text, chars_in, chars_out, cost_usd]
+      properties:
+        object: { type: string, enum: [ai_result] }
+        operation: { type: string, enum: [translate, rewrite, summarize, draft_reply, suggest_subject] }
+        model: { type: string, description: "The tenant's OpenRouter model that answered" }
+        text: { type: [string, "null"], description: "The answer as plain text, never HTML; null for suggest_subject" }
+        detected_language: { type: [string, "null"], description: "translate only: the language the text was written in, as the model named it" }
+        subjects: { type: array, maxItems: 3, items: { type: string }, description: "suggest_subject only" }
+        chars_in: { type: integer, minimum: 0 }
+        chars_out: { type: integer, minimum: 0 }
+        cost_usd: { type: number, minimum: 0, description: "What this call cost at OpenRouter, added to this month's spend" }
     Microsoft365AppTestInput:
       type: object
       additionalProperties: false

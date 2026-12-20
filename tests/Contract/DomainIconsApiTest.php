@@ -346,10 +346,16 @@ final class DomainIconsApiTest extends AppTestCase
         self::assertStringNotContainsString('decrypt', $settings);
         self::assertStringNotContainsString('Encryptor', $settings);
         $service = (string) file_get_contents("$root/src/MailServer/DomainIcons/DomainIconService.php");
-        self::assertSame(1, substr_count($service, '->decrypt('));
+        self::assertSame(0, substr_count($service, '->decrypt('));
+        // a tenant's key in keyForMailServer, the operator key (#1498) in operatorKeyForMailServer, and nowhere else
+        self::assertSame(2, substr_count($service, '->open('), 'through the shared TenantSecret (#1465)');
         self::assertSame(1, preg_match('/function keyForMailServer\(.*?\n    }\n/s', $service, $method));
-        self::assertStringContainsString('->decrypt(', $method[0]);
-        self::assertSame(1, substr_count((string) file_get_contents("$root/src/MailServer/InternalApi.php"), 'keyForMailServer('));
+        self::assertSame(1, substr_count($method[0], '->open('));
+        self::assertSame(1, preg_match('/function operatorKeyForMailServer\(.*?\n    }\n/s', $service, $operator));
+        self::assertSame(1, substr_count($operator[0], '->open('));
+        $internal = (string) file_get_contents("$root/src/MailServer/InternalApi.php");
+        self::assertSame(1, preg_match_all('/(?<![A-Za-z])keyForMailServer\(/', $internal));
+        self::assertSame(1, substr_count($internal, 'operatorKeyForMailServer('));
     }
 
     public function testADeletedTenantCannotTurnItOnButCanRemoveItsKey(): void

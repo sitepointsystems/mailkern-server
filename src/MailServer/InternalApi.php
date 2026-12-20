@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mailkern\MailServer;
 
+use Mailkern\Ai\AiJmap;
 use Mailkern\Api\OpenApi;
 use Mailkern\Api\SchemaValidator;
 use Mailkern\Auth\ApiKeyAuthenticator;
@@ -33,7 +34,8 @@ use Mailkern\Tenancy\Scope;
  * - Every call carries the service token (MAILSERVER_SERVICE_TOKEN), compared in constant time. Without a token the
  *   internal API does not exist.
  * - Bodies are JSON of at most 16 KiB, checked against the schema before anything else happens; the one exception is
- *   the outbound call (M2.3), whose body is the message itself, at most 10 MiB. A refusal never repeats a password;
+ *   the outbound call (M2.3), whose body is the message itself, at most 10 MiB, and an AI assist call (#1467), at most
+ *   512 KiB because its text may be a whole thread. A refusal never repeats a password;
  *   nothing here logs an address, a password or a message.
  */
 final class InternalApi
@@ -41,6 +43,11 @@ final class InternalApi
     public const int DEFAULT_PORT = 8081;
     public const int MIN_TOKEN = 32;
     public const int MAX_BODY = 16384;
+    /**
+     * An AI assist call (#1467): its text is up to 60,000 characters (a thread to summarise), up to four bytes each in
+     * UTF-8 and six where JSON escapes it, with the instruction and the envelope beside it.
+     */
+    public const int MAX_AI_BODY = 524288;
 
     private Router $router;
 
@@ -66,6 +73,10 @@ final class InternalApi
         private readonly ?LinkedAccountPull $linkedPull = null,
         /** The domain icons from logo.dev (#1425): a tenant's key for mk-mail's lookups. */
         private readonly ?DomainIconService $domainIcons = null,
+        /** AI assist over a mailbox's JMAP session (#1467); null where it is not wired. */
+        private readonly ?AiJmap $ai = null,
+        /** The change feed (#1548): what changed, for mk-mail to drop its cached answers. */
+        private readonly ?MailChanges $changes = null,
     ) {
         if (strlen($token) < self::MIN_TOKEN || preg_match('/^[\x21-\x7e]+$/', $token) !== 1) {
             throw new ConfigException('MAILSERVER_SERVICE_TOKEN must be at least ' . self::MIN_TOKEN . ' printable characters without spaces (generate with: openssl rand -hex 32).');
@@ -129,11 +140,18 @@ final class InternalApi
                 ? Problem::response(404, 'unavailable', 'Not available', 'This installation has no mail server to test linked accounts with.')
                 : Response::json(200, $this->linkedAccounts->offer()),
             'internalLinkedAccountsCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalLinkedAccountsCall', fn (\stdClass $b): Response => $this->linkedAccountsCall($b)),
+            'internalAiCapability' => fn (Request $r, array $p): Response => $this->web($r, 'internalAiCapability', fn (\stdClass $b): Response => Response::json(200, [
+                'capability' => $this->ai?->capability($this->jmapMailbox($b->mailbox, 'may_not_use_ai', 'This mailbox may not use AI assist.')),
+            ])->withHeader('Cache-Control', 'no-store')),
+            'internalAiCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalAiCall', fn (\stdClass $b): Response => $this->aiCall($b), self::MAX_AI_BODY),
             'internalLinkedAccountsPull' => fn (Request $r, array $p): Response => Response::json(200, ['linked_accounts' => $this->linkedPull?->listed() ?? []]),
             'internalLinkedAccountSecret' => fn (Request $r, array $p): Response => $this->linkedSecret((string) $p['id']),
             'internalDomainIconKey' => fn (Request $r, array $p): Response => $this->domainIconKey((string) $p['tenant']),
             'internalDomainIconTenants' => fn (Request $r, array $p): Response => Response::json(200, ['tenants' => $this->domainIcons?->tenantsForMailServer() ?? []])->withHeader('Cache-Control', 'no-store'),
             'internalDomainIconStatus' => fn (Request $r, array $p): Response => $this->web($r, 'internalDomainIconStatus', fn (\stdClass $b): Response => $this->domainIconStatus((string) $p['tenant'], $b)),
+            'internalDomainIconOperatorKey' => fn (Request $r, array $p): Response => $this->domainIconKey(null),
+            'internalDomainIconOperatorStatus' => fn (Request $r, array $p): Response => $this->web($r, 'internalDomainIconOperatorStatus', fn (\stdClass $b): Response => $this->domainIconStatus(null, $b)),
+            'internalChanges' => fn (Request $r, array $p): Response => $this->changes($r),
             'internalLinkedAccountPause' => fn (Request $r, array $p): Response => $this->web($r, 'internalLinkedAccountPause', fn (\stdClass $b): Response => $this->linkedPull === null
                 ? Problem::response(404, 'not_found', 'Not found', 'There is no such linked account.')
                 : Response::json(200, $this->linkedPull->pause((string) $p['id'], (string) $b->reason))),
@@ -215,10 +233,10 @@ final class InternalApi
      *
      * @param \Closure(\stdClass): Response $do
      */
-    private function web(Request $r, string $operation, \Closure $do): Response
+    private function web(Request $r, string $operation, \Closure $do, int $max = self::MAX_BODY): Response
     {
-        if (strlen($r->body) > self::MAX_BODY) {
-            return Problem::response(413, 'too_large', 'Too large', 'The body is larger than 16 KiB.');
+        if (strlen($r->body) > $max) {
+            return Problem::response(413, 'too_large', 'Too large', 'The body is larger than ' . intdiv($max, 1024) . ' KiB.');
         }
         if (!$r->isJson()) {
             return Problem::response(415, 'unsupported_media_type', 'Unsupported media type', 'Send the body as application/json.');
@@ -247,15 +265,40 @@ final class InternalApi
         if ($this->linkedAccounts === null) {
             return Problem::response(404, 'unavailable', 'Not available', 'This installation has no mail server to test linked accounts with.');
         }
-        $m = $b->mailbox;
+        $owner = $this->jmapMailbox($b->mailbox, 'may_not_link', 'This mailbox may not link accounts.');
+        $args = json_decode((string) json_encode($b->arguments), true);
+        return Response::json(200, $this->linkedAccounts->call($owner, (string) $b->method, is_array($args) ? $args : []));
+    }
+
+    /**
+     * An AI assist method of a mailbox's own JMAP session (#1467): the mailbox is checked as for linked accounts, then
+     * it is the actor, and AiJmap runs the method with its own tenant's key only. The answer is the method's response or
+     * its method error; the text sent is in no answer but the method's own, no log line and no audit entry, and a refusal
+     * of the body names only pointers and codes.
+     */
+    private function aiCall(\stdClass $b): Response
+    {
+        if ($this->ai === null) {
+            return Problem::response(404, 'unavailable', 'Not available', 'This installation has no AI assist.');
+        }
+        $owner = $this->jmapMailbox($b->mailbox, 'may_not_use_ai', 'This mailbox may not use AI assist.');
+        $args = json_decode((string) json_encode($b->arguments), true);
+        return Response::json(200, $this->ai->call($owner, (string) $b->method, is_array($args) ? $args : []));
+    }
+
+    /**
+     * The mailbox that signed in to JMAP, as mk-mail names it by its address and store ids (#1060, #1467): they must name
+     * the same live mailbox, of kind user (a shared one never signs in), active, in an active tenant, with JMAP on.
+     * Anything else is 403 with $code.
+     */
+    private function jmapMailbox(\stdClass $m, string $code, string $detail): Actor
+    {
         $mailbox = $this->directory->mailbox((string) $m->address);
         if ($mailbox === null || $mailbox->shared || $mailbox->storeId !== (string) $m->store->mailbox || $mailbox->tenantStoreId !== (string) $m->store->tenant
             || !$mailbox->tenantActive || $mailbox->state !== 'active' || !in_array('jmap', $mailbox->protocols, true)) {
-            throw Failure::forbidden('may_not_link', 'This mailbox may not link accounts.');
+            throw Failure::forbidden($code, $detail);
         }
-        $owner = Actor::mailbox($mailbox->id, $mailbox->publicId, $mailbox->address, $mailbox->tenantId, $mailbox->tenantPublicId);
-        $args = json_decode((string) json_encode($b->arguments), true);
-        return Response::json(200, $this->linkedAccounts->call($owner, (string) $b->method, is_array($args) ? $args : []));
+        return Actor::mailbox($mailbox->id, $mailbox->publicId, $mailbox->address, $mailbox->tenantId, $mailbox->tenantPublicId);
     }
 
     /** @return array{id: string, name: string, last_used_at: ?string, created_at: string} an app password as mk-mail shows it */
@@ -317,6 +360,26 @@ final class InternalApi
             throw Failure::field('/limit', 'out_of_range', 'limit is a whole number from 1 to 100.');
         }
         return Response::json(200, ['entries' => $this->directory->tenantDirectory($tenant, trim($q), (int) $limit)]);
+    }
+
+    /**
+     * The change feed (#1548): the changes after the cursor `after` (or `latest`: none, and the head to start from),
+     * at most `limit` (1 to 500, default 500). Nothing here is logged; the answer is never cached.
+     */
+    private function changes(Request $r): Response
+    {
+        if ($this->changes === null) {
+            return Problem::response(404, 'not_found', 'Not found', 'This installation has no change feed.');
+        }
+        $after = $r->query['after'] ?? null;
+        if (!is_string($after) || ($after !== 'latest' && preg_match('/^(?:0|[1-9][0-9]{0,17})$/', $after) !== 1)) {
+            throw Failure::field('/after', 'invalid', 'after is a cursor from an earlier answer (next_cursor), or latest.');
+        }
+        $limit = $r->query['limit'] ?? (string) MailChanges::MAX_LIMIT;
+        if (!is_string($limit) || preg_match('/^[1-9][0-9]{0,2}$/', $limit) !== 1 || (int) $limit > MailChanges::MAX_LIMIT) {
+            throw Failure::field('/limit', 'out_of_range', 'limit is a whole number from 1 to ' . MailChanges::MAX_LIMIT . '.');
+        }
+        return Response::json(200, $this->changes->feed($after === 'latest' ? null : (int) $after, (int) $limit))->withHeader('Cache-Control', 'no-store');
     }
 
     /**
@@ -563,25 +626,33 @@ final class InternalApi
         return Response::json(200, $secret)->withHeader('Cache-Control', 'no-store');
     }
 
-    /** A tenant's logo.dev key for the domain icon lookups (#1425); never cached by anything between. */
-    private function domainIconKey(string $tenant): Response
+    /**
+     * A tenant's logo.dev key for the domain icon lookups (#1425), or with null the platform operator's (#1498); never
+     * cached by anything between.
+     */
+    private function domainIconKey(?string $tenant): Response
     {
-        $key = $this->domainIcons?->keyForMailServer($tenant);
+        $key = $tenant === null ? $this->domainIcons?->operatorKeyForMailServer() : $this->domainIcons?->keyForMailServer($tenant);
         if ($key === null) {
-            return Problem::response(404, 'no_key', 'No key', 'This tenant has no domain icon lookups to run now, or keeps no logo.dev key.');
+            return Problem::response(404, 'no_key', 'No key', $tenant === null
+                ? 'There is no operator key to run with now: none is set, it is off, or logo.dev refused it.'
+                : 'This tenant has no domain icon lookups to run now, or keeps no logo.dev key.');
         }
         return Response::json(200, ['key' => $key])->withHeader('Cache-Control', 'no-store');
     }
 
-    /** What a run of the domain icon lookups found (#1480): the body is checked against the schema already. */
-    private function domainIconStatus(string $tenant, \stdClass $b): Response
+    /**
+     * What a run of the domain icon lookups found (#1480), for a tenant, or with null for the operator key (#1498):
+     * the body is checked against the schema already.
+     */
+    private function domainIconStatus(?string $tenant, \stdClass $b): Response
     {
         $account = isset($b->account) && $b->account instanceof \stdClass ? [
             'credits_remaining' => $b->account->credits_remaining,
             'monthly_allowance' => $b->account->monthly_allowance,
             'renews_at' => $b->account->renews_at,
         ] : null;
-        $kept = $this->domainIcons?->reportFromMailServer($tenant, [
+        $report = [
             'icons_found' => (int) $b->icons_found,
             'domains_without_logo' => (int) $b->domains_without_logo,
             'spent' => (int) $b->spent,
@@ -589,9 +660,10 @@ final class InternalApi
             'paused_until' => $b->paused_until,
             'paused_reason' => $b->paused_reason,
             'account' => $account,
-        ]) ?? false;
+        ];
+        $kept = ($tenant === null ? $this->domainIcons?->reportOperatorFromMailServer($report) : $this->domainIcons?->reportFromMailServer($tenant, $report)) ?? false;
         if (!$kept) {
-            return Problem::response(404, 'not_found', 'Not found', 'This tenant has no domain icon setting.');
+            return Problem::response(404, 'not_found', 'Not found', $tenant === null ? 'There is no operator domain icon setting.' : 'This tenant has no domain icon setting.');
         }
         return Response::empty();
     }

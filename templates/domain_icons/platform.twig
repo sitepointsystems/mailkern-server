@@ -1,0 +1,91 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# Domain icons of the platform (#1498): the operator's logo.dev key (never shown back), which every tenant that turns domain icons on without a key of its own runs on, with the monthly caps of that shared account. Platform operators only (platform_domain_icons.*). #}
+{% block content %}
+  {{ ui.page_header('Domain icons', 'One logo.dev account for every tenant that turns domain icons on without a key of its own. Those tenants share one store of icons, one monthly cap and one cost: an icon found for one is not looked up again for another.', null, null) }}
+
+  <section class="card mb-6" aria-labelledby="h-operator-key" data-operator-icons data-active="{{ settings.active ? 'yes' : 'no' }}">
+    <div class="card-body">
+      <h2 id="h-operator-key" class="mb-1">The operator key</h2>
+      <p class="muted mb-4 text-sm" data-icons-state>
+        {% if settings.active %}
+          On. {{ settings.tenants_on_key }} {{ settings.tenants_on_key == 1 ? 'tenant runs' : 'tenants run' }} on this account.
+        {% elseif settings.enabled and settings.key.refused_at %}
+          On, but logo.dev refused the key on {{ settings.key.refused_at|when }}. Nothing is looked up for the tenants on it until you replace it.
+        {% elseif settings.enabled %}
+          On, but nothing is looked up until you add the logo.dev key.
+        {% else %}
+          Off. A tenant needs a logo.dev key of its own to get icons.
+        {% endif %}
+      </p>
+
+      <div class="alert-info mb-4 text-sm" data-privacy>
+        <p>A tenant is on this account only once its own owners turn domain icons on; a tenant with the switch off sends nothing to logo.dev. A tenant with a key of its own keeps its own store and its own account. Each tenant is shown only the icons of its own senders and contacts, never what another tenant gets mail from.</p>
+        <p class="mt-2" data-attribution>On logo.dev's free Community plan, commercial use needs a public link to logo.dev on your website (<a class="underline" href="https://www.logo.dev/docs/platform/attribution" target="_blank" rel="noopener noreferrer">their rules</a>). Paid plans need none.</p>
+      </div>
+
+      {% if errors[''] is defined %}<p class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</p>{% endif %}
+
+      <dl class="mb-4 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-icons-status>
+        <div><dt class="muted">Key</dt><dd data-key-state>{% if settings.key.set %}A key is set, since {{ settings.key.set_at|when }}{% if settings.key.set_by %}, by {{ settings.key.set_by }}{% endif %}.{% else %}No key is set.{% endif %}</dd></div>
+        {% if settings.account %}<div><dt class="muted">logo.dev account</dt><dd data-account>{{ settings.account.plan ? settings.account.plan|capitalize ~ ' plan' : 'Plan unknown' }}{% if settings.account.credits_remaining is not null %}, {{ settings.account.credits_remaining }} credits left{% endif %}{% if settings.account.renews_at %}, renewed {{ settings.account.renews_at|when }}{% endif %}</dd></div>{% endif %}
+        <div><dt class="muted">Tenants on the key</dt><dd data-tenants-on-key>{{ settings.tenants_on_key }}</dd></div>
+        <div><dt class="muted">Last run</dt><dd data-last-run>{{ settings.status.last_run_at ? settings.status.last_run_at|when : 'Not yet' }}</dd></div>
+        <div><dt class="muted">In the shared store</dt><dd data-found>{{ settings.status.icons_found }} icons, {{ settings.status.domains_without_logo }} domains without a logo</dd></div>
+        {% if settings.source == 'cdn_test' %}
+        <div><dt class="muted">CDN requests this month</dt><dd data-requests-spent>{{ settings.status.requests_this_month }}{% if settings.monthly_request_cap is not null %} of {{ settings.monthly_request_cap }}{% endif %}</dd></div>
+        {% else %}
+        <div><dt class="muted">Credits spent this month</dt><dd data-credits-spent>{{ settings.status.credits_spent_this_month }}{% if settings.monthly_credit_cap is not null %} of {{ settings.monthly_credit_cap }}{% endif %}</dd></div>
+        {% endif %}
+        {% if settings.status.paused_until %}<div><dt class="muted">Paused</dt><dd data-paused="{{ settings.status.paused_reason }}">Until {{ settings.status.paused_until|when }}: {{ {'cap': 'the monthly cap is reached', 'rate': "logo.dev's rate limit is reached", 'backoff': 'logo.dev could not be reached'}[settings.status.paused_reason] ?? 'the credits are used up' }}</dd></div>{% endif %}
+      </dl>
+
+      <form method="post" action="{{ base }}" novalidate data-icons-form>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <input type="hidden" name="_version" value="{{ version }}">
+        <div class="field" data-field="enabled">
+          <label class="flex items-center gap-2 font-normal"><input type="checkbox" name="enabled" value="1" {{ form.enabled ? 'checked' : '' }} aria-describedby="h-enabled"> Serve the tenants without a key of their own</label>
+          <p class="muted mt-1 text-xs" id="h-enabled">Off, those tenants look nothing up; the icons already found stay shown to them.</p>
+          <p class="field-error" data-error-for="enabled" {{ errors.enabled is defined ? '' : 'hidden' }}>{{ errors.enabled ?? '' }}</p>
+        </div>
+        <fieldset class="field" data-field="source">
+          <legend>Where the icons come from</legend>
+          <label class="flex items-center gap-2 font-normal"><input type="radio" name="source" value="api" {{ form.source == 'cdn_test' ? '' : 'checked' }}> The logo.dev API, with the secret key (sk_)</label>
+          <label class="mt-1 flex items-center gap-2 font-normal"><input type="radio" name="source" value="cdn_test" {{ form.source == 'cdn_test' ? 'checked' : '' }} aria-describedby="h-cdn"> The logo.dev CDN, with the publishable key (pk_)</label>
+          <p class="alert-warning mt-2 text-xs" id="h-cdn" data-cdn-warning>Test mode. logo.dev's fair use page does not allow a server to fetch CDN images. Use it only with your own account while testing.</p>
+          <p class="field-error" data-error-for="source" {{ errors.source is defined ? '' : 'hidden' }}>{{ errors.source ?? '' }}</p>
+        </fieldset>
+        <div class="field" data-field="key">
+          {% set kind = form.source == 'cdn_test' ? 'publishable key' : 'secret key' %}
+          <label for="f-key">{{ settings.key.set ? 'Replace the logo.dev ' ~ kind : 'logo.dev ' ~ kind }}</label>
+          <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="{{ form.source == 'cdn_test' ? 'pk_…' : 'sk_…' }}" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
+          <p class="muted mt-1 text-xs" id="h-key">From the <a class="underline" href="https://www.logo.dev/dashboard/api-keys" target="_blank" rel="noopener noreferrer">logo.dev dashboard</a> of the account the platform pays for. It is checked with logo.dev and kept sealed; it is never shown again. {% if settings.key.set %}Leave it empty to keep the key you have.{% endif %}</p>
+          <p class="field-error" id="e-key" data-error-for="key" {{ errors.key is defined ? '' : 'hidden' }}>{{ errors.key ?? '' }}</p>
+        </div>
+        <div class="field" data-field="monthly_credit_cap">
+          <label for="f-cap">Monthly credit cap, for all the tenants on the key together</label>
+          <input id="f-cap" name="monthly_credit_cap" type="text" inputmode="numeric" maxlength="9" autocomplete="off" value="{{ form.monthly_credit_cap }}" aria-describedby="h-cap{{ errors.monthly_credit_cap is defined ? ' e-cap' : '' }}"{% if errors.monthly_credit_cap is defined %} aria-invalid="true"{% endif %}>
+          <p class="muted mt-1 text-xs" id="h-cap">The most logo.dev API credits Mailkern spends in a month on this account; a logo costs 2. Empty is up to what logo.dev allows.</p>
+          <p class="field-error" id="e-cap" data-error-for="monthly_credit_cap" {{ errors.monthly_credit_cap is defined ? '' : 'hidden' }}>{{ errors.monthly_credit_cap ?? '' }}</p>
+        </div>
+        <div class="field" data-field="monthly_request_cap">
+          <label for="f-rcap">Monthly CDN request cap (test mode)</label>
+          <input id="f-rcap" name="monthly_request_cap" type="text" inputmode="numeric" maxlength="9" autocomplete="off" value="{{ form.monthly_request_cap }}" aria-describedby="h-rcap{{ errors.monthly_request_cap is defined ? ' e-rcap' : '' }}"{% if errors.monthly_request_cap is defined %} aria-invalid="true"{% endif %}>
+          <p class="muted mt-1 text-xs" id="h-rcap">The most img.logo.dev requests in a month in the CDN test mode. Empty is up to what logo.dev allows.</p>
+          <p class="field-error" id="e-rcap" data-error-for="monthly_request_cap" {{ errors.monthly_request_cap is defined ? '' : 'hidden' }}>{{ errors.monthly_request_cap ?? '' }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn-primary" data-save>Save</button>
+        </div>
+      </form>
+      {% if settings.key.set %}
+        <form method="post" action="{{ base }}/key-remove" class="mt-3" data-key-remove-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <button class="btn-ghost" data-key-remove>Remove the key</button>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

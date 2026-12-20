@@ -46,6 +46,10 @@ final class MessagesApiTest extends AppTestCase
         self::assertStringNotContainsString('secret@example.net', $stored);
         self::assertMatchesRegularExpression('/^Date: .+\r\nMessage-ID: <sub_[0-9A-Z]{26}@news-published\.example>\r\nFrom: News/', $stored, 'the missing headers are added in front');
 
+        // #872: each recipient's domain is kept as a keyed hash beside the address hash, filled on send, never in clear.
+        $domains = $this->db->rows('SELECT to_domain_hash FROM messages WHERE tenant_id = ?', [$tenant->id]);
+        self::assertSame(array_fill(0, 3, $this->services->lookupHasher()->domain('example.org')), array_column($domains, 'to_domain_hash'));
+
         $got = $this->http('GET', "$base/{$a['id']}", $admin);
         self::assertSame(200, $got->status);
         $this->assertMatchesResponseSchema('messages.get', 200, $got->body);

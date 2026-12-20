@@ -27,10 +27,25 @@ final class FakeMailboxData implements MailboxData
         $this->answers[$call][] = ['status' => $status, 'body' => $body];
     }
 
+    /**
+     * The usage calls (#945), kept apart from $calls: every mailbox page asks for them, and the other tests follow
+     * only their own calls. Each takes the next answer queued for it, else $usageResponder's, else 503 (not known).
+     *
+     * @var list<array{0: string, 1: array<string, mixed>}>
+     */
+    public array $usageCalls = [];
+    /** @var ?\Closure(array<string, mixed>): array{status: int, body: array<string, mixed>} */
+    public ?\Closure $usageResponder = null;
+
     public function post(string $call, array $body): array
     {
         if ($this->fail) {
             throw new MailServerUnavailable('The fake mail server is down.');
+        }
+        if ($call === \Mailkern\MailServer\MailboxUsage::CALL) {
+            $this->usageCalls[] = [$call, $body];
+            $queued = isset($this->answers[$call]) ? array_shift($this->answers[$call]) : null;
+            return $queued ?? ($this->usageResponder !== null ? ($this->usageResponder)($body) : ['status' => 503, 'body' => ['error' => 'store_unavailable']]);
         }
         $this->calls[] = [$call, $body];
         $answer = isset($this->answers[$call]) ? array_shift($this->answers[$call]) : null;

@@ -175,6 +175,12 @@ final class Connection
         }
     }
 
+    /** Whether a transaction(...) of this connection is running. */
+    public function inTransaction(): bool
+    {
+        return $this->depth > 0;
+    }
+
     public function now(): string
     {
         return $this->clock->now()->format('Y-m-d H:i:s.v');

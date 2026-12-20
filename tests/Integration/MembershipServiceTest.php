@@ -80,7 +80,7 @@ final class MembershipServiceTest extends AppTestCase
     {
         $tenant = $this->tenant();
         $this->member($tenant, 'owner');
-        $limited = $this->key($tenant, [Scope::MEMBERS_READ, Scope::MEMBERS_WRITE, Scope::MEMBERS_DELETE, Scope::API_KEYS_READ, Scope::AUDIT_READ, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::MESSAGES_READ, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ]);
+        $limited = $this->key($tenant, [Scope::MEMBERS_READ, Scope::MEMBERS_WRITE, Scope::MEMBERS_DELETE, Scope::API_KEYS_READ, Scope::AUDIT_READ, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::MESSAGES_READ, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ, Scope::MAIL_TRACES_READ, Scope::QUARANTINE_READ]);
         $service = $this->services->membershipService();
 
         $viewer = $service->create($limited['actor'], $tenant->publicId, ['email' => $this->plainUser('v@example.com')->email, 'role' => 'viewer']);

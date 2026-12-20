@@ -267,6 +267,15 @@ final class TenantDashboard
         $count = $mailDomains === null ? count($rows) : array_sum(array_map(static fn (array $d): int => (int) $d['mailbox_count'], $mailDomains));
         $paused = [];
         $sendingPaused = [];
+        // the fullest mailbox against its quota (#945): only mailboxes with a quota and a known use count
+        $fullest = null;
+        foreach ($rows as $m) {
+            $percent = is_array($m['usage'] ?? null) ? ($m['usage']['percent'] ?? null) : null;
+            if (is_int($percent) && ($fullest === null || $percent > $fullest['percent'])) {
+                $fullest = ['address' => (string) $m['address'], 'href' => "$base/mailboxes/" . rawurlencode((string) $m['id']), 'percent' => $percent,
+                    'bytes' => (int) $m['usage']['bytes'], 'messages' => (int) $m['usage']['messages'], 'quota' => (array) $m['quota']];
+            }
+        }
         foreach ($rows as $m) {
             $entry = ['address' => (string) $m['address'], 'href' => "$base/mailboxes/" . rawurlencode((string) $m['id']), 'reason' => $m['sending_paused_reason'] ?? null];
             if ($m['state'] === 'paused') {
@@ -280,6 +289,7 @@ final class TenantDashboard
             'count' => max($count, count($rows)),
             'paused' => $paused,
             'sending_paused' => $sendingPaused,
+            'fullest' => $fullest,
             'partial' => $more,
             'read' => count($rows),
             'href' => "$base/mailboxes",

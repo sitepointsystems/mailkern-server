@@ -121,8 +121,11 @@ final class MessageRepository extends ResourceRepository
         return $this->encryptor->decrypt((string) $row['mime_encrypted'], (string) $row['public_id']);
     }
 
-    /** One recipient of a submission; the address is sealed to the new row's public id in the same transaction. */
-    public function addMessage(int $tenantId, int $bodyId, ?int $domainId, ?int $connectionId, string $from, string $to, string $toHash, string $subject, array $tags, string $state, ?string $reason, ?string $scheduledAt, Actor $actor): Message
+    /**
+     * One recipient of a submission; the address is sealed to the new row's public id in the same transaction. $toHash
+     * and $toDomainHash are the keyed hashes of the canonical address and of its domain (#872), for the search.
+     */
+    public function addMessage(int $tenantId, int $bodyId, ?int $domainId, ?int $connectionId, string $from, string $to, string $toHash, string $toDomainHash, string $subject, array $tags, string $state, ?string $reason, ?string $scheduledAt, Actor $actor): Message
     {
         $created = $this->create([
             'body_id' => $bodyId,
@@ -131,6 +134,7 @@ final class MessageRepository extends ResourceRepository
             'from_email' => $from,
             'to_email_encrypted' => '',
             'to_email_hash' => $toHash,
+            'to_domain_hash' => $toDomainHash,
             'subject' => mb_substr($subject, 0, 998),
             'tags' => $tags === [] ? null : Json::encode($tags),
             'state' => $state,

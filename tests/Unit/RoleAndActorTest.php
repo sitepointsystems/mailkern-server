@@ -21,6 +21,12 @@ final class RoleAndActorTest extends TestCase
             self::assertSame([], array_values(array_intersect(Role::scopes($role), [Scope::API_KEYS_DELETE, Scope::MEMBERS_WRITE, Scope::MEMBERS_DELETE])), $role);
         }
         self::assertNotContains(Scope::API_KEYS_WRITE, Role::scopes(Role::VIEWER));
+        // #873: members and viewers read the mail traces and the quarantine; releasing and deleting stay the owners'
+        foreach ([Role::MEMBER, Role::VIEWER] as $role) {
+            self::assertContains(Scope::MAIL_TRACES_READ, Role::scopes($role), $role);
+            self::assertContains(Scope::QUARANTINE_READ, Role::scopes($role), $role);
+            self::assertSame([], array_values(array_intersect(Role::scopes($role), [Scope::QUARANTINE_WRITE, Scope::QUARANTINE_DELETE, Scope::SPAM_WRITE])), $role);
+        }
         self::assertSame([], Role::scopes('admin'));
         self::assertSame(array_keys(Role::LABELS), Role::ALL);
     }

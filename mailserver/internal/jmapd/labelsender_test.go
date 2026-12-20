@@ -44,19 +44,32 @@ func appendFrom(t *testing.T, h *store.Handle, folder, from string, keywords ...
 	}
 }
 
-// waitRun asks Label/applyToSenderStatus until the account's run has ended, and returns it.
+// waitRun asks Label/applyToSenderStatus until the account's run has ended, and returns it. It waits until shortly
+// before the test's own deadline (go test -timeout), not a fixed time (#1429): a slow disk makes the test slow, not
+// failed, and a run that hangs still fails, with this message rather than the timeout's panic. Without a deadline
+// (-timeout 0) it waits as long as it takes.
 func waitRun(t *testing.T, ts *testServer) map[string]any {
 	t.Helper()
 	a := acct(mbOne)
-	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	deadline, ok := t.Deadline()
+	if ok {
+		deadline = deadline.Add(-waitRunMargin(time.Until(deadline)))
+	}
+	for ; !ok || time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		st := args(t, labelCall(t, ts, userOne, passOne, `["Label/applyToSenderStatus",{"accountId":"`+a+`"},"r"]`), 0, "Label/applyToSenderStatus")
 		run, _ := st["run"].(map[string]any)
 		if run != nil && run["running"] == false {
 			return run
 		}
 	}
-	t.Fatal("the run did not end")
+	t.Fatal("the run did not end before the test's deadline")
 	return nil
+}
+
+// waitRunMargin is the time waitRun leaves before the test's deadline, for the failure to be reported: a tenth of the
+// time left, at least a second and at most half a minute.
+func waitRunMargin(left time.Duration) time.Duration {
+	return min(max(left/10, time.Second), 30*time.Second)
 }
 
 // #1157 S5: the mail from an address, or a domain, is counted and labelled in every folder but Junk and Trash: the

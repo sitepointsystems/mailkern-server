@@ -45,7 +45,19 @@ final readonly class DomainIconSettings
         public ?string $updatedBy = null,
         public string $source = self::SOURCE_API,
         public ?int $monthlyRequestCap = self::DEFAULT_REQUEST_CAP,
+        /** @var list<string> the tenant's own "never look up" list (#1492): plain host names, never sent to logo.dev */
+        public array $neverLookUp = [],
+        /** Whether the tenant's lookups run on the platform operator's key and its shared store (#1498) */
+        public bool $sharedAccount = false,
     ) {
+    }
+
+    /** This setting, saying whether the tenant runs on the operator key (#1498). */
+    public function withSharedAccount(bool $shared): self
+    {
+        return new self($this->enabled, $this->keySet, $this->keySetAt, $this->keySetBy, $this->keyRefusedAt, $this->monthlyCreditCap,
+            $this->account, $this->status, $this->version, $this->updatedAt, $this->updatedBy, $this->source, $this->monthlyRequestCap,
+            $this->neverLookUp, $shared);
     }
 
     /** @param array<string, mixed>|null $row a row of tenant_domain_icons; key_sealed is only looked at for whether it is there */
@@ -87,7 +99,21 @@ final readonly class DomainIconSettings
             updatedBy: (string) $row['updated_by_label'],
             source: in_array($source, self::SOURCES, true) ? $source : self::SOURCE_API,
             monthlyRequestCap: array_key_exists('monthly_request_cap', $row) ? $int($row['monthly_request_cap']) : self::DEFAULT_REQUEST_CAP,
+            neverLookUp: self::lines($row['never_look_up'] ?? null),
         );
+    }
+
+    /**
+     * The never look up list as it is kept (#1492): one name a line; NULL is none.
+     *
+     * @return list<string>
+     */
+    public static function lines(mixed $stored): array
+    {
+        if ($stored === null) {
+            return [];
+        }
+        return array_values(array_filter(explode("\n", (string) $stored), static fn (string $d): bool => $d !== ''));
     }
 
     /** Whether mk-mail may look icons up for the tenant: switched on, with a key logo.dev has not refused. */
@@ -99,6 +125,21 @@ final readonly class DomainIconSettings
     public function cdnTest(): bool
     {
         return $this->source === self::SOURCE_CDN_TEST;
+    }
+
+    /**
+     * What platform_domain_icons.* answer for the operator key (#1498): as toApi() without a tenant, with how many
+     * tenants it serves. The key is only "set" or not.
+     *
+     * @return array<string, mixed>
+     */
+    public function toOperatorApi(int $tenantsOnKey, \DateTimeImmutable $now): array
+    {
+        $api = $this->toApi('', $now);
+        unset($api['tenant_id'], $api['never_look_up'], $api['shared_account']);
+        $api['object'] = 'platform_domain_icons';
+        $api['tenants_on_key'] = $tenantsOnKey;
+        return $api;
     }
 
     /**
@@ -115,6 +156,7 @@ final readonly class DomainIconSettings
             'tenant_id' => $tenantPublicId,
             'enabled' => $this->enabled,
             'active' => $this->active(),
+            'shared_account' => $this->sharedAccount,
             'source' => $this->source,
             'key' => [
                 'set' => $this->keySet,
@@ -124,6 +166,7 @@ final readonly class DomainIconSettings
             ],
             'monthly_credit_cap' => $this->monthlyCreditCap,
             'monthly_request_cap' => $this->monthlyRequestCap,
+            'never_look_up' => $this->neverLookUp,
             'account' => $this->account === null ? null : [
                 'plan' => $this->account['plan'],
                 'credits_remaining' => $this->account['credits_remaining'],

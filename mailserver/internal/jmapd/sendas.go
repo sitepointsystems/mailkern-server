@@ -27,6 +27,48 @@ import (
 //     address the account does not own gets, so it never tells whether a mailbox exists or shares something.
 //   - The submission path puts what was sent into that mailbox's Sent folder, records the send mode in the trace and
 //     logs who sent as whom; the control plane sends it as that mailbox (smtpd/sendas.go).
+//   - Every Identity has two vendor properties (work item #968), so a client tells these from the account's own:
+//     "mailkern:sendsFor", that mailbox's address (null for the account's own addresses, its aliases and a linked
+//     account), and "mailkern:accountId", that mailbox's accountId while it is an account of the session (it lets the
+//     session see a folder, shared.go), else null. Both are read-only: Identity/set accepts them only with the value
+//     they have. Send as and on behalf of need the same right, and the Email's Sender chooses between them, so there
+//     is no mode. mailkern:accountId follows the session's accounts, so a change of it is a change of the session
+//     state, not always of the Identity state.
+
+const (
+	propSendsFor        = "mailkern:sendsFor"
+	propSendsForAccount = "mailkern:accountId"
+)
+
+// sendsFor is mailkern:sendsFor: the address of the mailbox this Identity sends as, or nil for the account's own.
+func (i accountIdentity) sendsFor() any {
+	if !i.delegated {
+		return nil
+	}
+	return i.email
+}
+
+// sendsForAccount is mailkern:accountId: the accountId of the mailbox this Identity sends as while that is an account
+// of the session (accounts, from delegatedAccounts), else nil.
+func (i accountIdentity) sendsForAccount(accounts map[string]string) any {
+	if !i.delegated {
+		return nil
+	}
+	if id, ok := accounts[strings.ToLower(i.email)]; ok {
+		return id
+	}
+	return nil
+}
+
+// delegatedAccounts are the session's shared accounts (sharedAccounts), accountId by lower case address of their
+// mailbox.
+func (s *Server) delegatedAccounts(acc Account) map[string]string {
+	out := map[string]string{}
+	for _, m := range s.sharedAccounts(acc) {
+		out[strings.ToLower(m.owner.Address)] = m.id
+	}
+	return out
+}
 
 // delegatedIdentityID is the Identity id of a mailbox the account may send as.
 func delegatedIdentityID(address string) string {

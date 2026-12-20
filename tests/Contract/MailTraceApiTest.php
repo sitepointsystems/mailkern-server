@@ -486,16 +486,20 @@ final class MailTraceApiTest extends AppTestCase
         }
     }
 
-    public function testOnlyOwnersAndKeysWithTheScopeReadIt(): void
+    public function testTheTenantsPeopleAndKeysWithTheScopeReadIt(): void
     {
         [$a] = $this->threeTraces();
         $base = "/v1/tenants/{$a->publicId}/mail-traces";
         $other = $this->http('GET', $base, $this->key($a, [Scope::MAILBOXES_READ], 'Mailbox key')['secret']);
         self::assertSame(403, $other->status, $other->body);
         $this->assertMatchesResponseSchema('mail_traces.search', 403, $other->data());
+        // #873: members and viewers read the traces too, read only
         foreach (['member', 'viewer'] as $role) {
             $session = $this->signIn($this->member($a, $role, "$role@trace.example"));
-            self::assertSame(403, $this->httpAs($session, 'GET', $base)->status, $role);
+            $list = $this->httpAs($session, 'GET', $base);
+            self::assertSame(200, $list->status, $role);
+            $trace = (string) $list->data()['data'][0]['trace_id'];
+            self::assertSame(200, $this->httpAs($session, 'GET', "$base/" . rawurlencode($trace))->status, $role);
         }
         $owner = $this->signIn($this->member($a, 'owner', 'owner@trace.example'));
         self::assertSame(200, $this->httpAs($owner, 'GET', $base)->status);
