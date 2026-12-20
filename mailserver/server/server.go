@@ -712,6 +712,8 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		for _, l := range imaps {
 			l.server.SetSharing(sharing)
 		}
+		// How far the stored grants have moved to the format by mailbox (#1325): counts per tenant, in the log.
+		go sharing.ReportFormats(ctx)
 	}
 	// The learning filter (M6.2): each tenant's database scores its recipients' mail, and the users' Junk and
 	// Not-junk actions over IMAP and JMAP teach it, through one worker.
