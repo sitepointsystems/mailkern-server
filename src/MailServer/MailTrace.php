@@ -39,6 +39,8 @@ final class MailTrace
         'accepted', 'rejected', 'stored', 'quarantined', 'submitted', 'outbound_handed', 'flagged_spam', 'flagged_ham',
         // a copy never delivered: its mailbox was erased after the message was accepted for it (#1570)
         'discarded',
+        // a copy that waited past its deadline in the inbound spool, and its sender's notification (#1547)
+        'bounced',
     ];
 
     /** A user's Junk and Not-junk actions (M6.2): the learning filter's training signal, about one mailbox's copy. */

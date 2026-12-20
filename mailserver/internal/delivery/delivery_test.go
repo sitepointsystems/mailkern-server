@@ -55,6 +55,7 @@ type env struct {
 	now    time.Time
 	logs   *bytes.Buffer
 	logger *slog.Logger
+	rewire func() // sets the agent up again after a restart (bounce_test.go)
 }
 
 func setup(t *testing.T) *env {

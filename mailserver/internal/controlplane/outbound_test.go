@@ -79,6 +79,39 @@ func TestOutbound(t *testing.T) {
 	}
 }
 
+// #1547: a bounce names the full mailbox, sends an empty Mail-From and Mailkern-Bounce: 1; with a sender, a key or
+// without the mailbox it is not sent at all.
+func TestOutboundBounce(t *testing.T) {
+	f, c := newOutboundFake(t)
+	r := outboundReq()
+	r.From, r.Bounce = "", true
+	if _, err := c.Outbound(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if h := f.header; h.Get("Mailkern-Bounce") != "1" || h.Get("Mailkern-Account") != "one@mail.example.com" || h.Values("Mailkern-Mail-From") == nil || h.Get("Mailkern-Mail-From") != "" {
+		t.Fatalf("headers %v", h)
+	}
+	if _, err := c.Outbound(ctx, outboundReq()); err != nil || f.header.Values("Mailkern-Bounce") != nil {
+		t.Fatalf("%v %v", err, f.header)
+	}
+	withFrom := r
+	withFrom.From = "one@mail.example.com"
+	key := r
+	key.Account, key.APIKey = "", "key_01J00000000000000000000000"
+	noAccount := r
+	noAccount.Account = ""
+	plain := outboundReq()
+	plain.From = ""
+	for _, bad := range []OutboundRequest{withFrom, key, noAccount, plain} {
+		if _, err := c.Outbound(ctx, bad); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	if f.calls != 2 {
+		t.Fatalf("%d calls", f.calls)
+	}
+}
+
 // M2.8: a message an API key submitted names the key, not a mailbox.
 func TestOutboundForAnApiKey(t *testing.T) {
 	f, c := newOutboundFake(t)

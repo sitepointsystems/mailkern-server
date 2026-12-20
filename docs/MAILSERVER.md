@@ -256,7 +256,7 @@ Relational data stays in MariaDB as the house stack requires. The mail index is 
 
 - **The limits** are bytes and messages per mailbox, set in the control plane, with a default per tenant and an optional cap on the tenant's total.
 - **Tracking.** Usage is the sum over the folders' indexes, kept up to date with every change, so it is never recounted from disk.
-- **Inbound mail over quota** gets `452 4.2.2` at RCPT time (temporary, so the sender retries while the user cleans up). At delivery time the message waits in the spool for up to 3 days, then the sender gets a bounce (`5.2.2`).
+- **Inbound mail over quota** gets `452 4.2.2` at RCPT time (temporary, so the sender retries while the user cleans up). At delivery time the message waits in the spool for up to 3 days, then the sender gets a bounce (`5.2.2`; as built in #1547, see section 5, "Bounces and feedback"). Each recipient of a message waits on its own: a full mailbox does not hold back the others.
 - **IMAP APPEND and JMAP import over quota** answer `NO [OVERQUOTA]` (RFC 9208) and `overQuota`.
 - **The quarantine** has its own cap per tenant (section 4), separate from mailbox quotas.
 - **What a mailbox holds, in the control plane (#945).** mk-mail answers `POST /internal/v1/mailboxes/usage` on its internal port, with the service token (`mailserver/internal/usage`).
@@ -330,6 +330,7 @@ Relational data stays in MariaDB as the house stack requires. The mail index is 
 | `read` | protocol, mailbox; once per message per session, not per FETCH |
 | `moved`, `flagged_spam`, `flagged_ham` | from folder, to folder (the training signal of M6) |
 | `deleted` | expunged by user, by retention, or by tenant erasure |
+| `bounced` | a copy that waited past its deadline in the spool (#1547): mailbox when it has one, `status` (`5.2.2` or `5.1.1`), `reason` (`mailbox_full`, `unknown_recipient`), `sent` (`local`, `outbound`, `none`) and `why` when none |
 | `submitted` | from the submission listener: account, envelope, size, DKIM-signed with which selector |
 | `outbound_handed` | to the sending path: the Mailkern message id per recipient |
 | `outbound_result` | from the ledger: delivered, deferred, bounced, complained, with the provider's code |
@@ -567,6 +568,12 @@ It scores 1000, so the verdict is the tenant's top outcome whatever the threshol
 - **New: delivery reports for mailbox senders (M2).** When the ledger records a hard bounce, or a delay of more than 24 hours, for a message that came from a mailbox (not from an API key), the worker asks `mk-mail` to deliver a delivery status notification (RFC 3464, `multipart/report`) into that mailbox's Inbox. Mailbox users then see a bounce the way they expect. API senders keep getting webhooks and no bounce mail.
   - **As built (M2.5):** `mk-mail` fetches the waiting reports (`GET /internal/v1/reports` every 30 s) rather than being called, so a report waits in the control plane while `mk-mail` is down, and no new credential or address has to reach the PHP side. A report is made for a hard bounce, an SES rejection and a send the worker gave up on (`failed`), and for a delay seen 24 hours or more after sending (`delayed`), once per message and kind. Soft bounces are not reported: SES may still deliver.
 - **Complaints** stay webhook and suppression only. Mailbox senders are not told.
+- **The bounce after three days (#1547).** A copy that waited in the inbound spool because its mailbox stayed full, or whose address is no longer known here, expires three days after the message came. Its recipient is written into the entry's bounce record (`<id>.bounce`, tmp, fsync, rename) before anything is sent, and is never delivered afterwards, even when room frees. Once no other recipient of the entry is waiting, the sender gets one RFC 3464 notification naming every expired recipient (`5.2.2` mailbox full, `5.1.1` no longer exists here), and the entry goes.
+  - **Who gets one.** Only an authenticated envelope sender (a login here, or SPF pass for MAIL FROM, as the vacation reply); never the null sender, mail with `Auto-Submitted` other than `no`, or a `multipart/report`. Anyone else's copy is dropped with the trace event `bounced` and `sent: none`.
+  - **How it goes.** A sender with a mailbox here gets it in that Inbox from the null sender, through the inbound spool. Anyone else gets it through the full mailbox's tenant: `POST /internal/v1/outbound` with `Mailkern-Bounce: 1` and an empty `Mailkern-Mail-From`, sent from `MAILER-DAEMON@<the mailbox's mail domain>` and recorded as the system's (so a bounce of it makes no mailbox report). The mailbox's send limits and pause do not apply; the tenant's sending policy, verified domain and suppressions do. At most 100 such bounces per tenant an hour; past that the entry waits.
+  - **Said plainly:** RFC 3464 wants the null envelope sender `<>`. SES sets its own Return-Path, so a bounce sent through it has SES's envelope sender, not `<>`.
+  - **Failures.** A refusal for good (no sending connection, the sender suppressed) drops it with `sent: none`. A control plane that does not answer is tried again with the entry's pause, for 2 more days, then dropped.
+  - **The first deploy.** The spool writes a marker `.bounce-since` at its first start; deadlines count from it at the earliest, so nothing that waited before the deploy bounces in its first 3 days. The start log gives the count of entries already past 3 days, never an address.
 
 ### Replacing and removing Haraka
 
@@ -917,7 +924,7 @@ What is not in place:
 - **The mailbox-wide state counter is kept in memory** (M4.2), not in the index: after a restart JMAP clients resync their folder lists. A counter on disk is a later step if resyncs after deploys cost too much.
 - **No copy between folders** yet; it comes with the IMAP slice that needs COPY and MOVE (blobs are per mailbox, not shared, so a copy is a new file).
 - **No `mk-admin check` or `reindex`.** A damaged folder stops with an alarm and stays stopped; files left by a crash during a folder's deletion, or between an expunge's record and its unlink, stay until `check` exists (the operations slice).
-- **A message that cannot be delivered waits.** A recipient removed from the mailbox file, a full mailbox, a store error or a damaged spool file keeps the entry in the spool, tried again after growing pauses (1 to 30 minutes), and the age alarm reports it. The bounce after three days (section 2, quotas) comes with the outbound slices.
+- **A message that cannot be delivered waits.** A recipient removed from the mailbox file, a full mailbox, a store error or a damaged spool file keeps the entry in the spool, tried again after growing pauses (1 to 30 minutes), and the age alarm reports it. A full mailbox or an address no longer known expires after three days and its sender gets a bounce (#1547, section 5, "Bounces and feedback"); a store error or a damaged spool file never bounces.
 - **Argon2id is not decided.** It is a module (`golang.org/x/crypto/argon2`). The owner's answer (2026-12-05, question 370): decide it before the production deploy. Until then, PBKDF2 from the standard library, behind `passhash`.
 - **No data volume.** The image has no volume yet; it comes with the deploy slice, and slice 2 changed no Dockerfile or compose. So in the container the spool cannot be made: SMTP answers `451 4.3.0`, never `250`, and `/healthz` says the spool is unavailable. The health check does not fail on it yet. Making it fail once the volume exists belongs to the deploy slice.
 - **The spool's place differs from section 2's layout in one detail.** `tmp/` is inside `spool/inbound/`, not at the root of the volume, so a rename stays on one file system even if the spool is mounted on its own.

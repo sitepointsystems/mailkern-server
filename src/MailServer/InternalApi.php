@@ -485,10 +485,19 @@ final class InternalApi
         if (preg_match('/^tr_[A-Z2-7]{26}\.[1-9][0-9]{0,6}$/', $trace) !== 1) {
             return Problem::response(400, 'bad_envelope', 'Bad envelope', 'Mailkern-Trace-Id must be a message trace id.');
         }
-        if (($account === '') === ($apiKey === '') || strlen($account) > 254 || strlen($apiKey) > 64 || $from === '' || strlen($from) > 254 || $rcpt === '' || strlen($rcpt) > 13000) {
+        $bounce = trim((string) $r->header('mailkern-bounce'));
+        if ($bounce !== '' && $bounce !== '1') {
+            return Problem::response(400, 'bad_envelope', 'Bad envelope', 'Mailkern-Bounce is 1 or absent.');
+        }
+        // A bounce (#1547) comes from the null sender, so its Mail-From may be empty, and only then.
+        $fromOk = $bounce === '1' ? $from === '' && $account !== '' : $from !== '';
+        if (($account === '') === ($apiKey === '') || strlen($account) > 254 || strlen($apiKey) > 64 || !$fromOk || strlen($from) > 254 || $rcpt === '' || strlen($rcpt) > 13000) {
             return Problem::response(400, 'bad_envelope', 'Bad envelope', 'One of Mailkern-Account and Mailkern-Api-Key, and Mailkern-Mail-From and Mailkern-Rcpt-To, are required.');
         }
         $to = array_values(array_filter(array_map('trim', explode(',', $rcpt)), static fn (string $a): bool => $a !== ''));
+        if ($bounce === '1') {
+            return $this->outboundBounce($account, $to, $r->body, Message::TRACE_KEY_PREFIX . $trace);
+        }
         if ($apiKey !== '') {
             return $this->outboundForKey($apiKey, $from, $to, $r->body, Message::TRACE_KEY_PREFIX . $trace);
         }
@@ -558,6 +567,24 @@ final class InternalApi
             throw Failure::forbidden('sender_not_allowed', 'This API key is deleted or expired, or may not send by SMTP.');
         }
         return self::outboundAnswer($this->smtp->submit($actor, ['from' => $from, 'to' => $to, 'raw' => $raw], $idempotencyKey));
+    }
+
+    /**
+     * A delivery status notification for mail that waited past its deadline in mk-mail's inbound spool (#1547): the
+     * account is the mailbox that stayed full, whose tenant sends it. The mailbox may be paused and need not use SMTP
+     * (the mail is not its own), and its send limits are neither asked nor counted; its tenant must be live. It goes
+     * out from MAILER-DAEMON at the mailbox's mail domain, as the system (MessageService::sendBounce).
+     *
+     * @param list<string> $to
+     */
+    private function outboundBounce(string $account, array $to, string $raw, string $idempotencyKey): Response
+    {
+        $mailbox = $this->directory->mailbox($account);
+        if ($mailbox === null || !$mailbox->tenantActive) {
+            throw Failure::forbidden('sender_not_allowed', $mailbox === null ? 'There is no such mailbox.' : 'The tenant of this mailbox is suspended.');
+        }
+        $from = 'mailer-daemon@' . strtolower(substr($mailbox->address, (int) strrpos($mailbox->address, '@') + 1));
+        return self::outboundAnswer($this->messages->sendBounce($mailbox->tenantPublicId, ['from' => $from, 'to' => $to, 'raw' => $raw], $idempotencyKey));
     }
 
     /** @param array{submission_id: string, created: bool, messages: list<\Mailkern\Messages\Message>} $sent */

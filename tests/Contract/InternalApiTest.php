@@ -827,6 +827,66 @@ final class InternalApiTest extends AppTestCase
     }
 
     /**
+     * #1547: a bounce for mail that waited past its deadline in mk-mail's spool. With Mailkern-Bounce and an empty
+     * Mail-From it goes out through the full mailbox's tenant from MAILER-DAEMON at its domain, recorded as the
+     * system's, even while the mailbox is paused, and without counting in the mailbox's limits; without the flag an
+     * empty Mail-From stays 400, and a suppressed sender stays suppressed. A hard bounce of it makes no mailbox report.
+     */
+    public function testOutboundBounce(): void
+    {
+        $tenant = $this->tenant('Bounce tenant');
+        $this->readyToSend($tenant);
+        $directory = $this->services->mailDirectory();
+        $directory->addDomain($tenant, 'news-published.example', Actor::system());
+        $mailbox = $directory->addMailbox($tenant, 'one@news-published.example', self::MAILBOX_PASSWORD, Actor::system(), 5_000_000, null, ['imap']);
+        $this->services->suppressionService()->create($this->operatorActor(), $tenant->publicId, ['email' => 'gone@example.org']);
+        $dsn = "From: Mail Delivery System <MAILER-DAEMON@news-published.example>\r\nTo: <friend@example.net>\r\nSubject: Undelivered mail\r\n"
+            . "Auto-Submitted: auto-replied\r\n\r\nmailkern-bounce-text\r\n";
+        $bounce = fn (array $headers, string $trace): Response => $this->outbound($dsn, $headers + [
+            'Mailkern-Bounce' => '1', 'Mailkern-Mail-From' => '', 'Mailkern-Rcpt-To' => 'friend@example.net', 'Mailkern-Trace-Id' => "tr_BBCDEFGHIJKLMNOPQRSTUVWXYZ.$trace",
+        ]);
+
+        // without the flag, an empty envelope sender is refused as before
+        $plain = $this->outbound($dsn, ['Mailkern-Mail-From' => '', 'Mailkern-Trace-Id' => 'tr_BBCDEFGHIJKLMNOPQRSTUVWXYZ.9']);
+        self::assertSame([400, 'bad_envelope'], [$plain->status, $plain->data()['code'] ?? null], $plain->body);
+        // with the flag, a Mail-From is refused, and so is a bad flag
+        $withFrom = $bounce(['Mailkern-Mail-From' => 'one@news-published.example'], '8');
+        self::assertSame(400, $withFrom->status, $withFrom->body);
+        self::assertSame(400, $bounce(['Mailkern-Bounce' => 'yes'], '8')->status);
+
+        // the mailbox is paused and may not use SMTP: its bounce is still sent, as the system's, from MAILER-DAEMON
+        $this->db->execute("UPDATE mailboxes SET state = 'paused' WHERE id = ?", [$mailbox->id]);
+        $hourBefore = (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ? AND created_by_type = ?', [$tenant->id, 'mailbox']);
+        $r = $bounce([], '1');
+        self::assertSame(201, $r->status, $r->body);
+        $this->assertMatches('internalOutbound', 201, $r->body);
+        $row = $this->db->row('SELECT id, from_email, created_by_type FROM messages WHERE tenant_id = ?', [$tenant->id]);
+        self::assertSame(['mailer-daemon@news-published.example', 'system'], [(string) ($row['from_email'] ?? ''), (string) ($row['created_by_type'] ?? '')]);
+        self::assertSame($hourBefore, (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ? AND created_by_type = ?', [$tenant->id, 'mailbox']));
+        self::assertSame(0, (int) $this->db->value('SELECT COALESCE(SUM(recipients), 0) FROM mailbox_send_hours WHERE mailbox_id = ?', [$mailbox->id]), 'the mailbox\'s limits are not counted');
+
+        // a repeat of the same trace id is the same submission
+        $again = $bounce([], '1');
+        self::assertSame([201, $r->data()['submission_id'], false], [$again->status, $again->data()['submission_id'], $again->data()['created']]);
+
+        // a suppressed sender is suppressed
+        $sup = $bounce(['Mailkern-Rcpt-To' => 'gone@example.org'], '2');
+        self::assertSame([201, [['to' => 'gone@example.org', 'state' => 'suppressed']]], [$sup->status, $sup->data()['recipients']], $sup->body);
+
+        // a hard bounce of the bounce makes no mailbox report: the row is not the mailbox's
+        $this->services->mailboxReports()->handle([
+            'event_type' => 'message.hard_bounced', 'tenant_id' => $tenant->id, 'message_id' => (int) $row['id'], 'created_at' => '2026-12-20 12:00:00',
+            'payload' => ['occurred_at' => '2026-12-20T12:00:00Z', 'detail' => ['status' => '5.1.1', 'diagnostic' => 'smtp; 550 5.1.1 unknown']],
+        ]);
+        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM mailbox_reports'));
+
+        // a suspended tenant: refused
+        $this->db->execute("UPDATE tenants SET status = 'suspended' WHERE id = ?", [$tenant->id]);
+        $gone = $bounce([], '3');
+        self::assertSame([403, 'sender_not_allowed'], [$gone->status, $gone->data()['code'] ?? null], $gone->body);
+    }
+
+    /**
      * M5.2b: a mailbox sends as one of its aliases. The mailbox answer names its live aliases; the outbound call takes
      * one as the envelope sender, sends from it as the mailbox and counts it in the mailbox's limits; an alias in a
      * deleted domain, or another mailbox's alias, stays sender_not_owned.

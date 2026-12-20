@@ -150,6 +150,23 @@ final class MessageService
     }
 
     /**
+     * A delivery status notification the mail server writes for mail that waited past its deadline in its inbound
+     * spool (#1547, decision B1 of its plan): sent through the tenant of the mailbox that stayed full, on its own SES
+     * connection, from MAILER-DAEMON at that mailbox's mail domain, idempotent on the bounce's trace id. It is the
+     * system's mail, not the mailbox's: the ledger row names the system (so a bounce of it makes no mailbox report), and
+     * the mailbox's send limits and pause are not asked. The tenant's sending policy, its verified domain and the
+     * suppressions still apply.
+     *
+     * @param array<string, mixed> $input from, to, raw
+     * @return array{submission_id: string, created: bool, messages: list<Message>}
+     */
+    public function sendBounce(string $tenantPublicId, array $input, string $idempotencyKey): array
+    {
+        $envelope = array_intersect_key($input, ['from' => true, 'to' => true, 'raw' => true]);
+        return $this->sendRaw(Actor::system(), $tenantPublicId, $envelope, $idempotencyKey, Scope::SMTP_SEND, 'bounce');
+    }
+
+    /**
      * @param array<string, mixed> $input
      * @return array{submission_id: string, created: bool, messages: list<Message>}
      */

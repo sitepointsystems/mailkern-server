@@ -41,6 +41,9 @@ type OutboundRequest struct {
 	SentAs  string
 	To      []string
 	Message []byte
+	// Bounce marks a delivery status notification for mail that waited past its deadline in the inbound spool
+	// (#1547): Account is the mailbox that stayed full, From is empty, and the header Mailkern-Bounce: 1 is sent.
+	Bounce bool
 }
 
 // OutboundResult is the sending path's answer: each recipient queued for sending or suppressed (the tenant's
@@ -71,8 +74,10 @@ func (c *Client) Outbound(ctx context.Context, r OutboundRequest) (OutboundResul
 	switch {
 	case !traceIDForm.MatchString(r.TraceID):
 		return OutboundResult{}, errors.New("controlplane: outbound: a bad trace id")
-	case (r.Account == "") == (r.APIKey == "") || r.Account != "" && !headerSafe(r.Account) ||
-		r.APIKey != "" && !validID(r.APIKey, "key") || !headerSafe(r.From):
+	case r.Bounce && (r.Account == "" || r.APIKey != "" || r.From != "" || r.SentAs != "" || !headerSafe(r.Account)):
+		return OutboundResult{}, errors.New("controlplane: outbound: a bounce names the full mailbox and no sender")
+	case !r.Bounce && ((r.Account == "") == (r.APIKey == "") || r.Account != "" && !headerSafe(r.Account) ||
+		r.APIKey != "" && !validID(r.APIKey, "key") || !headerSafe(r.From)):
 		return OutboundResult{}, errors.New("controlplane: outbound: a bad sender")
 	case r.SentAs != "" && (r.APIKey != "" || !strings.EqualFold(r.SentAs, r.From)):
 		return OutboundResult{}, errors.New("controlplane: outbound: sent as another mailbox, but not from its address")
@@ -101,6 +106,9 @@ func (c *Client) Outbound(ctx context.Context, r OutboundRequest) (OutboundResul
 	req.Header.Set("Mailkern-Mail-From", r.From)
 	if r.SentAs != "" {
 		req.Header.Set("Mailkern-Sent-As", r.From)
+	}
+	if r.Bounce {
+		req.Header.Set("Mailkern-Bounce", "1")
 	}
 	req.Header.Set("Mailkern-Rcpt-To", strings.Join(r.To, ","))
 	req.Header.Set("Mailkern-Trace-Id", r.TraceID)

@@ -72,11 +72,13 @@ type Spool struct {
 	failed        uint64
 	removed       uint64
 	notify        chan struct{}
+	since         time.Time // the bounce's grace marker (bounce.go)
 }
 
 type entry struct {
-	size     int64
-	received time.Time
+	size       int64
+	received   time.Time
+	recipients int
 }
 
 // ReplayReport is what the replay on start found.
@@ -137,7 +139,13 @@ func (s *Spool) tryInit() {
 		s.log.Error("inbound spool unavailable", "dir", s.cfg.Dir, "error", err.Error())
 		return
 	}
-	s.ready, s.lastErr, s.entries, s.replay = true, "", entries, report
+	since, err := s.readSince()
+	if err != nil {
+		s.ready, s.lastErr = false, err.Error()
+		s.log.Error("inbound spool unavailable", "dir", s.cfg.Dir, "error", err.Error())
+		return
+	}
+	s.ready, s.lastErr, s.entries, s.replay, s.since = true, "", entries, report, since
 	s.bytes = 0
 	for _, e := range entries {
 		s.bytes += e.size
@@ -180,9 +188,12 @@ func (s *Spool) replayDir() (map[string]entry, ReplayReport, error) {
 	if err != nil {
 		return nil, rep, err
 	}
-	envs, emls := map[string]bool{}, map[string]bool{}
+	envs, emls, bounces := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range all {
 		name := e.Name()
+		if name == sinceName && !e.IsDir() {
+			continue
+		}
 		if e.IsDir() {
 			if name != "tmp" {
 				rep.Unknown++
@@ -197,6 +208,8 @@ func (s *Spool) replayDir() (map[string]entry, ReplayReport, error) {
 			envs[id] = true
 		case ext == "eml":
 			emls[id] = true
+		case ext == "bounce":
+			bounces[id] = true
 		default:
 			rep.Unknown++
 		}
@@ -226,6 +239,20 @@ func (s *Spool) replayDir() (map[string]entry, ReplayReport, error) {
 			dropped = true
 		}
 	}
+	for id := range bounces {
+		e, ok := kept[id]
+		if ok && s.validBounce(id, e) {
+			continue
+		}
+		// an orphan, or a record its entry cannot have: removed (the entry stays and is decided again)
+		if err := s.fs.Remove(s.bouncePath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, rep, err
+		}
+		if !envs[id] && !emls[id] {
+			rep.Dropped++
+		}
+		dropped = true
+	}
 	if dropped {
 		if err := s.fs.SyncDir(dir); err != nil {
 			return nil, rep, err
@@ -252,12 +279,25 @@ func (s *Spool) complete(id string, hasMessage bool) (entry, bool) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() != env.Size {
 		return entry{}, false
 	}
-	return entry{size: env.Size, received: env.ReceivedAt}, true
+	return entry{size: env.Size, received: env.ReceivedAt, recipients: len(env.Recipients)}, true
 }
 
-// drop removes an entry's envelope first, then its message.
+// validBounce reports whether an entry's bounce record can be read and names only its own recipients.
+func (s *Spool) validBounce(id string, e entry) bool {
+	data, err := s.fs.ReadFile(s.bouncePath(id), maxBounceBytes)
+	if err != nil {
+		return false
+	}
+	var b Bounce
+	if json.Unmarshal(data, &b) != nil {
+		return false
+	}
+	return b.check(e.recipients) == nil
+}
+
+// drop removes an entry's envelope first, then its message, then its bounce record.
 func (s *Spool) drop(id string) error {
-	for _, p := range []string{s.envPath(id), s.emlPath(id)} {
+	for _, p := range []string{s.envPath(id), s.emlPath(id), s.bouncePath(id)} {
 		if err := s.fs.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -335,10 +375,10 @@ func (s *Spool) grow(reserved *int64, need int64) bool {
 	return true
 }
 
-func (s *Spool) committed(id string, size, reserved int64, received time.Time) {
+func (s *Spool) committed(id string, size, reserved int64, received time.Time, recipients int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.entries[id] = entry{size: size, received: received}
+	s.entries[id] = entry{size: size, received: received, recipients: recipients}
 	s.bytes += size
 	s.reservedFiles--
 	s.reservedBytes -= reserved
@@ -479,7 +519,7 @@ func (d *delivery) Commit(context.Context) error {
 		d.s.fail(d.env.TraceID, step, err)
 		return err
 	}
-	d.s.committed(d.id, d.size, d.reserved, d.receivedAt())
+	d.s.committed(d.id, d.size, d.reserved, d.receivedAt(), len(d.env.Recipients))
 	d.s.log.Info("message spooled", "trace_id", d.env.TraceID, "spool_id", d.id, "size", d.size, "recipients", len(d.env.Recipients))
 	return nil
 }

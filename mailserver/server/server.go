@@ -657,6 +657,14 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 				ms.agent.SetTrace(journal)
 			}
 		}
+		if ms.agent != nil {
+			// the bounce after three days (#1547): into a mailbox here through the spool, else through the control plane
+			var client outboundBouncer
+			if ms.client != nil {
+				client = ms.client
+			}
+			ms.agent.SetBounces(newBounceMailer(inbound, client, hostname, log))
+		}
 		if smtpLn, err = net.Listen("tcp", smtpAddr); err != nil {
 			log.Error("cannot listen on the SMTP address", "addr", smtpAddr, "error", err.Error())
 			return 1
