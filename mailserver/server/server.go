@@ -172,6 +172,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/imap"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/pop3d"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/quarantine"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/relay"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reportin"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reports"
@@ -206,6 +207,7 @@ const (
 	envServiceToken     = "MAILSERVER_SERVICE_TOKEN"
 	envReportsInDir     = "MK_MAIL_REPORTS_IN_DIR"
 	envSearchMemory     = "MK_MAIL_SEARCH_MEMORY"
+	envRDNSPolicy       = "MK_MAIL_RDNS_POLICY"
 	off                 = "off"
 )
 
@@ -214,6 +216,10 @@ const (
 // system's resolver, through the Go resolver and /etc/resolv.conf. The tests set a fixed zone, so they never ask
 // the internet.
 var receivingDNS dnsq.Resolver = dnsq.NewSystem(0)
+
+// maxConnectLookups is the most connect-time lookups (reverse DNS, #1554) in flight at once; past it a connection's
+// checks are temperror and counted in /healthz dnscheck.skipped.
+const maxConnectLookups = 200
 
 // spoolConfig reads the spool's settings from the environment; Validate holds them to their ceilings.
 func spoolConfig(getenv func(string) string, maxMessageSize int64) (spool.Config, error) {
@@ -565,7 +571,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 
 	var smtpServer *smtpd.Server
 	var smtpLn net.Listener
-	var spoolStatus, deliveryStatus func() any
+	var spoolStatus, deliveryStatus, dnscheckStatus func() any
 	var agent *delivery.Agent
 	var mail mailSetup
 	var smtpRecipients smtpd.Recipients // SMTP's, for submission too
@@ -647,6 +653,19 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		srv.SetSPF(spf.Checker{DNS: receivingDNS})
 		srv.SetDKIM(smtpd.DKIMWithDNS{DNS: receivingDNS})
 		srv.SetDMARC(dmarc.Checker{DNS: receivingDNS})
+		// The connect-time checks (#1554): reverse DNS at accept, beside the session, with at most
+		// maxConnectLookups lookups in flight.
+		rdnsPolicy, err := smtpd.ParseRDNSPolicy(getenv(envRDNSPolicy))
+		if err != nil {
+			log.Error("the reverse DNS policy is not valid", "error", err.Error())
+			return 1
+		}
+		connectDNS := dnsq.Limit(receivingDNS, maxConnectLookups)
+		rdnsChecker := rdns.New(connectDNS)
+		srv.SetRDNS(rdnsChecker, rdnsPolicy)
+		dnscheckStatus = func() any {
+			return map[string]any{"rdns_policy": string(rdnsPolicy), "skipped": connectDNS.Skipped(), "rdns_cached": rdnsChecker.Len()}
+		}
 		if err := srv.SetSpam(spam.DefaultThresholds); err != nil {
 			log.Error("the spam thresholds are not valid", "error", err.Error())
 			return 1
@@ -1230,7 +1249,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	if ready != nil {
 		ready <- addrs
 	}
-	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus}
+	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus, DNSCheck: dnscheckStatus}
 	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
 	// is left of erasures from before it (#1573); both go on after a restart.
 	eraseDone := make(chan struct{})

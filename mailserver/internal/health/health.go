@@ -45,6 +45,9 @@ type Status struct {
 	VirusScanning any `json:"virus_scanning,omitempty"`
 	// Changes is the control plane's change feed (#1548): cursor, last good poll, lag, failures and resets.
 	Changes any `json:"changes,omitempty"`
+	// DNSCheck is the connect-time checks on port 25 (#1554): the reverse DNS policy, the lookups skipped past the
+	// cap on lookups in flight, and the IPs cached.
+	DNSCheck any `json:"dnscheck,omitempty"`
 }
 
 // Info is what /healthz reports besides "ok".
@@ -68,6 +71,8 @@ type Info struct {
 	VirusScanning func() any
 	// Changes, when set, is asked for the change feed's state on each request.
 	Changes func() any
+	// DNSCheck, when set, is asked for the connect-time checks' state on each request.
+	DNSCheck func() any
 	// Internal, when set, serves mk-mail's internal API under /internal/v1/ (M1.11 part 3: the quarantine); it checks
 	// the service token itself. Without it that path is a plain 404.
 	Internal http.Handler
@@ -115,6 +120,9 @@ func HandlerFor(info Info) http.Handler {
 		}
 		if info.Changes != nil {
 			st.Changes = info.Changes()
+		}
+		if info.DNSCheck != nil {
+			st.DNSCheck = info.DNSCheck()
 		}
 		body, err := json.Marshal(st)
 		if err != nil {

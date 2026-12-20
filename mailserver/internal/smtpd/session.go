@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/traceid"
 )
@@ -76,6 +77,10 @@ type session struct {
 	ct          *trace.Trace
 	rcptTrace   *trace.Trace
 	rcptAddress string
+
+	// The connect-time checks (#1554, conncheck.go): the reverse DNS answer coming, and when it was started.
+	rdnsCheck *rdns.Pending
+	checksAt  time.Time
 }
 
 func newSession(ctx context.Context, srv *Server, conn net.Conn, id string, remote netip.AddrPort) *session {
@@ -113,6 +118,7 @@ func (s *session) serve() {
 	}()
 	s.log.Info("smtp connected", "remote_ip", addrString(s.remote), "remote_port", s.remote.Port(), "local_addr", s.raw.LocalAddr().String())
 	s.traceConnected()
+	s.startChecks()
 	if s.cfg.ImplicitTLS && !s.handshake() {
 		s.log.Info("smtp closed", "reason", s.reason)
 		return
@@ -341,7 +347,7 @@ func (s *session) hello(cmd Command) {
 	}
 	s.helo, s.esmtp, s.env = cmd.Arg, cmd.Verb == "EHLO", nil
 	s.log.Info("smtp helo", "esmtp", s.esmtp, "name", cmd.Arg)
-	s.ct.Add(trace.Helo, "", "", map[string]any{"name": clean(cmd.Arg, maxDomain, false), "esmtp": s.esmtp})
+	s.ct.Add(trace.Helo, "", "", s.heloData(cmd.Arg))
 	if !s.esmtp {
 		s.reply(Reply{250, "", s.cfg.Hostname}, "")
 		return
@@ -545,6 +551,10 @@ func (s *session) rcpt(arg string) {
 	}
 	if len(s.env.Recipients)+len(s.env.Outbound) >= s.cfg.MaxRecipientsPerMessage {
 		s.reply(Reply{452, "4.5.3", "Too many recipients for this message"}, CountTooManyRecipients)
+		return
+	}
+	if s.refuseNoRDNS(p) {
+		s.reply(replyNoRDNS, CountRDNSRefused)
 		return
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, lookupTimeout)
