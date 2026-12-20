@@ -46,7 +46,8 @@
 //	                                       and its mailboxes are delivered to. Not both.
 //	MK_MAIL_M365_CLIENT_ID                 with the control plane: the application (client) id of the app registered
 //	                                       in Microsoft Entra for imports from Microsoft 365 (M8.5), a public client
-//	                                       with the delegated permissions Mail.Read and offline_access; used for a
+//	                                       with the delegated permissions Mail.Read and offline_access, and
+//	                                       Contacts.Read for an import that brings the contacts; used for a
 //	                                       sign-in or an import that names no app of its own (#1094); default none
 //	MK_MAIL_M365_TENANT                    the Entra tenant's id or domain that app is registered in; required for
 //	                                       a single-tenant app, which Microsoft refuses at organizations; default

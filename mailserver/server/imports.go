@@ -153,7 +153,8 @@ func openImportsWith(getenv func(string) string, client *controlplane.Client, st
 			} else if cfg.ClientID == "" {
 				return nil, errNotConfigured{}
 			}
-			cfg.Archive = q.Archive // the Online Archive too, and the scope that finds it (#1116)
+			cfg.Archive = q.Archive   // the Online Archive too, and the scope that finds it (#1116)
+			cfg.Contacts = q.Contacts // the contacts too, and the scope that reads them (#1147)
 			token, err := queue.Token(ctx, q.ID)
 			if err != nil {
 				return nil, err

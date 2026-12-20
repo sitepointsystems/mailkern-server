@@ -19,6 +19,10 @@ import (
 	"time"
 )
 
+// knownScopes are the scopes the fake identity platform takes: the mail's, with the archive's and the contacts'
+// permissions or without.
+var knownScopes = map[string]bool{Scope: true, ArchiveScope: true, Scope + " " + ContactsPermission: true, ArchiveScope + " " + ContactsPermission: true}
+
 const (
 	testClient  = "00000000-0000-4000-8000-000000000001"
 	testTenant  = "11111111-2222-4333-8444-555555555555"
@@ -80,15 +84,18 @@ type fakeGraph struct {
 	scopes      []string
 	archiveRead map[string]bool
 
-	// the contacts (contacts_test.go)
-	cfolders   []*fakeContactFolder
-	contactSeq int
-	paths      []string // the contact requests' paths
+	// the contacts (contacts_test.go); contactsRead are the access tokens issued for Contacts.Read, which the
+	// contacts take as Graph does: any other token is refused 403
+	contactsRead map[string]bool
+	cfolders     []*fakeContactFolder
+	contactSeq   int
+	paths        []string // the contact requests' paths
 }
 
 func newFakeGraph(t *testing.T) *fakeGraph {
 	g := &fakeGraph{t: t, deleted: map[string]bool{}, pageSize: 2, deviceState: "pending", refresh: testRefresh,
-		valid: map[string]bool{}, uses: map[string]int{}, retryAfter: "3", archiveRead: map[string]bool{}}
+		valid: map[string]bool{}, uses: map[string]int{}, retryAfter: "3", archiveRead: map[string]bool{},
+		contactsRead: map[string]bool{}}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
 	return g
@@ -206,6 +213,11 @@ func (g *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/me/messages/") && strings.HasSuffix(p, "/$value"):
 		g.value(w, strings.TrimSuffix(strings.TrimPrefix(p, "/me/messages/"), "/$value"))
 	case strings.HasPrefix(p, "/me/contact"):
+		if !g.contactsRead[token] {
+			g.paths = append(g.paths, p)
+			writeJSON(w, 403, map[string]any{"error": map[string]any{"code": "ErrorAccessDenied"}})
+			return
+		}
 		g.serveContacts(w, p, q) // contacts_test.go
 	default:
 		writeJSON(w, 400, map[string]any{"error": map[string]any{"code": "BadRequest"}})
@@ -226,7 +238,7 @@ func (g *fakeGraph) login(w http.ResponseWriter, r *http.Request) {
 	switch strings.TrimPrefix(r.URL.Path, "/login/"+testTenant+"/oauth2/v2.0/") {
 	case "devicecode":
 		g.scopes = append(g.scopes, r.Form.Get("scope"))
-		if s := r.Form.Get("scope"); s != Scope && s != ArchiveScope {
+		if s := r.Form.Get("scope"); !knownScopes[s] {
 			writeJSON(w, 400, map[string]any{"error": "invalid_scope"})
 			return
 		}
@@ -267,7 +279,12 @@ func (g *fakeGraph) login(w http.ResponseWriter, r *http.Request) {
 			at := "access-token-" + strconv.Itoa(g.issued)
 			g.valid[at] = true
 			g.scopes = append(g.scopes, r.Form.Get("scope"))
+			if !knownScopes[r.Form.Get("scope")] {
+				writeJSON(w, 400, map[string]any{"error": "invalid_scope"})
+				return
+			}
 			g.archiveRead[at] = strings.Contains(r.Form.Get("scope"), "User.Read.All")
+			g.contactsRead[at] = strings.Contains(r.Form.Get("scope"), ContactsPermission)
 			g.refresh = "rt-rotated-" + strconv.Itoa(g.issued)
 			writeJSON(w, 200, map[string]any{"access_token": at, "refresh_token": g.refresh, "expires_in": 3600, "token_type": "Bearer"})
 		default:

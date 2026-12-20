@@ -158,6 +158,17 @@ final class MigratorTest extends TestCase
         self::assertSame(['archive_messages_imported' => '0', 'include_archive' => '0'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), array_column($defaults, 'value', 'name')));
     }
 
+    /** #1147 S4: so does 0060, and an import from before it brings the mail alone (NULL), with no other kind's counts. */
+    public function testTheImportBringsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0060_mailbox_import_brings');
+        $columns = $this->db->rows("SELECT column_name AS name, is_nullable AS n, column_default AS d FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_imports' AND column_name IN ('brings', 'kind_counts') ORDER BY column_name", [self::DATABASE]);
+        self::assertSame([['brings', 'YES'], ['kind_counts', 'YES']], array_map(static fn (array $r): array => [(string) $r['name'], (string) $r['n']], $columns));
+        foreach ($columns as $c) {
+            self::assertContains($c['d'], [null, 'NULL'], (string) $c['name']);
+        }
+    }
+
     /** #969: so does 0049, and a hold from before it has no level (it counts as placed by the tenant itself). */
     public function testTheHoldLevelMigrationAndItsRollback(): void
     {

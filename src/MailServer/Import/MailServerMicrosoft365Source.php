@@ -14,7 +14,7 @@ use Mailkern\MailServer\MailServerUnavailable;
 /**
  * The Microsoft 365 source (M8.5 slice I3, docs/MAILSERVER.md section 7): its device sign-in is made by mk-mail
  * (mailserver/internal/migrate/graph) on its internal port, with an app registered in Microsoft Entra (a public client
- * with Mail.Read and offline_access): the tenant's own, named in each call (#1095), or else the mail server's
+ * with Mail.Read and offline_access, and Contacts.Read for the contacts): the tenant's own, named in each call (#1095), or else the mail server's
  * (MK_MAIL_M365_CLIENT_ID).
  *
  * - imports/microsoft365/sign-in: starts one; mk-mail answers the code, the address and the handle (the device code).
@@ -22,7 +22,8 @@ use Mailkern\MailServer\MailServerUnavailable;
  *   account), declined, expired, consent_required (an administrator has to consent first, #1117) or refused.
  *
  * An import that reads the Online Archive too (#1117, a Microsoft preview) adds "archive": true to both calls, and
- * mk-mail then asks User.Read.All as well, which delegated always needs an administrator's consent.
+ * mk-mail then asks User.Read.All as well, which delegated always needs an administrator's consent. An import that
+ * brings the contacts too (#1147 S4) adds "contacts": true, and mk-mail asks Contacts.Read as well (no administrator).
  *
  * 503 not_configured is a call without an app to a mail server that has none: the sign-in is refused, and says so. A mail server or a
  * Microsoft that does not answer is a refusal at the start (the person tries again) and "ask again later" while
@@ -44,10 +45,10 @@ final class MailServerMicrosoft365Source implements MailImportSource
         return MailImportSources::MICROSOFT_365;
     }
 
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false): MailImportSignIn
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false): MailImportSignIn
     {
         try {
-            $answer = $this->mailServer->post(self::SIGN_IN, self::body($app, $archive));
+            $answer = $this->mailServer->post(self::SIGN_IN, self::body($app, $archive, $contacts));
         } catch (MailServerUnavailable) {
             throw new MailImportRefused('sign_in_refused', 'The mail server did not answer. Try again in a minute.');
         }
@@ -76,10 +77,10 @@ final class MailServerMicrosoft365Source implements MailImportSource
         }
     }
 
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false): ?MailImportGrant
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false): ?MailImportGrant
     {
         try {
-            $answer = $this->mailServer->post(self::POLL, ['handle' => $handle] + self::body($app, $archive));
+            $answer = $this->mailServer->post(self::POLL, ['handle' => $handle] + self::body($app, $archive, $contacts));
         } catch (MailServerUnavailable $e) {
             throw new \RuntimeException('The mail server did not answer.', 0, $e);
         }
@@ -118,13 +119,14 @@ final class MailServerMicrosoft365Source implements MailImportSource
     public const string CONSENT = 'Microsoft asks an administrator of your organisation to approve the app first: this organisation does not let people consent to apps themselves. Ask a Microsoft 365 administrator to grant admin consent for the app in Microsoft Entra (Enterprise applications, the app, Permissions), then start the import again.';
 
     /**
-     * The body of both calls besides the handle: the app when the tenant has its own, and "archive": true only for an
-     * import that reads the Online Archive (#1117), so every other call is as it was.
+     * The body of both calls besides the handle: the app when the tenant has its own, "archive": true only for an
+     * import that reads the Online Archive (#1117), and "contacts": true only for one that brings the contacts
+     * (#1147), so every other call is as it was.
      *
      * @return array<string, mixed>
      */
-    private static function body(?Microsoft365App $app, bool $archive): array
+    private static function body(?Microsoft365App $app, bool $archive, bool $contacts = false): array
     {
-        return ($app === null ? [] : ['app' => $app->toArray()]) + ($archive ? ['archive' => true] : []);
+        return ($app === null ? [] : ['app' => $app->toArray()]) + ($archive ? ['archive' => true] : []) + ($contacts ? ['contacts' => true] : []);
     }
 }
