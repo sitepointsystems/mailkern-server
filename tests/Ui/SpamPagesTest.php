@@ -65,7 +65,7 @@ final class SpamPagesTest extends AppTestCase
         self::assertSame(['defaults'], $this->values($page, '//*[@data-policy]/@data-policy'));
         self::assertSame(['inbox', 'tag', 'quarantine', 'reject'], $this->values($page, '//tr/@data-band'));
         self::assertSame(['Below 5', '5 to below 10', '10 to below 15', '15 and above'], $this->texts($page, '//tr[@data-band]/td[1]'));
-        self::assertSame(['5', '10', '15'], $this->values($page, '//form[@data-policy-form]//input[@type="text"]/@value'));
+        self::assertSame(['5', '10', '15', ''], $this->values($page, '//form[@data-policy-form]//input[@type="text"]/@value'), 'the thresholds, and no subject tag (#1555)');
         self::assertSame(0, $page->query('//*[@data-defaults]')->length, 'already the defaults');
 
         // quarantine off, a decimal with a comma
@@ -104,6 +104,30 @@ final class SpamPagesTest extends AppTestCase
         $this->browser($owner, 'POST', "$base/policy", ['_version' => '1', 'defaults' => '1', 'tag' => '', 'quarantine' => '']);
         self::assertSame(['50', '100', '150'], array_map('strval', array_values((array) $this->db->row('SELECT tag_score, quarantine_score, reject_score FROM mail_spam_policies'))));
         self::assertSame(2, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'spam_policy.updated'"), 'the two changes are audited, the refused ones not');
+    }
+
+    /** #1555: the subject tag is set with the policy, refused in words when it cannot be used, and emptied to turn it off. */
+    public function testAnOwnerSetsTheSubjectTag(): void
+    {
+        [$tenant] = $this->seed();
+        $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
+        $base = "/tenants/{$tenant->publicId}/spam";
+        $form = ['tag' => '5', 'quarantine' => '10', 'reject' => '15'];
+
+        $saved = $this->browser($owner, 'POST', "$base/policy", ['_version' => '0', 'subject_tag' => ' [SPAM] '] + $form);
+        self::assertSame(303, $saved->status);
+        self::assertSame('[SPAM]', $this->db->value('SELECT subject_tag FROM mail_spam_policies'));
+        self::assertSame(['[SPAM]'], $this->values($this->dom($this->browser($owner, 'GET', $base)), '//input[@name="subject_tag"]/@value'));
+
+        $refused = $this->browser($owner, 'POST', "$base/policy", ['_version' => '1', 'subject_tag' => '[SPÄM]'] + $form);
+        self::assertSame(422, $refused->status);
+        $x = $this->dom($refused);
+        self::assertStringContainsString('1 to 32 plain characters', implode(' ', $this->texts($x, '//*[@data-error-for="subject_tag"]')));
+        self::assertSame(['[SPÄM]'], $this->values($x, '//input[@name="subject_tag"]/@value'));
+        self::assertSame('[SPAM]', $this->db->value('SELECT subject_tag FROM mail_spam_policies'));
+
+        $this->browser($owner, 'POST', "$base/policy", ['_version' => '1', 'subject_tag' => ''] + $form);
+        self::assertNull($this->db->value('SELECT subject_tag FROM mail_spam_policies'));
     }
 
     public function testAnOwnerAddsFiltersAndDeletesRules(): void

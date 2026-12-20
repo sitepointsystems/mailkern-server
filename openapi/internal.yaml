@@ -1689,8 +1689,17 @@ components:
     Mailbox:
       type: object
       additionalProperties: false
-      required: [address, tenant_id, mailbox_id, store, quota, protocols, state, accepts_mail, spam_policy, virus_policy, sender_rules, aliases]
+      required: [address, tenant_id, mailbox_id, store, quota, protocols, state, accepts_mail, spam_policy, subject_tag, virus_policy, sender_rules, aliases]
       properties:
+        subject_tag:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 32
+          pattern: '^[!-~]([ -~]{0,30}[!-~])?$'
+          description: |
+            #1555: the text mk-mail puts in front of the Subject of a copy whose own verdict is tag, such as [SPAM];
+            null when the tenant does not tag. mk-mail reads an answer without the field (a control plane before it)
+            as none, and refuses one it cannot use.
         aliases:
           type: array
           maxItems: 20

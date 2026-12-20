@@ -11,6 +11,7 @@
     "state": "active",
     "accepts_mail": true,
     "spam_policy": {"tag": 50, "quarantine": 100, "reject": 150},
+    "subject_tag": null,
     "virus_policy": {"scan": "on", "action": "reject", "unscanned": "defer", "outbound": "on"},
     "sender_rules": {"mailbox": {"allow": [], "block": []}, "tenant": {"allow": [], "block": []}},
     "aliases": ["sales@mail.example.com"]

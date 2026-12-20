@@ -18,6 +18,11 @@ Short and true. Updated by every pull request.
 - **The daemon test (S6):** over real SMTP, a listed client is refused at RCPT, postmaster@ gets through, and a hanging DNS does not delay the greeting.
 - **No migration, no new module.**
 
+**Spam: the subject tag on request** (this pull request, work item #1555, in the bundle #1654).
+- **The setting:** the spam policy's `subject_tag`, such as `[SPAM]`, is off by default. It takes 1 to 32 printable ASCII characters. It is set through `spam_policy.update`, over MCP, or on the Spam screen, and is audited with the policy.
+- **In mk-mail:** the recipients answer carries `subject_tag`. At delivery, a copy whose own verdict is tag gets the tag in front of its Subject, or a Subject field when it has none. A subject that already starts with the tag is not tagged twice. The spooled message and its checksum stay as they came. The tag is added after DKIM was checked and is never signed.
+- **Migration 0063** adds the column `mail_spam_policies.subject_tag` (NULL is off), with `database/rollbacks/0063_spam_subject_tag.sql`, on the owner's yes (#2403). **Deploy mk-mail first:** an older mk-mail refuses a recipients answer with a field it does not know.
+
 **Erase an erased mailbox or tenant from mk-mail, S2 to S7** (this pull request, work items #1569 to #1574, the bundle #1652; [MAILSERVER.md](MAILSERVER.md), "Erasing a mailbox or a tenant").
 - **Tenant erase in the Go store (#1569):** `BeginTenantErasure` and `FinishTenantErasure` (`mailserver/internal/store/erase_tenant.go`) with a root tombstone `erased/<tenant>.json`. The tenant's directory moves to `trash/` and is removed, and its calendars and contacts go with it. A hold refuses it. It is crash-safe at every step.
 - **The internal call and the arrival race (#1570):** `POST/GET /internal/v1/erasures` (`mailserver/internal/erasure`). mk-mail first asks the control plane whether the id is still known (`GET /internal/v1/store-ids/...`), and refuses if it is. Mail arriving for an erased mailbox is discarded with the trace event `discarded`, reason `mailbox_erased`. An open IMAP session reads nothing more.

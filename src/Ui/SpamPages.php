@@ -130,6 +130,8 @@ final class SpamPages
             foreach (SpamPolicy::OUTCOMES as $key) {
                 $body[$key] = $form["{$key}_off"] === '1' ? null : self::number($form[$key]);
             }
+            // #1555: empty is off
+            $body['subject_tag'] = $form['subject_tag'] === '' ? null : $form['subject_tag'];
         }
         $result = $ctx->call('spam_policy.update', ['tenant' => $tenant], [], $body, ['if-match' => '"v' . (int) $r->formString('_version') . '"']);
         if ($result->status === 422) {
@@ -510,6 +512,7 @@ final class SpamPages
             $form[$key] = mb_substr(trim($r->formString($key)), 0, 20);
             $form["{$key}_off"] = $r->formString("{$key}_off") === '1' ? '1' : '';
         }
+        $form['subject_tag'] = mb_substr(trim($r->formString('subject_tag')), 0, 64);
         return $form;
     }
 
@@ -525,6 +528,7 @@ final class SpamPages
             $form[$key] = is_int($v) || is_float($v) ? (string) $v : '';
             $form["{$key}_off"] = $v === null ? '1' : '';
         }
+        $form['subject_tag'] = is_string($policy['subject_tag'] ?? null) ? $policy['subject_tag'] : '';
         return $form;
     }
 
@@ -538,6 +542,10 @@ final class SpamPages
         $errors = [];
         foreach ((array) ($result->body['errors'] ?? []) as $error) {
             $field = ltrim((string) ($error['pointer'] ?? ''), '/');
+            if ($field === 'subject_tag') {
+                $errors['subject_tag'] ??= 'Give 1 to 32 plain characters (letters, digits, brackets and the like, no accents), or leave it empty.';
+                continue;
+            }
             $field = in_array($field, SpamPolicy::OUTCOMES, true) ? $field : '';
             // The order of the thresholds is said as the API says it; anything else about one score is its form.
             $errors[$field] ??= $field !== '' && ($error['code'] ?? '') !== 'order'

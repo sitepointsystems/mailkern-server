@@ -42,6 +42,13 @@
               </div>
             {% endfor %}
           </div>
+          {% set tag_error = policy_errors['subject_tag'] ?? null %}
+          <div class="field" data-field="subject_tag">
+            <label for="f-subject_tag">Subject tag for tagged mail</label>
+            <input id="f-subject_tag" name="subject_tag" type="text" maxlength="32" value="{{ policy_form.subject_tag ?? '' }}" placeholder="for example [SPAM]" class="w-48"{% if tag_error %} aria-invalid="true" aria-describedby="e-subject_tag"{% endif %}>
+            <p class="muted text-xs">Put in front of the subject of mail stored in Junk as spam. Leave it empty to keep subjects as they are.</p>
+            <p class="field-error" id="e-subject_tag" data-error-for="subject_tag" {{ tag_error ? '' : 'hidden' }}>{{ tag_error }}</p>
+          </div>
           <p class="muted mb-3 text-xs">Scores from 0.1 to 999.9, rising from tag to quarantine to refuse. An outcome that is off is skipped: the next one up applies from its own score. A test message carrying GTUBE always gets the strictest outcome that is on. A message for recipients with different policies is refused only when every policy refuses it; the others hold it in quarantine. The mail server applies a change within a minute.</p>
           <div class="flex flex-wrap gap-2">
             <button class="btn-primary">Save policy</button>
