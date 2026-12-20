@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/traceid"
@@ -98,6 +99,8 @@ type Server struct {
 	traceRec trace.Recorder
 	// sharing: SetSharing (shared.go); nil without shared mailboxes
 	sharing *acl.Service
+	// open: the logged-in sessions, which the control plane's change feed may end (#1548 S5); nil keeps none
+	open *sessions.Registry
 
 	mu     sync.Mutex
 	active map[*session]struct{}
@@ -218,6 +221,9 @@ func (s *Server) admit(ctx context.Context, conn net.Conn) *session {
 	s.wg.Add(1)
 	sess.release = func() {
 		_ = sess.conn.Close()
+		if sess.unregister != nil {
+			sess.unregister()
+		}
 		if sess.accountTaken {
 			s.accounts.release(sess.account.Mailbox)
 		}

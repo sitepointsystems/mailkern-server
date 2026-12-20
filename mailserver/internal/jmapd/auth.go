@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
 
@@ -279,3 +280,8 @@ func (s *Server) ForgetTenant(tenant string) {
 func (s *Server) ForgetAll() {
 	s.logins.forget(func(Account) bool { return true })
 }
+
+// SetSessions makes the server keep its event-source streams in reg as open sessions, so the control plane's change
+// feed can end the ones whose login it revoked (#1548 S5); a request after the revoke asks the login again and gets
+// 401 or 403. Call it before serving.
+func (s *Server) SetSessions(reg *sessions.Registry) { s.open = reg }

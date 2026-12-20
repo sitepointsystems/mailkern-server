@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/traceid"
 )
@@ -87,6 +88,8 @@ type Server struct {
 	refusals     chan struct{}
 	now          func() time.Time
 	sleep        func(context.Context, time.Duration)
+	// open: the logged-in sessions, which the control plane's change feed may end (#1548 S5); nil keeps none
+	open *sessions.Registry
 
 	mu     sync.Mutex
 	active map[*session]struct{}
@@ -211,6 +214,9 @@ func (s *Server) admit(ctx context.Context, conn net.Conn) *session {
 	s.mu.Unlock()
 	s.wg.Add(1)
 	sess.release = func() {
+		if sess.unregister != nil {
+			sess.unregister()
+		}
 		sess.unlock() // before the close, which the client sees as the session's end
 		_ = sess.conn.Close()
 		if hasIP {

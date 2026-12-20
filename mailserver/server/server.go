@@ -176,6 +176,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reportin"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reports"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/retention"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spam"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spf"
@@ -936,6 +937,20 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		closeMail()
 		return 1
 	}
+	// The open sessions (#1548 S5): with the control plane, its change feed ends the ones whose login it revoked.
+	var openSessions *sessions.Registry
+	if mail.client != nil {
+		openSessions = sessions.New()
+		for _, l := range imaps {
+			l.server.SetSessions(openSessions)
+		}
+		for _, l := range pops {
+			l.server.SetSessions(openSessions)
+		}
+		if jmap != nil {
+			jmap.server.SetSessions(openSessions)
+		}
+	}
 	v := version.String()
 	addrs := listening{Internal: ln.Addr().String()}
 	if smtpLn != nil {
@@ -1185,7 +1200,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		close(scannerDone)
 	}
 	// The control plane's change feed (#1548): every 5 s, the cached answers a change names are dropped, in the
-	// client and in the JMAP and DAV login caches.
+	// client and in the JMAP and DAV login caches, and the open sessions whose login it revoked end (S5).
 	feedDone := make(chan struct{})
 	var feedStatus func() any
 	if mail.client != nil {
@@ -1199,10 +1214,14 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		if card != nil {
 			hooks.add(card.guard)
 		}
-		feed := controlplane.NewPoller(mail.client, log, hooks)
+		revoke := newRevoker(openSessions, mail.client, log)
+		feed := controlplane.NewPoller(mail.client, log, hooks, revoke)
 		feedStatus = func() any { return feed.Status() }
 		go func() {
 			defer close(feedDone)
+			revoked := make(chan struct{})
+			go func() { revoke.run(ctx); close(revoked) }()
+			defer func() { <-revoked }()
 			feed.Run(ctx)
 		}()
 	} else {
