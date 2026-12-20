@@ -31,6 +31,7 @@ func (a cardAuth) Authenticate(w http.ResponseWriter, r *http.Request) (carddav.
 
 // cardDAVListener is the CardDAV listener, open and ready to serve.
 type cardDAVListener struct {
+	guard  *davauth.Guard // its logins, which the change feed drops (#1548)
 	server *http.Server
 	ln     net.Listener
 }
@@ -75,7 +76,7 @@ func openCardDAV(getenv func(string) string, cal *calDAVListener, logins davauth
 		// the principal names the address book home, so a contacts client finds it through discovery
 		cal.cal.SetAddressBookHome(carddav.HomeHref)
 	}
-	l := &cardDAVListener{}
+	l := &cardDAVListener{guard: guard}
 	if l.ln, err = net.Listen("tcp", addr); err != nil {
 		return nil, fmt.Errorf("cannot listen on %s %q: %w", envCardDAVAddr, addr, err)
 	}

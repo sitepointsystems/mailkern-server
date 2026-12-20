@@ -174,6 +174,7 @@ func (c calInvitations) Offer(inv delivery.Invitation) {
 
 // calDAVListener is the CalDAV listener, open and ready to serve.
 type calDAVListener struct {
+	guard  *davauth.Guard // its logins, which the change feed drops (#1548)
 	server *http.Server
 	ln     net.Listener
 	// cal is the CalDAV server; nil when the calendar storage cannot be used, and then every request is 503.
@@ -308,7 +309,7 @@ func openCalDAV(getenv func(string) string, logins davauth.Checker, dir caldav.D
 	if err != nil {
 		return nil, err
 	}
-	l := &calDAVListener{}
+	l := &calDAVListener{guard: guard}
 	var handler http.Handler
 	if st, err := caldav.OpenStorage(root, log); err != nil {
 		log.Error("the calendar storage is unavailable; CalDAV answers 503", "dir", root, "error", err.Error())

@@ -203,6 +203,43 @@ final class SpamPolicyApiTest extends AppTestCase
         self::assertSame([6, 12, null, 1], [$set['structuredContent']['tag'], $set['structuredContent']['quarantine'], $set['structuredContent']['reject'], $set['structuredContent']['version']]);
     }
 
+    /** #1555: the subject tag, off by default, set and turned off again, audited, refused when not usable, and in mk-mail's answer. */
+    public function testTheSubjectTag(): void
+    {
+        $tenant = $this->tenant('Acme');
+        $key = $this->key($tenant, [Scope::SPAM_READ, Scope::SPAM_WRITE], 'Spam key');
+        $path = "/v1/tenants/{$tenant->publicId}/spam-policy";
+        self::assertNull($this->http('GET', $path, $key['secret'])->data()['subject_tag']);
+
+        $set = $this->put($path, $key['secret'], ['subject_tag' => '[SPAM]'], '"v0"');
+        self::assertSame(200, $set->status, $set->body);
+        $this->assertMatchesResponseSchema('spam_policy.update', 200, $set->data());
+        self::assertSame(['[SPAM]', 5, 1], [$set->data()['subject_tag'], $set->data()['tag'], $set->data()['version']]);
+        $detail = json_decode((string) $this->db->value("SELECT detail FROM audit_events WHERE action = 'spam_policy.updated' AND tenant_id = ?", [$tenant->id]), true);
+        self::assertSame(['before' => null, 'after' => '[SPAM]'], $detail['subject_tag'] ?? null);
+        // the same again changes nothing; a threshold change keeps it
+        self::assertSame(1, $this->put($path, $key['secret'], ['subject_tag' => '[SPAM]'], '"v1"')->data()['version']);
+        self::assertSame(['[SPAM]', 2], (static fn (array $d): array => [$d['subject_tag'], $d['version']])($this->put($path, $key['secret'], ['tag' => 4], '"v1"')->data()));
+
+        $directory = $this->services->mailDirectory();
+        $directory->addDomain($tenant, 'mail.example.com', Actor::system());
+        $directory->addMailbox($tenant, 'one@mail.example.com', 'mailkern-mailbox-password', Actor::system());
+        self::assertSame('[SPAM]', $directory->recipient('one@mail.example.com')?->toInternal()['subject_tag']);
+
+        foreach (['', ' [SPAM]', '[SPAM] ', str_repeat('x', 33), "[SP\nAM]", '[SPÄM]', "\t", 5, true, ['[SPAM]']] as $bad) {
+            $r = $this->put($path, $key['secret'], ['subject_tag' => $bad], '"v2"');
+            self::assertSame(422, $r->status, json_encode($bad) . ": {$r->body}");
+            self::assertContains('/subject_tag', array_column((array) ($r->data()['errors'] ?? []), 'pointer'));
+        }
+        self::assertSame(str_repeat('x', 32), $this->put($path, $key['secret'], ['subject_tag' => str_repeat('x', 32)], '"v2"')->data()['subject_tag']);
+        $off = $this->put($path, $key['secret'], ['subject_tag' => null], '"v3"');
+        self::assertSame([200, null], [$off->status, $off->data()['subject_tag']]);
+        self::assertNull($directory->recipient('one@mail.example.com')?->toInternal()['subject_tag']);
+        // a hand-edited value mk-mail could not use goes out as none
+        $this->db->execute("UPDATE mail_spam_policies SET subject_tag = ' bad' WHERE tenant_id = ?", [$tenant->id]);
+        self::assertNull($directory->recipient('one@mail.example.com')?->toInternal()['subject_tag']);
+    }
+
     public function testTheRecipientAnswerCarriesThePolicy(): void
     {
         $tenant = $this->tenant('Acme');

@@ -140,6 +140,9 @@ type Mailbox struct {
 	// Spam is the tenant's spam policy (M1.11 part 2): the thresholds its recipients' mail is judged by. A control
 	// plane that does not send one yet gives spam.DefaultThresholds.
 	Spam spam.Thresholds
+	// SubjectTag is the text put in front of the Subject of a copy whose verdict is tag (#1555), such as [SPAM]; empty
+	// when the tenant does not tag, and from a control plane that does not send it yet.
+	SubjectTag string
 	// Virus is the tenant's virus policy for received mail (V3). A control plane that does not send one yet is read as
 	// scanning off, so an mk-mail newer than its control plane changes nothing.
 	Virus scan.Policy
@@ -269,9 +272,9 @@ func New(cfg Config) (*Client, error) {
 		},
 		now:        time.Now,
 		authKey:    key,
-		auth:       newCache[Mailbox](MaxEntries),
-		recipients: newCache[Mailbox](MaxEntries),
-		domains:    newCache[Domain](MaxEntries),
+		auth:       newTaggedCache(MaxEntries, mailboxTags(false)),
+		recipients: newTaggedCache(MaxEntries, mailboxTags(true)),
+		domains:    newTaggedCache(MaxEntries, domainTags),
 		dkim:       newCache[[]dkim.Key](MaxEntries),
 		principals: newCache[*PrincipalSet](maxPrincipalTenants),
 	}, nil
@@ -567,6 +570,8 @@ type wireMailbox struct {
 	AcceptsMail *bool    `json:"accepts_mail"`
 	// SpamPolicy holds tag, quarantine and reject in tenths of a point, each null when off; all three are required.
 	SpamPolicy map[string]*int `json:"spam_policy"`
+	// SubjectTag is the tenant's subject tag (#1555), null when off; absent from a control plane before it: none.
+	SubjectTag *string `json:"subject_tag"`
 	// VirusPolicy is the tenant's virus policy (V3); absent from a control plane before it: scanning off.
 	VirusPolicy *wireVirus `json:"virus_policy"`
 	// SenderRules are the allow and block lists of the mailbox and its tenant (M1.11 part 3); absent from a control
@@ -797,12 +802,19 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 		}
 		storageCap = store.Quota{Bytes: w.TenantStorage.Bytes, Messages: int(w.TenantStorage.Messages)}
 	}
+	tag := ""
+	if w.SubjectTag != nil {
+		if !spam.ValidSubjectTag(*w.SubjectTag) {
+			return Mailbox{}, fmt.Errorf("%w: a bad subject tag", ErrUnavailable)
+		}
+		tag = *w.SubjectTag
+	}
 	return Mailbox{
 		Address: w.Address, TenantID: w.TenantID, MailboxID: w.MailboxID, Store: mb,
 		Quota:     store.Quota{Bytes: w.Quota.Bytes, Messages: w.Quota.Messages},
 		Protocols: protocols, Paused: w.State == "paused", AcceptsMail: *w.AcceptsMail,
-		Spam: policy, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases, QuarantineCapBytes: quarantineCap,
-		TenantStorage: storageCap,
+		Spam: policy, SubjectTag: tag, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases,
+		QuarantineCapBytes: quarantineCap, TenantStorage: storageCap,
 	}, nil
 }
 

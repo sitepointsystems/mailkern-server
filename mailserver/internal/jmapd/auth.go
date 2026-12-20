@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
 
@@ -253,3 +254,34 @@ func (c *loginCache) put(user, pass string, acc Account, now time.Time) {
 	}
 	c.m[k] = cachedLogin{acc: acc, at: now}
 }
+
+// forget drops the logins whose account matches (the change feed, #1548): the cache is small, so a walk will do.
+func (c *loginCache) forget(match func(Account) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, e := range c.m {
+		if match(e.acc) {
+			delete(c.m, k)
+		}
+	}
+}
+
+// ForgetMailbox drops the cached logins of a mailbox, so its next request asks again (the change feed, #1548).
+func (s *Server) ForgetMailbox(m store.Mailbox) {
+	s.logins.forget(func(a Account) bool { return a.Mailbox == m })
+}
+
+// ForgetTenant drops the cached logins of every mailbox of the tenant whose store id this is.
+func (s *Server) ForgetTenant(tenant string) {
+	s.logins.forget(func(a Account) bool { return a.Mailbox.Tenant == tenant })
+}
+
+// ForgetAll drops every cached login (the change feed's reset).
+func (s *Server) ForgetAll() {
+	s.logins.forget(func(Account) bool { return true })
+}
+
+// SetSessions makes the server keep its event-source streams in reg as open sessions, so the control plane's change
+// feed can end the ones whose login it revoked (#1548 S5); a request after the revoke asks the login again and gets
+// 401 or 403. Call it before serving.
+func (s *Server) SetSessions(reg *sessions.Registry) { s.open = reg }

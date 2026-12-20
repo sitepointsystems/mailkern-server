@@ -382,6 +382,11 @@ func (s *session) idle(tag string, p *parser, r *commandReader) {
 	}
 	done := make(chan lineResult, 1)
 	_ = s.conn.SetReadDeadline(time.Time{})
+	if s.revoked.Load() { // revoked while the deadline was cleared: it would not wake the read
+		s.byeRevoked()
+		s.state = stateLogout
+		return
+	}
 	go func() {
 		line, err := r.line(64)
 		done <- lineResult{line, err}
@@ -412,6 +417,8 @@ func (s *session) idle(tag string, p *parser, r *commandReader) {
 				if s.ctx.Err() != nil {
 					s.srv.counts.add(CountShutdown)
 					s.untagged("BYE Server shutting down")
+				} else if s.revoked.Load() {
+					s.byeRevoked()
 				}
 				s.state = stateLogout
 			case strings.EqualFold(string(res.line), "DONE"):

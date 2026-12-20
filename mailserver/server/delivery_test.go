@@ -50,6 +50,9 @@ func init() {
 	zone.Set("TXT", "example.org", "v=spf1 ip4:127.0.0.1 -all")
 	zone.Set("TXT", "mailkern._domainkey.example.org", record)
 	zone.Set("TXT", "_dmarc.example.org", "v=DMARC1; p=reject")
+	// the tests connect from 127.0.0.1, whose reverse DNS passes (#1554)
+	zone.Set("PTR", "127.0.0.1", "client.example.org")
+	zone.Set("A", "client.example.org", "127.0.0.1")
 	receivingDNS = zone
 }
 
@@ -318,7 +321,7 @@ func TestTheDaemonRecordsTheTrace(t *testing.T) {
 		t.Fatalf("%s: %s", id, got)
 	}
 	conn, _, _ := strings.Cut(id, ".")
-	if got := names(events[conn]); got != "connected helo" {
+	if got := names(events[conn]); got != "connected rdns helo" { // the HELO waits for reverse DNS (#1554)
 		t.Fatalf("connection: %s", got)
 	}
 	ev := events[id]

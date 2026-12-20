@@ -28,7 +28,7 @@ import (
 const (
 	Connected      = "connected"       // remote_ip, remote_port, listener, tls
 	TLS            = "tls"             // version, cipher, sni
-	Helo           = "helo"            // name, esmtp
+	Helo           = "helo"            // name, esmtp, is_ip_literal, fqdn, our_name, matches_rdns
 	Auth           = "auth"            // mechanism, result; Address and Tenant when it succeeded
 	MailFrom       = "mail_from"       // Address (empty for the null sender), null, body, declared_size
 	SPF            = "spf"             // result, identity, domain, mechanism, lookups, void_lookups
@@ -56,13 +56,19 @@ const (
 	// message's own.
 	FlaggedSpam = "flagged_spam"
 	FlaggedHam  = "flagged_ham"
+	// RDNS is the client's reverse DNS on port 25 (#1554), written when the lookups end: result (pass, mismatch,
+	// none, temperror), name, names_checked, ms.
+	RDNS = "rdns"
+	// DNSBL is the blocklists' answers about a port 25 client (#1554): zones (zone, listed, codes, ms, error), action
+	// (none, log, score, reject).
+	DNSBL = "dnsbl"
 )
 
 var known = map[string]bool{
 	Connected: true, TLS: true, Helo: true, Auth: true, MailFrom: true, SPF: true, Rcpt: true, DataReceived: true,
 	DKIM: true, DMARC: true, SpamVerdict: true, Accepted: true, Rejected: true, Stored: true, Quarantined: true,
 	Submitted: true, OutboundHanded: true, FlaggedSpam: true, FlaggedHam: true, VirusVerdict: true, Discarded: true,
-	Bounced: true,
+	Bounced: true, RDNS: true, DNSBL: true,
 }
 
 // FlagSeqBase is the first seq of the users' Junk and Not-junk actions in a message's trace (M6.2), above the

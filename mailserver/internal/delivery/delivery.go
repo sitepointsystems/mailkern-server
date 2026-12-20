@@ -462,7 +462,11 @@ func (a *Agent) deliver(id string) error {
 				}
 			}
 		}
-		if err := a.place(env, msg, id, id, t.mb, h, p.places, prefix, verdict, t.index, offer); err != nil {
+		tag := ""
+		if st, ok := a.resolver.(SubjectTags); ok && verdict == spool.VerdictTag {
+			tag = st.SubjectTag(t.rcpt) // #1555: the tenant's tag for its tagged mail, or none
+		}
+		if err := a.place(env, msg, id, id, t.mb, h, p.places, prefix, verdict, tag, t.index, offer); err != nil {
 			if errors.Is(err, store.ErrOverQuota) {
 				return ownFull{err} // its own mailbox is full: it may expire (#1547)
 			}
@@ -553,7 +557,7 @@ func (j joined) Unwrap() []error { return j }
 // place writes a mailbox's copy into each of its folders: the file, then the index record with the spool
 // reference ref. A folder whose index already names ref has its copy from an earlier attempt. offer is called with
 // the first copy's blob before its record; seq is the trace's for the copy, or -1 for none.
-func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string, mb store.Mailbox, h *store.Handle, places []placement, prefix []byte, verdict string, seq int, offer func(blob string)) error {
+func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string, mb store.Mailbox, h *store.Handle, places []placement, prefix []byte, verdict, tag string, seq int, offer func(blob string)) error {
 	for i, pl := range places {
 		// the index names the spool entry once the copy is complete: such a folder is done
 		if done, err := h.HasSpoolRef(pl.folder, ref); err != nil || done {
@@ -562,7 +566,7 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 			}
 			continue
 		}
-		if !h.Fits(int64(len(prefix)) + env.Size) {
+		if !h.Fits(int64(len(prefix)) + env.Size + tagRoom(tag)) {
 			// the message waits in the spool, and its sender gets a bounce after three days (bounce.go)
 			return fmt.Errorf("%w: mailbox %s", store.ErrOverQuota, mb.ID)
 		}
@@ -570,7 +574,12 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 			return fmt.Errorf(errPrefix+"%w", err)
 		}
 		blob := placementBlob(ref, mb, i, pl.folder)
-		body := &checked{r: msg, h: sha256.New(), size: env.Size, want: env.SHA256}
+		var body io.Reader = &checked{r: msg, h: sha256.New(), size: env.Size, want: env.SHA256}
+		var added int64
+		if tag != "" && verdict == spool.VerdictTag {
+			// the tenant's subject tag (#1555), on the copy only: the spool's message and its checksum stay as they came
+			body, added = tagSubject(body, tag)
+		}
 		// the file may already be there from an attempt that stopped before its record: then only the record
 		if _, err := a.store.Deliver(mb, blob, prefix, body); err != nil {
 			return err
@@ -588,7 +597,7 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 			return err
 		}
 		if seq >= 0 && i == 0 {
-			data := map[string]any{"folder": pl.folder, "uid": m.UID, "blob_size": int64(len(prefix)) + env.Size, "verdict": verdict}
+			data := map[string]any{"folder": pl.folder, "uid": m.UID, "blob_size": int64(len(prefix)) + env.Size + added, "verdict": verdict}
 			if verdict == spool.VerdictTag && env.VerdictOf(seq) == spool.VerdictQuarantine {
 				data["reason"] = "quarantine_full" // #1549: held, but the tenant's quarantine was past its backstop
 			}
@@ -613,7 +622,7 @@ func (a *Agent) forwardCopy(env spool.Envelope, msg io.ReadSeeker, spoolID strin
 	inbox := h.Inbox()
 	prefix := Prefix(env, f.address, a.hostname)
 	p := a.rules(env, msg, f.address, f.mb, h, inbox, spool.VerdictAccept, prefix, targets, false)
-	if err := a.place(env, msg, spoolID, ref, f.mb, h, p.places, prefix, spool.VerdictAccept, -1, nil); err != nil {
+	if err := a.place(env, msg, spoolID, ref, f.mb, h, p.places, prefix, spool.VerdictAccept, "", -1, nil); err != nil {
 		return err
 	}
 	a.log.Info("message forwarded by a mail rule", "trace_id", env.TraceID, "spool_id", spoolID, "tenant", from.Tenant, "from_mailbox", from.ID, "mailbox", f.mb.ID, "copies", len(p.places))

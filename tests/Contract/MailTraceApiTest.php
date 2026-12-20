@@ -251,6 +251,38 @@ final class MailTraceApiTest extends AppTestCase
         self::assertSame(1, (int) $this->db->value('SELECT COUNT(*) FROM mail_connection_events'));
     }
 
+    /**
+     * #1554: the connect-time checks' events keep their typed fields and drop a field they do not know; a name that
+     * is too long is cut, not refused; an rdns event without a known result is skipped.
+     */
+    public function testTheConnectChecksKeepTheirTypedFields(): void
+    {
+        $long = str_repeat('a', 300) . '.example.net';
+        $events = [
+            self::event(self::CONN, 1, '2026-12-06T12:00:00Z', 'rdns', ['result' => 'pass', 'name' => $long, 'names_checked' => 9, 'ms' => 12, 'extra' => 'dropped']),
+            self::event(self::CONN, 2, '2026-12-06T12:00:00Z', 'dnsbl', ['action' => 'reject', 'unknown' => 1, 'zones' => [
+                ['zone' => 'bl.example.org', 'listed' => true, 'codes' => ['127.0.0.2', 5, str_repeat('1', 50)], 'ms' => 4, 'error' => null, 'more' => 'x'],
+                ['zone' => 'sc.example.net', 'listed' => 'yes', 'codes' => 'none', 'ms' => -1, 'error' => str_repeat('e', 300)],
+                'not a zone',
+            ]]),
+            self::event(self::CONN, 3, '2026-12-06T12:00:00Z', 'helo', ['name' => 'client.example.net', 'esmtp' => true, 'is_ip_literal' => false, 'fqdn' => true, 'our_name' => 'no', 'matches_rdns' => null]),
+            self::event(self::CONN, 4, '2026-12-06T12:00:00Z', 'rdns', ['result' => 'maybe']),
+            self::event(self::CONN, 5, '2026-12-06T12:00:00Z', 'dnsbl', ['action' => 'none', 'zones' => 'none']),
+        ];
+        $r = $this->post(['events' => $events]);
+        $this->assertInternal(200, $r);
+        self::assertSame(['accepted' => 3, 'skipped' => 2], $r->data());
+        $db = $this->db;
+        $data = static fn (int $seq): array => json_decode((string) $db->value('SELECT data FROM mail_connection_events WHERE trace_id = ? AND seq = ?', [self::CONN, $seq]), true, 8, JSON_THROW_ON_ERROR);
+
+        self::assertSame(['result' => 'pass', 'name' => substr($long, 0, 253), 'names_checked' => 3, 'ms' => 12], $data(1));
+        self::assertSame(['zones' => [
+            ['zone' => 'bl.example.org', 'listed' => true, 'codes' => ['127.0.0.2'], 'ms' => 4, 'error' => null],
+            ['zone' => 'sc.example.net', 'listed' => false, 'codes' => [], 'ms' => 0, 'error' => str_repeat('e', 200)],
+        ], 'action' => 'reject'], $data(2));
+        self::assertSame(['name' => 'client.example.net', 'esmtp' => true, 'is_ip_literal' => false, 'fqdn' => true, 'matches_rdns' => null], $data(3));
+    }
+
     /** @return array{Tenant, string} a tenant with three message traces, and its reading key */
     private function threeTraces(): array
     {

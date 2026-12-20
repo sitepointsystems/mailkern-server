@@ -299,4 +299,34 @@ final class MailChangesFeedTest extends AppTestCase
         $columns = $this->db->column('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION', ['mail_changes']);
         self::assertSame(['id', 'kind', 'tenant_store_id', 'mailbox_store_id', 'domain', 'address', 'created_at'], $columns);
     }
+
+    /**
+     * S5: what a mailbox's logins are now, so mk-mail ends exactly the sessions a credentials change revoked: when the
+     * password changed and the app passwords' selectors, never a hash; 404 for a mailbox that is not live.
+     */
+    public function testTheCredentialsOfAMailbox(): void
+    {
+        $actor = $this->operatorActor();
+        $tenant = $this->tenant('Credentials Co');
+        $this->services->mailDomainService()->create($actor, $tenant->publicId, ['domain' => 'mail.example.com']);
+        $mailbox = $this->services->mailboxService()->create($actor, $tenant->publicId, ['address' => 'one@mail.example.com', 'password' => 'mailkern-first-password']);
+        $app = $this->services->mailboxAppPasswordService()->create($actor, $tenant->publicId, $mailbox->publicId, ['name' => 'Phone']);
+        $storeTenant = (string) $this->db->value('SELECT mail_store_id FROM tenants WHERE id = ?', [$tenant->id]);
+        $storeMailbox = (string) $this->db->value('SELECT store_id FROM mailboxes WHERE id = ?', [$mailbox->id]);
+        $path = "/internal/v1/stores/$storeTenant/mailboxes/$storeMailbox/credentials";
+
+        $r = $this->internal($path);
+        self::assertSame(200, $r->status, $r->body);
+        $errors = (new SchemaValidator())->errors(json_decode($r->body, false, 512, JSON_THROW_ON_ERROR), $this->spec->operation('internalMailboxCredentials')->responses['200'] ?? []);
+        self::assertSame([], $errors, $r->body);
+        self::assertSame([substr($app['password'], 0, 4)], $r->data()['app_passwords']);
+        self::assertStringNotContainsString('$argon2', $r->body);
+        self::assertSame('no-store', $r->headers['Cache-Control'] ?? null);
+
+        self::assertSame(401, $this->internal($path, null)->status, 'without the token');
+        self::assertSame(404, $this->internal($path, port: 8080)->status, 'on another port');
+        self::assertSame(404, $this->internal("/internal/v1/stores/$storeTenant/mailboxes/$storeTenant/credentials")->status);
+        $this->services->mailboxService()->delete($actor, $tenant->publicId, $mailbox->publicId);
+        self::assertSame(404, $this->internal($path)->status, 'a deleted mailbox is not live');
+    }
 }

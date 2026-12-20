@@ -97,6 +97,7 @@ final readonly class Mailbox
             'state' => $this->state,
             'accepts_mail' => $this->tenantActive,
             'spam_policy' => $this->spamPolicy->toInternal(),
+            'subject_tag' => $this->spamPolicy->subjectTag,
             'virus_policy' => $this->spamPolicy->virusToInternal(),
             'sender_rules' => $this->senderRules,
             'aliases' => $this->aliases,

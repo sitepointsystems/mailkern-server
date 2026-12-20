@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsbl"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/traceid"
 )
@@ -76,6 +78,12 @@ type session struct {
 	ct          *trace.Trace
 	rcptTrace   *trace.Trace
 	rcptAddress string
+
+	// The connect-time checks (#1554, conncheck.go): the reverse DNS and blocklist answers coming, and when they
+	// were started.
+	rdnsCheck  *rdns.Pending
+	dnsblCheck *dnsbl.Pending
+	checksAt   time.Time
 }
 
 func newSession(ctx context.Context, srv *Server, conn net.Conn, id string, remote netip.AddrPort) *session {
@@ -113,6 +121,7 @@ func (s *session) serve() {
 	}()
 	s.log.Info("smtp connected", "remote_ip", addrString(s.remote), "remote_port", s.remote.Port(), "local_addr", s.raw.LocalAddr().String())
 	s.traceConnected()
+	s.startChecks()
 	if s.cfg.ImplicitTLS && !s.handshake() {
 		s.log.Info("smtp closed", "reason", s.reason)
 		return
@@ -341,7 +350,7 @@ func (s *session) hello(cmd Command) {
 	}
 	s.helo, s.esmtp, s.env = cmd.Arg, cmd.Verb == "EHLO", nil
 	s.log.Info("smtp helo", "esmtp", s.esmtp, "name", cmd.Arg)
-	s.ct.Add(trace.Helo, "", "", map[string]any{"name": clean(cmd.Arg, maxDomain, false), "esmtp": s.esmtp})
+	s.ct.Add(trace.Helo, "", "", s.heloData(cmd.Arg))
 	if !s.esmtp {
 		s.reply(Reply{250, "", s.cfg.Hostname}, "")
 		return
@@ -547,12 +556,20 @@ func (s *session) rcpt(arg string) {
 		s.reply(Reply{452, "4.5.3", "Too many recipients for this message"}, CountTooManyRecipients)
 		return
 	}
+	if s.refuseNoRDNS(p) {
+		s.reply(replyNoRDNS, CountRDNSRefused)
+		return
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, lookupTimeout)
 	verdict := s.srv.recipients.Lookup(ctx, p)
 	cancel()
 	s.log.Info("smtp rcpt", "message_trace_id", s.env.TraceID, "verdict", int(verdict))
 	switch verdict {
 	case RecipientAccept:
+		if r, refused := s.refuseListed(p); refused {
+			s.reply(r, CountDNSBLRefused)
+			return
+		}
 		for _, have := range s.env.Recipients {
 			if have.Address() == p.Address() {
 				s.reply(Reply{250, "2.1.5", "Ok"}, "")

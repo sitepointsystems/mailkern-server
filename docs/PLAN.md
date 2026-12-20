@@ -1146,7 +1146,7 @@ The owner approved the design on 2026-12-05 ("mailkern: I want it all"). The pro
   - **Contract:** the internal `Mailbox` answer requires `aliases` (at most 20, distinct); the outbound call's descriptions say an alias may be the sender. No migration, no new operation.
   - **Go:** `controlplane` decodes `aliases` strictly (lower case, local@domain, distinct, at most `MaxAliases`; absent or null from an older control plane: none). `smtpd.Account.Aliases`: MAIL FROM takes the mailbox's address or an alias, in any case; the spool's `auth` and the outbound call's `Mailkern-Account` stay the mailbox. `smtpd.Submission.From` lets `Submit` send from an alias (checked the same way; never for a key). `jmapd`: an Identity per alias beside `i1`, its id from its address (`a` and 16 hex characters, stable while the alias exists), the Identity state from the alias list (`1` without aliases); `EmailSubmission` sends as the chosen identity: From and Sender any of the account's addresses, MAIL FROM the identity's; `identityId` is kept on the submission and filters `/query`. `Submitter.Submit` takes the sender.
   - **Tests:** `Contract\InternalApiTest::testOutboundAsAnAlias` and the fixtures `mailbox.json` and `auth-ok.json`; Go `controlplane` `TestTheAliasesDecode` and the aliases in `FuzzDecodeMailbox`, `smtpd` `TestSubmissionSendsAsAlias` and `TestSubmitFromAlias`, `jmapd` `TestIdentityPerAlias`, `cmd/mk-mail` `TestSubmissionRelaysThroughTheControlPlane` (an alias from the control plane's answer at MAIL FROM).
-  - **Not yet:** a cached login keeps the alias list it had for up to the login cache's time (five minutes) after an alias changes; the change feed will shorten that.
+  - **Not yet:** a cached login keeps the alias list it had for up to the login cache's time (five minutes) after an alias changes; the change feed will shorten that. **Built since (#1548, bundle #1654):** the feed drops the cached login within one poll (5 s) of an alias change.
 
 - **M1.11 part 3 (work item #529, PR #84, merged into `develop` as `cbc5b13`): allow and block lists, the quarantine list and release.**
   - **Migration `0029_mail_sender_rules_quarantine`:**
@@ -1192,7 +1192,7 @@ The owner approved the design on 2026-12-05 ("mailkern: I want it all"). The pro
   - **API:** `spam_policy.get` and `spam_policy.update` (PATCH `/v1/tenants/{tenant}/spam-policy`), scopes `spam:read` (owner, member, viewer) and `spam:write` (owner), each an MCP tool. The internal `Mailbox` answer requires `spam_policy`.
   - **Go:** `controlplane` decodes and checks the policy (absent: the defaults; -1 refused, as it would read as off). `smtpd.SpamPolicies` (the Recipients may give each recipient's thresholds; `delivery.Recipients` passes the directory's on). `smtpd.Decide` applies the mixed-recipient rule. `SpamOutcome.Recipients`, spool `Envelope.Verdicts`/`VerdictOf`, and delivery puts each copy where its own verdict says, with `verdict` on its `stored` or `quarantined` event. The `spam_verdict` event drops the thresholds when the recipients' policies differ (`mixed_policies`). Counter `spam_reject_as_quarantine`.
   - **Tests:** `Contract\SpamPolicyApiTest` (with a fuzz of `SpamPolicy::parse`), `Contract\MailTraceApiTest::testWithMixedPoliciesEachTenantSeesItsOwnOutcome`, the isolation and contract tests (the new operations); Go `smtpd` `policy_test.go` (`TestDecide`, `FuzzDecide`, the server with policies), `controlplane` `TestTheSpamPolicyDecodes` and the policy in `FuzzDecodeMailbox` and `TestDirectory`, `spool` `TestReadEnvelopeWithVerdictsPerRecipient`, `delivery` `TestEachRecipientGetsItsOwnVerdict`; the live `MailserverE2e\SpamPolicyLiveTest` against a real mk-mail.
-  - **Not yet:** ~~the screen (#448)~~ (built in M5 slice 5); allow and block lists and the quarantine list and release (#529); tagging the subject on request (section 4).
+  - **Not yet:** ~~the screen (#448)~~ (built in M5 slice 5); allow and block lists and the quarantine list and release (#529); ~~tagging the subject on request (section 4)~~ (built, #1555, the spam policy's `subject_tag`).
 
 - **M5, slice 4 (work item #447, PR #81, merged into `develop` as `c18bdac`): trace search and timeline screens.**
   - **`src/MailServer`:** `MailTrace::search` rows gain `sender`, `recipients` (at most `SUMMARY_RECIPIENTS`, 10, accepted ones only), `recipient_count`, `message_id` and `score`, read in one query from the tenant's own rows (`summaries`).
@@ -1206,7 +1206,7 @@ The owner approved the design on 2026-12-05 ("mailkern: I want it all"). The pro
   - **API:** `mailboxes.send_usage` (GET `/v1/tenants/{tenant}/mailboxes/{mailbox}/send-usage`, mailboxes:read) and `mailbox_app_passwords.revoke_all` (DELETE on the app passwords collection, mailboxes:write), each an MCP tool.
   - **UI:** the mailbox's page (`MailboxPages::show`, `templates/mailboxes/show.twig`), linked from the address in the list: logins, app passwords, what it receives, the quota, three native meters and the last 24 hours. The switches (pause or resume the mailbox, with "also revoke its app passwords"; pause or resume sending; revoke all app passwords) are in the page's menu and the row menu, through `modals/mailbox_action.twig`, carrying the version they saw and going back to where they were opened (`?from=list`; a `_back` anywhere else is ignored).
   - **Tests:** `Contract\MailResourcesApiTest::testSendUsageOverHttpAndMcp` and `testRevokeAllAppPasswordsOverHttpAndMcp`, `Ui\MailPagesTest::testTheMailboxPageAndItsSwitches`, the isolation tests (the two new operations); the browser proof `tests/Browser/mailbox-page-proof.mjs` (42 checks, screenshots in `docs/screenshots/2026-12-07-mailbox-page/`).
-  - **Not yet:** cutting a logged-in session at once (the change feed); the tenant's default quota and total cap (section 2, with the usage report).
+  - **Not yet:** cutting a logged-in session at once (built since: the change feed, #1548 S5, ends it within one poll); the tenant's default quota and total cap (section 2, with the usage report).
 
 - **M5, slice 2 (work item #445, PR #79, merged into `develop` as `25596b1`): mailbox screens: quotas, aliases, protocols and app passwords.**
   - **Migration `0027_mail_aliases_app_passwords`:** `mail_aliases` (an address unique across tenants, its mailbox and its mail domain; it goes with either when erased) and `mailbox_app_passwords` (name, a four-character selector in clear and unique per mailbox, the Argon2id hash, `last_used_at`).
@@ -1336,7 +1336,7 @@ The owner approved the design on 2026-12-05 ("mailkern: I want it all"). The pro
 - **M2, slice 6 (work item #432, PR #58, merged into `develop` as `20f80b1`): per-mailbox send limits and the pause for sending.**
   - **The control plane:** migration 0023 (`mailboxes.send_limit_hour`, `send_limit_day`, `sending_paused_at`, `sending_paused_reason`; `mailbox_send_hours`); `SendLimits`, called by `internalOutbound` in the transaction of the send: `429 send_limit` over the hourly or daily limit, `403 sending_paused` while paused, and the pause after three clock hours at the hourly limit or more than 200 new recipients in an hour (audited). `send_limits` and `sending_paused` on the mailbox resource (API, MCP, screen).
   - **`mailserver/internal/controlplane` and `relay`:** a 429 is a refusal, answered `452 4.5.3` with the reason.
-  - **Not in it:** refusing per recipient at RCPT (the limits are known after DATA); limits on local delivery; the one-action revoke of sessions and app passwords (waits for app passwords and the change feed).
+  - **Not in it:** refusing per recipient at RCPT (the limits are known after DATA); limits on local delivery; the one-action revoke of sessions and app passwords (waits for app passwords and the change feed; since #1548 the feed ends the paused mailbox's open sessions within 5 s).
   - **Next:** M2.7 (#433), the SPF, DKIM and DMARC records on the domain page.
 - **M2, slice 5 (work item #431, PR #57, merged into `develop` as `a3dfdd5`): delivery reports for mailbox senders.**
   - **The control plane:** `mailbox_reports` (migration 0022), filled by the outbox subscriber `MailboxReports` for a mailbox's messages: `failed` on a hard bounce, an SES rejection or a failed send, `delayed` on a delay 24 hours after sending, once per message and kind. `GET /internal/v1/reports` and `POST /internal/v1/reports/{id}/done` in `openapi/internal.yaml`.
@@ -1440,7 +1440,7 @@ The owner approved the design on 2026-12-05 ("mailkern: I want it all"). The pro
     - `Ui\MailPagesTest`;
     - `Integration\DemoSetupTest`.
   - **Not in it:**
-    - the change feed (mk-mail sees changes within its cache times);
+    - the change feed (mk-mail sees changes within its cache times; built in #1548: within one 5 s poll);
     - the mail server's erasure of an erased mailbox's messages (built later, #1546 and #1569 to #1574);
     - aliases and app passwords;
     - nginx on 8081 in production.

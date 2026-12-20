@@ -69,11 +69,12 @@ final class SpamPolicyService
             $thresholds = ['tag' => $want['tag'], 'quarantine' => $want['quarantine'], 'reject' => $want['reject']];
             $virus = array_intersect_key($want, SpamPolicy::VIRUS);
             if ($current->toInternal() === $thresholds && $current->dmarcReports === $want['dmarc_reports']
-                && $current->quarantineDigest === $want['quarantine_digest'] && $current->virus() === $virus && $current->custom) {
+                && $current->quarantineDigest === $want['quarantine_digest'] && $current->virus() === $virus
+                && $current->subjectTag === $want['subject_tag'] && $current->custom) {
                 return $current;
             }
             $now = $this->db->now();
-            $set = ['tag_score' => $want['tag'], 'quarantine_score' => $want['quarantine'], 'reject_score' => $want['reject'],
+            $set = ['tag_score' => $want['tag'], 'quarantine_score' => $want['quarantine'], 'reject_score' => $want['reject'], 'subject_tag' => $want['subject_tag'],
                 'dmarc_reports' => $want['dmarc_reports'] ? 1 : 0, 'quarantine_digest' => $want['quarantine_digest'],
                 'virus_scan' => $want['virus_scan'], 'virus_action' => $want['virus_action'], 'virus_unscanned' => $want['virus_unscanned'], 'virus_outbound' => $want['virus_outbound'],
                 'version' => $version + 1, 'updated_at' => $now, 'updated_by_label' => $actor->labelIn($tenant->id)];
@@ -81,7 +82,7 @@ final class SpamPolicyService
                 $this->db->insert('mail_spam_policies', ['tenant_id' => $tenant->id] + $set);
             } else {
                 $this->db->execute(
-                    'UPDATE mail_spam_policies SET tag_score = ?, quarantine_score = ?, reject_score = ?, dmarc_reports = ?, quarantine_digest = ?,'
+                    'UPDATE mail_spam_policies SET tag_score = ?, quarantine_score = ?, reject_score = ?, subject_tag = ?, dmarc_reports = ?, quarantine_digest = ?,'
                     . ' virus_scan = ?, virus_action = ?, virus_unscanned = ?, virus_outbound = ?, version = ?, updated_at = ?, updated_by_label = ? WHERE tenant_id = ?',
                     [...array_values($set), $tenant->id],
                 );
@@ -94,6 +95,10 @@ final class SpamPolicyService
             }
             if ($current->quarantineDigest !== $want['quarantine_digest']) {
                 $detail['quarantine_digest'] = ['before' => $current->quarantineDigest, 'after' => $want['quarantine_digest']];
+            }
+            if ($current->subjectTag !== $want['subject_tag']) {
+                // #1555: the subject of the tenant's tagged mail changes from now on
+                $detail['subject_tag'] = ['before' => $current->subjectTag, 'after' => $want['subject_tag']];
             }
             if ($current->virus() !== $virus) {
                 $changed = array_diff_assoc($virus, $current->virus());

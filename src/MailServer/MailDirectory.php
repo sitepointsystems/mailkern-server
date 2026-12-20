@@ -269,7 +269,7 @@ final class MailDirectory
     {
         $row = $this->db->row(
             'SELECT m.*, t.public_id AS tenant_public_id, t.mail_store_id, t.status AS tenant_status, t.limits AS tenant_limits, p.status AS parent_status,'
-            . ' sp.tag_score, sp.quarantine_score, sp.reject_score, sp.virus_scan, sp.virus_action, sp.virus_unscanned, sp.virus_outbound, sp.version AS spam_version'
+            . ' sp.tag_score, sp.quarantine_score, sp.reject_score, sp.virus_scan, sp.virus_action, sp.virus_unscanned, sp.virus_outbound, sp.subject_tag, sp.version AS spam_version'
             . ' FROM mailboxes m JOIN mail_domains d ON d.id = m.mail_domain_id JOIN tenants t ON t.id = m.tenant_id'
             . ' LEFT JOIN tenants p ON p.id = t.parent_tenant_id LEFT JOIN mail_spam_policies sp ON sp.tenant_id = m.tenant_id'
             . " WHERE $where AND m.deleted_at IS NULL AND d.live_domain IS NOT NULL"
@@ -292,7 +292,7 @@ final class MailDirectory
             $row['protocols'] === '' ? [] : explode(',', (string) $row['protocols']),
             (string) $row['state'],
             $row['tenant_status'] === 'active' && ($row['parent_status'] ?? 'active') === 'active',
-            SpamPolicy::fromRow($row['spam_version'] === null ? null : ['tag_score' => $row['tag_score'], 'quarantine_score' => $row['quarantine_score'], 'reject_score' => $row['reject_score'], 'version' => $row['spam_version'], ...array_intersect_key($row, SpamPolicy::VIRUS)]),
+            SpamPolicy::fromRow($row['spam_version'] === null ? null : ['tag_score' => $row['tag_score'], 'quarantine_score' => $row['quarantine_score'], 'reject_score' => $row['reject_score'], 'version' => $row['spam_version'], 'subject_tag' => $row['subject_tag'], ...array_intersect_key($row, SpamPolicy::VIRUS)]),
             SenderRuleService::forMailbox($this->db, (int) $row['tenant_id'], (int) $row['id']),
             $this->liveAliases((int) $row['id']),
             ($row['kind'] ?? 'user') === 'shared',
