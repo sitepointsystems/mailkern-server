@@ -21,7 +21,7 @@ final class CodeRulesTest extends TestCase
         'tenants' => 'is the tenant itself',
         'users' => 'people belong to the platform, not to one tenant',
         'sessions' => 'belongs to a user',
-        'password_tokens' => 'a set-password link belongs to a person, who belongs to the platform, not to one tenant; it cascades with the user, a used link is deleted at once and the hourly prune job deletes expired ones',
+        'password_tokens' => 'a set-password link belonged to a person, who belongs to the platform, not to one tenant; made by 0005, dropped by 0064 (#1552)',
         'user_avatars' => 'a profile picture belongs to a person, who belongs to the platform, not to one tenant (work item #737); it cascades with the user, and a tenant erase removes the pictures of the people it leaves without any tenant',
         'view_as' =>'a platform operator viewing as a person (work item #334): both belong to the platform, not to one tenant; it cascades with either user',
         'mail_store_erasures' => 'the erasures of mk-mail\'s store still to be seen through (work item #1571): written with the erasure of a mailbox or tenant and kept after it, so its tenant_id is NULL for a tenant\'s own erasure and once the tenant is erased; store ids, dates and counts only',

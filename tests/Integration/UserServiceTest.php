@@ -127,7 +127,7 @@ final class UserServiceTest extends AppTestCase
         $service->delete(Actor::system(), $doer->publicId);
 
         $preview = $service->previewHardDelete(Actor::system(), $doer->publicId);
-        self::assertSame(['session' => 0, 'membership' => 1, 'set_password_link' => 0, 'view_as' => 0, 'profile_picture' => 0], array_column($preview['will_delete'], 'count', 'type'));
+        self::assertSame(['session' => 0, 'membership' => 1, 'view_as' => 0, 'profile_picture' => 0], array_column($preview['will_delete'], 'count', 'type'));
         $detach = array_column($preview['will_detach'], 'count', 'type');
         self::assertSame(3, $detach['audit_event'], 'tenant.created, its platform record (#709) and user.signed_in');
         self::assertSame(1, $detach['record']);

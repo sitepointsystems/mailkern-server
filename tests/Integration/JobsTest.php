@@ -17,7 +17,6 @@ use Mailkern\Jobs\Tasks\RecoverLeasesTask;
 use Mailkern\Jobs\Worker;
 use Mailkern\Kernel\Logger;
 use Mailkern\Tests\Support\IntegrationTestCase;
-use Mailkern\Users\PasswordTokenRepository;
 
 /** The queue, the worker and the scheduler against the real database and Redis. */
 final class JobsTest extends IntegrationTestCase
@@ -158,24 +157,16 @@ final class JobsTest extends IntegrationTestCase
             ('job_old_dead', 'x', '{}', 'dead', '2026-11-01', '2026-11-01', '2026-11-01', '2026-11-01'),
             ('job_recent_completed', 'x', '{}', 'completed', '2026-12-01', '2026-12-01', '2026-12-01', '2026-12-01')");
         $this->db->execute("INSERT INTO scheduler_runs (task, status, started_at) VALUES ('old', 'ok', '2026-11-01'), ('recent', 'ok', '2026-12-02')");
-        // Set-password links: one expired, one still valid (the clock stands at 2026-12-03 12:00).
-        $this->db->execute("INSERT INTO users (id, public_id, email, name, password_hash, created_at, created_by_type, created_by_label, updated_at) VALUES
-            (901, 'usr_A', 'a@example.com', 'A', '!unset:a', '2026-11-01', 'system', 'system', '2026-11-01'),
-            (902, 'usr_B', 'b@example.com', 'B', '!unset:b', '2026-12-03', 'system', 'system', '2026-12-03')");
-        $this->db->execute("INSERT INTO password_tokens (user_id, token_hash, created_at, expires_at) VALUES
-            (901, REPEAT('a', 64), '2026-11-28 12:00:00', '2026-12-01 12:00:00'),
-            (902, REPEAT('b', 64), '2026-12-03 11:00:00', '2026-12-06 11:00:00')");
 
         (new PruneJobsTask($queue))->run($this->clock->now());
-        $this->worker([PruneJobsHandler::TYPE => new PruneJobsHandler($queue, $this->db, $this->clock, 14, new PasswordTokenRepository($this->db))])->run(drain: true);
+        $this->worker([PruneJobsHandler::TYPE => new PruneJobsHandler($queue, $this->db, $this->clock, 14)])->run(drain: true);
 
         $left = array_map('strval', $this->db->column("SELECT public_id FROM jobs WHERE type = 'x' ORDER BY public_id"));
         self::assertSame(['job_old_dead', 'job_recent_completed'], $left);
         self::assertSame(['recent'], array_map('strval', $this->db->column('SELECT task FROM scheduler_runs')));
         $result = json_decode((string) $this->db->value("SELECT result FROM jobs WHERE type = 'jobs.prune'"), true);
         self::assertSame(2, $result['jobs_deleted']);
-        self::assertSame(1, $result['set_password_links_deleted']);
-        self::assertSame([902], array_map('intval', $this->db->column('SELECT user_id FROM password_tokens')));
+        self::assertArrayNotHasKey('set_password_links_deleted', $result, 'the links went with #1552');
     }
 
     public function testTheWorkerAndSchedulerKeepTheirHeartbeatsFresh(): void

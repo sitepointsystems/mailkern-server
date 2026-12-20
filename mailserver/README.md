@@ -488,7 +488,8 @@ People, API keys and MCP manage them as the resources `mail_domains.*` and `mail
 - **The combination** (`DB.Classify`): for each token p(w) = b/(b+g) from the shares of spam and ham messages that held it, pulled towards 0.5 for tokens seen in few messages (Robinson's f(w), s = 0.45); the 150 tokens farthest from 0.5, and none within 0.1 of it, are combined with Fisher's method (chi-squared, as SpamBayes): near 1 is spam, near 0 ham, 0.5 no opinion.
 - **The floor:** no score until the tenant has trained 200 spam and 200 ham messages (`Floor`, each from 20 to 1,000,000).
 - **The rules** (`spam.BayesRules`, `spam.BayesHit`): `bayes_99` 3.5, `bayes_95` 2.5, `bayes_80` 1.5, `bayes_60` 0.5, and for ham `bayes_05` -0.5 and `bayes_00` -1.0. Guesses, as all scores are until real mail flows.
-- **Not built:** backups leave `bayes.db` out (a restored tenant trains again); no expiry of old tokens by age; the settings (floor, sizes) are the defaults, with no environment variable or tenant setting yet; the trainer's counts are not on `/healthz` (its log lines `bayes trained` and `bayes training failed` are).
+- **Backups (#1556):** `mk-admin backup` copies each tenant's `bayes.db` (backup format version 3, the entry `bayes.db`, counted as `bayes` in the end marker) and its restore puts it back, so a restored tenant keeps its training. A backup of versions 1 and 2 restores without one.
+- **Not built:** no expiry of old tokens by age; the settings (floor, sizes) are the defaults, with no environment variable or tenant setting yet; the trainer's counts are not on `/healthz` (its log lines `bayes trained` and `bayes training failed` are).
 
 ## The mail trace (`internal/trace`, M1.12)
 

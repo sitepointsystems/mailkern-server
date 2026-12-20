@@ -36,7 +36,6 @@ final class UserService
         private readonly ConfirmTokens $tokens,
         private readonly ActorReferences $references,
         private readonly MembershipRepository $memberships,
-        private readonly PasswordTokenRepository $passwordTokens,
         private readonly ?ViewAsRepository $viewAsRows = null,
         private readonly ?ViewAs $viewAs = null,
     ) {
@@ -224,7 +223,6 @@ final class UserService
         $plan = (new DeletionPlan('user', $user->publicId, $user->email))
             ->cascade('session', $this->sessions->countForUser($user->id), 'Sessions of this user')
             ->cascade('membership', $this->memberships->countForUser($user->id), 'Memberships of this user in tenants, removed ones included')
-            ->cascade('set_password_link', $this->passwordTokens->countForUser($user->id), 'An unused set-password link of this user')
             ->cascade('view_as', $this->viewAsRows?->countForUser($user->id) ?? 0, 'Records of an operator viewing as this user, or of this operator viewing as others (the audit events stay)')
             // The foreign key takes it with the user row (work item #737).
             ->cascade('profile_picture', (new UserPictureRepository($this->db))->countForUser($user->id), 'The profile picture of this user');
