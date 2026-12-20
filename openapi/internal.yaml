@@ -705,6 +705,159 @@ paths:
         '413': { $ref: '#/components/responses/Problem' }
         '415': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/ai/capability:
+    post:
+      operationId: internalAiCapability
+      summary: The AI assist capability of a mailbox's own JMAP session
+      description: |
+        Work item #1467 (plan #1433 S3). mk-mail asks, for the mailbox that signed in (its address and store ids, which
+        must name the same live mailbox of kind user, not paused, in an active tenant, with JMAP on; anything else is
+        403 `may_not_use_ai`), what its session's `urn:mailkern:params:jmap:ai` capability holds: the model, its
+        provider, the statement the user reads before the first use, the sizes, the styles, a short list of languages
+        and the user's own setting. `capability` is null when the mailbox's tenant has no OpenRouter key: then the
+        session has no such capability. Only the mailbox's own tenant's setting is read.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mailbox]
+              properties:
+                mailbox:
+                  type: object
+                  additionalProperties: false
+                  required: [address, store]
+                  properties:
+                    address: { type: string, minLength: 3, maxLength: 254 }
+                    store:
+                      type: object
+                      additionalProperties: false
+                      required: [tenant, mailbox]
+                      properties:
+                        tenant: { type: string, minLength: 36, maxLength: 36 }
+                        mailbox: { type: string, minLength: 36, maxLength: 36 }
+      responses:
+        '200':
+          description: The capability object, or null without a key.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [capability]
+                properties:
+                  capability:
+                    type: [object, 'null']
+                    additionalProperties: false
+                    required: [model, provider, statement, maxChars, maxInstructionChars, styles, languages, settings]
+                    properties:
+                      model: { type: string }
+                      provider: { type: string }
+                      statement: { type: string }
+                      maxChars:
+                        type: object
+                        additionalProperties: false
+                        required: [translate, rewrite, summarize, draftReply, suggestSubject]
+                        properties:
+                          translate: { type: integer }
+                          rewrite: { type: integer }
+                          summarize: { type: integer }
+                          draftReply: { type: integer }
+                          suggestSubject: { type: integer }
+                      maxInstructionChars: { type: integer }
+                      styles: { type: array, items: { type: string } }
+                      languages: { type: array, items: { type: string } }
+                      settings: { $ref: '#/components/schemas/AiSettings' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/ai/jmap:
+    post:
+      operationId: internalAiCall
+      summary: An AI assist method of a mailbox's own JMAP session
+      description: |
+        Work item #1467 (plan #1433 S3). mk-mail hands on one call of `Ai/translate`, `Ai/rewrite`, `Ai/summarize`,
+        `Ai/draftReply`, `Ai/suggestSubject`, `AiSettings/get` or `AiSettings/set` by the mailbox that signed in
+        (checked as for `internalAiCapability`; anything else is 403 `may_not_use_ai`). mk-mail has checked the
+        accountId and, for `Ai/summarize` and `Ai/draftReply`, built `text` itself from messages the session may read,
+        so the arguments are always text:
+        - `Ai/translate`: `text`, `toLanguage` (BCP 47);
+        - `Ai/rewrite`: `text`, `style` (shorter, friendlier, formal or fix);
+        - `Ai/summarize`: `text`;
+        - `Ai/draftReply`: `text` (the message replied to), `instruction`;
+        - `Ai/suggestSubject`: `text`;
+        - `AiSettings/set`: any of `enabled`, `noticeSeen` (only true) and `language` (BCP 47 or null).
+
+        The answer is the method's response or its method error. A call is refused while the user's switch is off
+        (`aiNotAvailable`) or before the statement was read (`noticeRequired`); the other types are those of `/v1/ai/*`
+        in camel case (`rateLimit` with `retryAfter`, `capReached`, `tooLarge`, `providerKey`, `providerCredits`,
+        `providerRefused`, `noProvider`, `modelUnavailable`, `providerUnavailable`, `invalidArguments`). The body is at
+        most 512 KiB. The text is in no log line or audit entry, and a refusal of the body names only pointers and codes.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mailbox, method, arguments]
+              properties:
+                mailbox:
+                  type: object
+                  additionalProperties: false
+                  required: [address, store]
+                  properties:
+                    address: { type: string, minLength: 3, maxLength: 254 }
+                    store:
+                      type: object
+                      additionalProperties: false
+                      required: [tenant, mailbox]
+                      properties:
+                        tenant: { type: string, minLength: 36, maxLength: 36 }
+                        mailbox: { type: string, minLength: 36, maxLength: 36 }
+                method: { type: string, enum: [Ai/translate, Ai/rewrite, Ai/summarize, Ai/draftReply, Ai/suggestSubject, AiSettings/get, AiSettings/set] }
+                arguments: { type: object, writeOnly: true }
+      responses:
+        '200':
+          description: The method's answer, or its method error.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  response:
+                    type: object
+                    properties:
+                      model: { type: string }
+                      text: { type: [string, 'null'] }
+                      detectedLanguage: { type: [string, 'null'] }
+                      subjects: { type: array, items: { type: string } }
+                      charsIn: { type: integer }
+                      charsOut: { type: integer }
+                      enabled: { type: boolean }
+                      noticeSeenAt: { type: [string, 'null'] }
+                      language: { type: [string, 'null'] }
+                  error:
+                    type: object
+                    required: [type]
+                    properties:
+                      type: { type: string }
+                      description: { type: string }
+                      properties: { type: array, items: { type: string } }
+                      retryAfter: { type: integer, minimum: 1 }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /internal/v1/linked-accounts/pull:
     get:
       operationId: internalLinkedAccountsPull
@@ -816,6 +969,17 @@ paths:
         key, a test only), the monthly cap of that source (credits for the API, CDN requests for `cdn_test`; null for
         up to what logo.dev allows) and what was spent of it this month (UTC), a pause still running and why, and the
         tenant's own mail domains, which are never looked up. Oldest tenant first, at most 5000.
+
+        #1492: never_look_up is the tenant's own list of domains never to look up (plain host names, at most 500), set
+        on its Domain icons page: mk-mail never asks for them, nor for the domain each is registered under, in either
+        source. mk-mail takes a list without it (a control plane from before #1492) as no list.
+
+        #1498, one icon store per logo.dev account: account is whose key the tenant runs on. `tenant` is its own key
+        (as above). `operator` is the platform operator's key, for a tenant with the setting on and no key of its own
+        while the operator key is on and not refused; then source, monthly_cap, spent_this_month and the pause are the
+        operator key's, the same on every such tenant, and mk-mail runs them as one job on one shared store, asking
+        the key with the operator key call. A tenant whose own key logo.dev refused is not put on the operator key.
+        mk-mail takes a tenant without account (a control plane from before #1498) as on its own key.
       x-mailkern-access: service
       responses:
         '200':
@@ -833,10 +997,11 @@ paths:
                     items:
                       type: object
                       additionalProperties: false
-                      required: [tenant, tenant_store_id, source, monthly_cap, spent_this_month, paused_until, paused_reason, own_domains]
+                      required: [tenant, tenant_store_id, account, source, monthly_cap, spent_this_month, paused_until, paused_reason, own_domains, never_look_up]
                       properties:
                         tenant: { type: string, maxLength: 40 }
                         tenant_store_id: { type: string, maxLength: 64 }
+                        account: { type: string, enum: [tenant, operator] }
                         source: { type: string, enum: [api, cdn_test] }
                         monthly_cap: { type: [integer, 'null'], minimum: 1 }
                         spent_this_month: { type: integer, minimum: 0 }
@@ -845,6 +1010,10 @@ paths:
                         own_domains:
                           type: array
                           maxItems: 2000
+                          items: { type: string, maxLength: 253 }
+                        never_look_up:
+                          type: array
+                          maxItems: 500
                           items: { type: string, maxLength: 253 }
   /internal/v1/domain-icons/{tenant}/status:
     post:
@@ -915,6 +1084,67 @@ paths:
                 properties:
                   key: { type: string, minLength: 1, maxLength: 300, writeOnly: true }
         '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/domain-icons/operator-key:
+    post:
+      operationId: internalDomainIconOperatorKey
+      summary: The platform operator's logo.dev key, for the domain icon lookups of the tenants on it
+      description: |
+        Work item #1498. The operator key, set by a platform operator on the platform's Domain icons page, opened for
+        mk-mail's run of the tenants on it (account `operator` in the tenant list), as the tenant key call does for a
+        tenant's own key: kept in memory for that run only. Only while the operator setting is on with a key logo.dev
+        has not refused: 404 `no_key` otherwise, and for a sealed key that does not open. Answered with
+        `Cache-Control: no-store`; never audited; each answer logged at info without the key and counted per hour,
+        the 13th in an hour logs a warning. This is the only place the operator key is opened.
+      x-mailkern-access: service
+      responses:
+        '200':
+          description: The key.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [key]
+                properties:
+                  key: { type: string, minLength: 1, maxLength: 300, writeOnly: true }
+        '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/domain-icons/operator-status:
+    post:
+      operationId: internalDomainIconOperatorStatus
+      summary: What a run of the operator key's domain icon lookups found and spent
+      description: |
+        Work item #1498. As a tenant's status call, for the operator key's account: the icons in the shared store,
+        the domains without a logo, what the run spent (added to the operator key's month), a pause and why, a key
+        logo.dev refused (the operator key is marked refused, and no tenant is put on it until an operator replaces
+        it), and what `GET /v2/account` answered. Each tenant on the key still gets its own status call, with its own
+        counts and nothing spent. 204; 404 `not_found` while there is no operator setting.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [icons_found, domains_without_logo, spent, key_refused, paused_until, paused_reason]
+              properties:
+                icons_found: { type: integer, minimum: 0, maximum: 100000000 }
+                domains_without_logo: { type: integer, minimum: 0, maximum: 100000000 }
+                spent: { type: integer, minimum: 0, maximum: 1000000 }
+                key_refused: { type: boolean }
+                paused_until: { type: [string, 'null'], format: date-time }
+                paused_reason: { type: [string, 'null'], enum: [credits, cap, rate, backoff, null] }
+                account:
+                  type: [object, 'null']
+                  additionalProperties: false
+                  required: [credits_remaining, monthly_allowance, renews_at]
+                  properties:
+                    credits_remaining: { type: [integer, 'null'], minimum: -1000000000, maximum: 1000000000 }
+                    monthly_allowance: { type: [integer, 'null'], minimum: 0, maximum: 1000000000 }
+                    renews_at: { type: [string, 'null'], format: date-time }
+      responses:
+        '204': { description: Kept. }
+        '404': { $ref: '#/components/responses/Problem' }
   /internal/v1/linked-accounts/{id}/pause:
     post:
       operationId: internalLinkedAccountPause
@@ -959,6 +1189,40 @@ paths:
         '413': { $ref: '#/components/responses/Problem' }
         '415': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/changes:
+    get:
+      operationId: internalChanges
+      summary: The change feed, what changed since a cursor
+      description: |
+        Work item #1548, slice S1 (docs/MAILSERVER.md, section 1). mk-mail polls it every 5 seconds and drops the
+        cached answers a change touches, so a new password, a revoked app password, a paused mailbox or a removed
+        alias does not live out the cache's TTL. A change says only *what* changed, never *to what*: mk-mail asks
+        again for the new answer. Each is written in the transaction of the change itself.
+
+        - `after` is the `next_cursor` of the answer before, or `latest` at a start: no changes and the head to poll
+          from (mk-mail's caches are empty then, so nothing earlier can be stale).
+        - The changes come in id order, at most `limit` (1 to 500, default 500); `more` is true when more are ready
+          at once. A missing id followed by a change younger than 10 seconds may be one that has not committed yet:
+          the answer stops before it, and it comes in a later one. A missing id older than that was rolled back.
+        - `reset` is true when `after` is beyond the head (a database restored, the table rebuilt) or before the
+          oldest change kept (changes are kept 24 hours): mk-mail drops every cached answer, and polls on from
+          `next_cursor`.
+        - `mailbox_store_id` is set for the `mailbox.*` and `alias.added` kinds; `domain` for `domain.changed` and
+          `dkim.changed`; `address` for `mailbox.created` and `alias.added`, so a cached "unknown" answer for it is
+          dropped. Otherwise null.
+
+        Answered with `Cache-Control: no-store`; nothing is logged. 422 for an `after` or `limit` out of its form.
+      x-mailkern-access: service
+      parameters:
+        - { name: after, in: query, required: true, schema: { type: string, pattern: '^(?:0|[1-9][0-9]{0,17}|latest)$' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
+      responses:
+        '200':
+          description: The changes after the cursor.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Changes' }
+        '422': { $ref: '#/components/responses/Problem' }
 components:
   responses:
     Problem:
@@ -977,6 +1241,15 @@ components:
         code: { type: string }
         detail: { type: string }
         errors: { type: array }
+    AiSettings:
+      description: A mailbox user's own AI assist setting (#1467), as AiSettings/get answers it.
+      type: object
+      additionalProperties: false
+      required: [enabled, noticeSeenAt, language]
+      properties:
+        enabled: { type: boolean }
+        noticeSeenAt: { type: [string, 'null'], format: date-time }
+        language: { type: [string, 'null'] }
     LinkedAccountsCapability:
       type: object
       additionalProperties: false
@@ -1340,6 +1613,30 @@ components:
           description: The core protocols (imap, pop3, smtp, jmap, caldav) and those of the extensions (GET /internal/v1/extensions)
         state: { type: string, enum: [active, paused] }
         accepts_mail: { type: boolean }
+    Changes:
+      type: object
+      additionalProperties: false
+      required: [changes, next_cursor, more, reset]
+      properties:
+        changes:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, kind, tenant_store_id, mailbox_store_id, domain, address]
+            properties:
+              id: { type: integer, minimum: 1 }
+              kind:
+                type: string
+                enum: [mailbox.credentials, mailbox.access, mailbox.changed, mailbox.created, mailbox.deleted, mailbox.restored, alias.added, domain.changed, dkim.changed, tenant.changed, sharing.changed]
+              tenant_store_id: { type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+              mailbox_store_id: { type: [string, 'null'], pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+              domain: { type: [string, 'null'], minLength: 1, maxLength: 253 }
+              address: { type: [string, 'null'], minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+        next_cursor: { type: integer, minimum: 0, description: "The cursor to send as `after` next time" }
+        more: { type: boolean, description: "More changes are ready at once: ask again without waiting" }
+        reset: { type: boolean, description: "The cursor sent is unknown here: drop every cached answer, then poll on from next_cursor" }
     Directory:
       type: object
       additionalProperties: false

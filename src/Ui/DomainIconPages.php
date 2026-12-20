@@ -14,12 +14,17 @@ use Mailkern\Tenancy\Scope;
 
 /**
  * "Domain icons" of a tenant (#1425): its owners turn the icons from logo.dev on or off, set the monthly credit cap and
- * paste the tenant's own logo.dev secret key, with what turning it on sends to logo.dev said beside the switch.
+ * paste the tenant's own logo.dev secret key, with what turning it on sends to logo.dev said beside the switch, and
+ * keep the tenant's own list of domains never to look up (#1492), one a line.
  * Everything goes through domain_icons.get, .update and .key_delete, which only owners reach.
  *
  * The key field is always empty: the page says only that a key is set, since when and by whom, never the key. A save
  * with the field empty keeps the key as it is. A form refused or answered with an error is shown again with the key
  * field empty, so the key is not written back into the page.
+ *
+ * The platform's "Domain icons" (#1498) at /platform/domain-icons, for platform operators only: the operator key that
+ * every tenant without a key of its own runs on, with its switch, source and the monthly caps of that shared account,
+ * through platform_domain_icons.get, .update and .key_delete. The key field behaves as on a tenant's page.
  */
 final class DomainIconPages
 {
@@ -37,7 +42,113 @@ final class DomainIconPages
             ['GET', '/tenants/{tenant}/domain-icons', 'index'],
             ['POST', '/tenants/{tenant}/domain-icons', 'save'],
             ['POST', '/tenants/{tenant}/domain-icons/key-remove', 'removeKey'],
+            // #1498: the platform operator's key, operators only (platform_domain_icons.*)
+            ['GET', self::PLATFORM, 'platform'],
+            ['POST', self::PLATFORM, 'platformSave'],
+            ['POST', self::PLATFORM . '/key-remove', 'platformRemoveKey'],
         ];
+    }
+
+    /** The operator key's page (#1498). */
+    public const string PLATFORM = '/platform/domain-icons';
+
+    /** @param array<string, string> $params */
+    public function platform(Request $r, array $params, UiContext $ctx): Response
+    {
+        return $this->renderPlatform($ctx);
+    }
+
+    /**
+     * Saves the operator key's switch, source, caps and, when one was pasted, the key.
+     *
+     * @param array<string, string> $params
+     */
+    public function platformSave(Request $r, array $params, UiContext $ctx): Response
+    {
+        $form = [
+            'enabled' => $r->formString('enabled') === '1',
+            'source' => $r->formString('source') === 'cdn_test' ? 'cdn_test' : 'api',
+            'monthly_credit_cap' => trim($r->formString('monthly_credit_cap')),
+            'monthly_request_cap' => trim($r->formString('monthly_request_cap')),
+        ];
+        $body = [
+            'enabled' => $form['enabled'],
+            'source' => $form['source'],
+            'monthly_credit_cap' => self::number($form['monthly_credit_cap']),
+            'monthly_request_cap' => self::number($form['monthly_request_cap']),
+        ];
+        $key = trim($r->formString('key'));
+        if ($key !== '') {
+            $body['key'] = $key;
+        }
+        $version = (int) $r->formString('_version');
+        $result = $ctx->call('platform_domain_icons.update', [], [], $body, ['if-match' => '"v' . $version . '"']);
+        if ($result->status === 422) {
+            return $this->renderPlatform($ctx, $form, self::errors($result), $version, 422);
+        }
+        if ($result->status === 412) {
+            return $this->renderPlatform($ctx, errors: ['' => self::STALE], status: 412);
+        }
+        if ($result->status === 429 || $result->status === 503) {
+            return $this->renderPlatform($ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status);
+        }
+        if (!$result->ok()) {
+            return $this->pages->failure($ctx, $result);
+        }
+        $this->pages->notify($ctx, 'ok', match (true) {
+            !$result->body['enabled'] => 'Operator key saved. It is off: tenants without a key of their own look nothing up.',
+            !$result->body['key']['set'] => 'Operator key saved. It is on, but nothing is looked up until you add the logo.dev key.',
+            default => 'Operator key saved. Tenants that turn domain icons on without a key of their own now share this logo.dev account.',
+        });
+        return Response::redirect(self::PLATFORM);
+    }
+
+    /** @param array<string, string> $params */
+    public function platformRemoveKey(Request $r, array $params, UiContext $ctx): Response
+    {
+        $result = $ctx->call('platform_domain_icons.key_delete');
+        if (!$result->ok()) {
+            return $this->pages->failure($ctx, $result);
+        }
+        $this->pages->notify($ctx, 'ok', 'The operator key is removed here. Tenants without a key of their own look nothing up until one is set again; the icons found so far stay. The key still works at logo.dev until you rotate it there.');
+        return Response::redirect(self::PLATFORM);
+    }
+
+    /**
+     * @param array{enabled: bool, source: string, monthly_credit_cap: string, monthly_request_cap: string}|null $form
+     * @param array<string, string> $errors
+     */
+    private function renderPlatform(UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200): Response
+    {
+        $settings = $ctx->call('platform_domain_icons.get');
+        if (!$settings->ok()) {
+            return $this->pages->failure($ctx, $settings);
+        }
+        $cap = $settings->body['monthly_credit_cap'];
+        $requestCap = $settings->body['monthly_request_cap'];
+        return $this->pages->page($ctx, 'domain_icons/platform.twig', [
+            'title' => 'Domain icons: the operator key',
+            'active_nav' => 'domain_icons',
+            'base' => self::PLATFORM,
+            'settings' => $settings->body,
+            'version' => $version ?? $settings->body['version'],
+            'form' => $form ?? [
+                'enabled' => $settings->body['enabled'],
+                'source' => $settings->body['source'],
+                'monthly_credit_cap' => $cap === null ? '' : (string) $cap,
+                'monthly_request_cap' => $requestCap === null ? '' : (string) $requestCap,
+            ],
+            'errors' => $errors,
+        ], $status);
+    }
+
+    private static function number(string $v): ?int
+    {
+        return match (true) {
+            $v === '' => null,
+            preg_match('/\A\d{1,9}\z/', $v) === 1 => (int) $v,
+            default => -1, // refused by the service, under its field
+        };
     }
 
     /** @param array<string, string> $params */
@@ -59,13 +170,20 @@ final class DomainIconPages
             'source' => $r->formString('source') === 'cdn_test' ? 'cdn_test' : 'api',
             'monthly_credit_cap' => trim($r->formString('monthly_credit_cap')),
             'monthly_request_cap' => trim($r->formString('monthly_request_cap')),
+            'never_look_up' => $r->formString('never_look_up'),
         ];
         $number = static fn (string $v): ?int => match (true) {
             $v === '' => null,
             preg_match('/\A\d{1,9}\z/', $v) === 1 => (int) $v,
             default => -1, // refused by the service, under its field
         };
-        $body = ['enabled' => $form['enabled'], 'source' => $form['source'], 'monthly_credit_cap' => $number($form['monthly_credit_cap'])];
+        $body = [
+            'enabled' => $form['enabled'],
+            'source' => $form['source'],
+            'monthly_credit_cap' => $number($form['monthly_credit_cap']),
+            // one domain a line; blank lines are no entry (#1492)
+            'never_look_up' => array_values(array_filter(array_map('trim', preg_split('/\R/', $form['never_look_up']) ?: []), static fn (string $l): bool => $l !== '')),
+        ];
         if ($form['source'] === 'cdn_test' || $r->formString('monthly_request_cap') !== '') {
             $body['monthly_request_cap'] = $number($form['monthly_request_cap']);
         }
@@ -108,7 +226,7 @@ final class DomainIconPages
     }
 
     /**
-     * @param array{enabled: bool, source: string, monthly_credit_cap: string, monthly_request_cap: string}|null $form what was sent; null for the setting as saved
+     * @param array{enabled: bool, source: string, monthly_credit_cap: string, monthly_request_cap: string, never_look_up: string}|null $form what was sent; null for the setting as saved
      * @param array<string, string> $errors
      */
     private function render(string $tenant, UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200): Response
@@ -136,6 +254,7 @@ final class DomainIconPages
                 'source' => $settings->body['source'],
                 'monthly_credit_cap' => $cap === null ? '' : (string) $cap,
                 'monthly_request_cap' => $requestCap === null ? '' : (string) $requestCap,
+                'never_look_up' => implode("\n", $settings->body['never_look_up']),
             ],
             'errors' => $errors,
         ], $status);
@@ -145,7 +264,7 @@ final class DomainIconPages
     private static function errors(ApiResult $result): array
     {
         $all = FormInput::errors($result);
-        $errors = array_intersect_key($all, ['enabled' => true, 'source' => true, 'monthly_credit_cap' => true, 'monthly_request_cap' => true, 'key' => true]);
+        $errors = array_intersect_key($all, ['enabled' => true, 'source' => true, 'monthly_credit_cap' => true, 'monthly_request_cap' => true, 'never_look_up' => true, 'key' => true]);
         return $errors === [] ? ['' => (string) reset($all)] : $errors;
     }
 

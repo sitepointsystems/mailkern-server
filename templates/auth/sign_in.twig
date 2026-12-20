@@ -1,24 +1,70 @@
 {% extends 'layout.twig' %}
-{% block content %}
-  <div class="mx-auto mt-12 max-w-sm">
-    <div class="card"><div class="card-body">
-      <h1 class="mb-4">Sign in</h1>
-      {% if errors[''] is defined %}<div class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</div>
-      {% elseif signed_out ?? false %}<div class="alert-ok mb-4" role="status" data-signed-out>You are signed out.</div>{% endif %}
-      <form method="post" action="/sign-in" novalidate data-validate>
+{# The control plane's sign-in (work item #1447): the webmail's sign-in look (#1443, direction A), with the form
+   first and the product drawn beside it (resources/css/signin.css). The states: empty, signed out (a calm note),
+   wrong address or password (the password marked), too many attempts and an expired form (the server's own words),
+   and signing in (app.js marks the form busy). #}
+{% block body %}
+{% set wrong = wrong_credentials|default(false) %}
+<main class="si-page" data-sign-in-page>
+  <section class="si-form-col">
+    {# The shared logo (#1440), as every page without a session has it; signin.css sizes it as the webmail does. #}
+    <header class="si-brand" data-brand><a href="/" aria-label="Mailkern">{{ include('_logo.twig') }}</a></header>
+    <div class="si-form-wrap">
+      <form method="post" action="/sign-in" novalidate data-validate class="si-form" aria-labelledby="signin-title">
         <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
-        <div class="field">
-          <label for="f-email">E-mail</label>
-          <input id="f-email" type="email" name="email" value="{{ email }}" required maxlength="254" autocomplete="username">
-          <p class="field-error" data-error-for="email" hidden></p>
+        <p class="si-pill"><i aria-hidden="true"></i>tenants · domains · mailboxes</p>
+        <h1 id="signin-title" class="si-title">Sign in to Mailkern</h1>
+        <p class="si-promise">Your own mail server again.</p>
+        {% if errors[''] is defined %}<p class="si-msg si-alert" role="alert" id="signin-error" data-form-error>{{ errors[''] }}</p>
+        {% elseif signed_out ?? false %}<p class="si-msg si-note" role="status" data-signed-out>You are signed out.</p>{% endif %}
+        <div class="si-field">
+          <label class="si-label" for="f-email">E-mail address</label>
+          <input class="si-input" id="f-email" type="email" name="email" value="{{ email }}" required maxlength="254" autocomplete="username" placeholder="you@example.com"{% if email == '' %} autofocus{% endif %}>
+          <p class="field-error si-field-error" data-error-for="email" hidden></p>
         </div>
-        <div class="field">
-          <label for="f-password">Password</label>
-          <input id="f-password" type="password" name="password" required maxlength="200" autocomplete="current-password">
-          <p class="field-error" data-error-for="password" hidden></p>
+        <div class="si-field">
+          <label class="si-label" for="f-password">Password</label>
+          <input class="si-input" id="f-password" type="password" name="password" required maxlength="200" autocomplete="current-password"{% if email != '' %} autofocus{% endif %}{% if wrong %} aria-invalid="true" aria-describedby="signin-error"{% endif %}>
+          <p class="field-error si-field-error" data-error-for="password" hidden></p>
         </div>
-        <button class="btn-primary w-full">Sign in</button>
+        <button type="submit" class="si-button" data-sign-in-button>
+          <span class="si-spin" aria-hidden="true"></span>
+          <span class="si-idle-text">Sign in</span><span class="si-busy-text" data-alt-label>Signing in…</span>
+        </button>
+        <p class="si-fine">The control plane is for the people who run Mailkern: tenants, domains and mailboxes. Mail itself is read in the webmail.</p>
       </form>
-    </div></div>
+    </div>
+    <div class="si-foot">
+      <span>Open source · AGPL-3.0</span>
+      {% if host|default('') != '' %}<span data-sign-in-host>{{ host }}</span>{% endif %}
+    </div>
+  </section>
+  <div class="si-side" aria-hidden="true" data-sign-in-picture>
+    <div class="si-grid"></div>
+    <div class="si-glow"></div>
+    <div class="si-collage">
+      <div class="si-stack">
+        <div class="si-card si-inbox">
+          <div class="si-card-hd"><span>Inbox</span><span>8 unread</span></div>
+          <div class="si-mrow"><i class="si-dot"></i><div><b class="si-from si-w42"></b><b class="si-subject si-w78"></b></div><span class="si-chip">Customers</span></div>
+          <div class="si-mrow"><i class="si-dot"></i><div><b class="si-from si-w55"></b><b class="si-subject si-w64"></b></div><span class="si-chip si-green">Invoices</span></div>
+          <div class="si-mrow"><i class="si-dot si-read"></i><div><b class="si-from si-w36"></b><b class="si-subject si-w70"></b></div><span></span></div>
+          <div class="si-mrow"><i class="si-dot si-read"></i><div><b class="si-from si-w48"></b><b class="si-subject si-w58"></b></div><span class="si-chip">Team</span></div>
+        </div>
+        <div class="si-card si-cal">
+          <div class="si-card-hd"><span>Week 51</span><span>Mon–Fri</span></div>
+          <div class="si-week">
+            <div class="si-day"><i class="si-ev si-ev-1"></i></div>
+            <div class="si-day"><i class="si-ev si-soft si-ev-2"></i></div>
+            <div class="si-day"><i class="si-ev si-ev-3"></i><i class="si-ev si-soft si-ev-4"></i></div>
+            <div class="si-day"></div>
+            <div class="si-day"><i class="si-ev si-soft si-ev-5"></i></div>
+          </div>
+        </div>
+        <div class="si-card si-labels"><span class="si-chip">Customers</span><span class="si-chip si-green">Invoices</span><span class="si-chip">Team</span><span class="si-chip">label:Customers</span></div>
+      </div>
+    </div>
+    <div class="si-cap">Mail, calendar and labels, on your own server</div>
   </div>
+</main>
 {% endblock %}

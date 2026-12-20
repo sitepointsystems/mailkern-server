@@ -1,0 +1,101 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "architecture: parses as SVG",
+      "ok": true,
+      "detail": {
+        "root": "svg",
+        "parseError": false,
+        "width": "1280",
+        "height": "900",
+        "boxes": 30,
+        "overflow": [],
+        "comingNotDashed": [],
+        "background": "rgb(255, 255, 255)"
+      }
+    },
+    {
+      "name": "architecture: 1280 x 900",
+      "ok": true,
+      "detail": {
+        "root": "svg",
+        "parseError": false,
+        "width": "1280",
+        "height": "900",
+        "boxes": 30,
+        "overflow": [],
+        "comingNotDashed": [],
+        "background": "rgb(255, 255, 255)"
+      }
+    },
+    {
+      "name": "architecture: has its boxes",
+      "ok": true,
+      "detail": 30
+    },
+    {
+      "name": "architecture: every text inside its box",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "architecture: coming boxes are dashed",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "architecture: background",
+      "ok": true,
+      "detail": "rgb(255, 255, 255)"
+    },
+    {
+      "name": "architecture-dark: parses as SVG",
+      "ok": true,
+      "detail": {
+        "root": "svg",
+        "parseError": false,
+        "width": "1280",
+        "height": "900",
+        "boxes": 30,
+        "overflow": [],
+        "comingNotDashed": [],
+        "background": "rgb(0, 0, 0)"
+      }
+    },
+    {
+      "name": "architecture-dark: 1280 x 900",
+      "ok": true,
+      "detail": {
+        "root": "svg",
+        "parseError": false,
+        "width": "1280",
+        "height": "900",
+        "boxes": 30,
+        "overflow": [],
+        "comingNotDashed": [],
+        "background": "rgb(0, 0, 0)"
+      }
+    },
+    {
+      "name": "architecture-dark: has its boxes",
+      "ok": true,
+      "detail": 30
+    },
+    {
+      "name": "architecture-dark: every text inside its box",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "architecture-dark: coming boxes are dashed",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "architecture-dark: background",
+      "ok": true,
+      "detail": "rgb(0, 0, 0)"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+-- SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+-- SPDX-License-Identifier: AGPL-3.0-only
+--
+-- Work item #785: where a connection's SNS feedback is subscribed to.
+--
+-- A copy of a database (a test server from a production import) inherits feedback_confirmed_at, so it never
+-- subscribes itself, and SNS keeps posting the feedback of its sends to the other installation: every message stays
+-- Accepted and nothing says why. feedback_endpoint keeps the origin this installation subscribed the connection's
+-- topic to (its PUBLIC_URL, such as https://app.example.com), without the path and its feedback token. The connection
+-- page compares it with this installation's own and, when they differ, warns and offers to subscribe this one too.
+-- - NULL: not known. A connection subscribed before this migration has none until it is subscribed again.
+--
+-- Additive only, the owner's yes of 2026-12-19. Undo: database/rollbacks/0056_ses_feedback_endpoint.sql.
+ALTER TABLE ses_connections ADD COLUMN IF NOT EXISTS feedback_endpoint VARCHAR(255) NULL AFTER feedback_subscribed_at;

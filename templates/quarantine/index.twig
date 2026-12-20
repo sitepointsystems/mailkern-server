@@ -36,8 +36,9 @@
             <td>{{ ui.badge(row.state == 'held' ? 'quarantine' : (row.state == 'released' ? 'delivered' : (row.state == 'expired' ? 'none' : 'rejected')), row.state|capitalize) }}
               {% if row.decided_by %}<div class="muted text-xs">by {{ row.decided_by }}</div>{% endif %}</td>
             <td class="text-right">
-              {% if row.state == 'held' %}
+              {% if row.state == 'held' and (can_release or can_delete) %}
                 <div class="flex flex-wrap justify-end gap-1">
+                  {% if can_release %}
                   {% if row.reason == 'virus' %}
                   {# a virus hold asks twice, in its own modal, and is never released with an allow (D25) #}
                   {{ ui.modal_link(row.show, row.release_virus, 'Release', 'btn-secondary btn-sm', 'release-virus-open') }}
@@ -47,14 +48,15 @@
                     <button class="btn-secondary btn-sm">Release</button>
                   </form>
                   {% endif %}
-                  {% if row.sender and row.reason != 'virus' %}
+                  {% endif %}
+                  {% if can_allow and row.sender and row.reason != 'virus' %}
                   <form method="post" action="{{ row.release }}" data-release-allow>
                     <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
                     <input type="hidden" name="allow_sender" value="1">
                     <button class="btn-ghost btn-sm" title="Release it, and from now on take this sender's mail for {{ row.mailbox_address }}">Release and allow sender</button>
                   </form>
                   {% endif %}
-                  {{ ui.kebab_button(row.id, row.sender ?: 'the held message') }}
+                  {% if can_delete %}{{ ui.kebab_button(row.id, row.sender ?: 'the held message') }}{% endif %}
                 </div>
               {% endif %}
             </td>
@@ -74,5 +76,5 @@
 {% endblock %}
 
 {% block menus %}
-  {% for row in rows %}{% if row.state == 'held' %}{{ ui.kebab_menu(row.id, row.sender ?: 'the held message', [], [{key: 'delete', label: 'Delete', modal: row.delete, danger: true}]) }}{% endif %}{% endfor %}
+  {% for row in rows %}{% if row.state == 'held' and can_delete %}{{ ui.kebab_menu(row.id, row.sender ?: 'the held message', [], [{key: 'delete', label: 'Delete', modal: row.delete, danger: true}]) }}{% endif %}{% endfor %}
 {% endblock %}

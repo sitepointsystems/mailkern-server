@@ -26,6 +26,9 @@ use Mailkern\Tenancy\Scope;
  * the mailbox has a protocol of that extension, its page lists the devices (extension_devices.list) with the fields
  * and words the extension declares, each with "Remove" behind a modal (extension_devices.delete). The extension's
  * statement stands next to the list.
+ *
+ * #1467: once the tenant has AI assist, the page says whether the mailbox's user has it on or turned it off for
+ * themselves (mailbox_ai.get), read only: it is the user's choice.
  */
 final class MailboxPages
 {
@@ -85,7 +88,10 @@ final class MailboxPages
         $def = $this->mailboxes->definition();
         $at = $def->basePath($params) . '/' . rawurlencode($params['mailbox']);
         $canWrite = $ctx->can($def->scopeFor('write'), $params['tenant']) && $mailbox->body['deleted_at'] === null;
+        // #1467: the user's own AI assist switch; the page stands without it
+        $ai = $ctx->call('mailbox_ai.get', $ids);
         return $this->pages->page($ctx, 'mailboxes/show.twig', [
+            'ai' => $ai->ok() ? $ai->body : null,
             'device_lists' => $this->deviceLists($ctx, $ids, $mailbox->body['protocols'] ?? []),
             'title' => (string) $mailbox->body['address'],
             'mailbox' => $mailbox->body,

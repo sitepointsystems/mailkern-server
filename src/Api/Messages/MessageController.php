@@ -44,6 +44,7 @@ final class MessageController
         $page = $this->messages->list($r->actor, $tenant, $r->listQuery(), [
             'state' => $filter('message_state'),
             'to' => $filter('to'),
+            'to_domain' => $filter('to_domain'),
             'submission_id' => $filter('submission_id'),
             'sending_domain_id' => $filter('sending_domain_id'),
             'trace_id' => $filter('trace_id'),

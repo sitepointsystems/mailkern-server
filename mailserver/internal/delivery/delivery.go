@@ -356,10 +356,8 @@ func (a *Agent) deliver(id string) error {
 			targets = append(targets, target{r, i, mb})
 		}
 	}
-	for _, t := range targets {
-		if _, err := msg.Seek(0, io.SeekStart); err != nil {
-			return fmt.Errorf(errPrefix+"%w", err)
-		}
+	// one recipient's copies, its rules' forwards and its vacation reply; the first error ends that recipient only
+	deliverOne := func(t target) error {
 		blob := store.DeliveryBlobID(id, t.mb)
 		verdict := env.VerdictOf(t.index)
 		if verdict == spool.VerdictQuarantine {
@@ -377,7 +375,7 @@ func (a *Agent) deliver(id string) error {
 			a.quarantined++
 			a.mu.Unlock()
 			a.log.Info("message quarantined", "trace_id", env.TraceID, "spool_id", id, "tenant", t.mb.Tenant, "mailbox", t.mb.ID, "blob", blob)
-			continue
+			return nil
 		}
 		h, err := a.store.Open(t.mb)
 		if err != nil {
@@ -428,13 +426,46 @@ func (a *Agent) deliver(id string) error {
 		if verdict == spool.VerdictAccept && len(p.places) > 0 {
 			a.vacationReply(env, msg, t.rcpt, t.mb, prefix)
 		}
+		return nil
+	}
+	// each recipient on its own (#1547): a full mailbox, or a store error for one, does not hold back the copies of
+	// the recipients after it. The errors are collected, and the entry stays while any is left; a recipient that has
+	// its copies is skipped on the next attempt.
+	var errs joined
+	for _, t := range targets {
+		if _, err := msg.Seek(0, io.SeekStart); err != nil {
+			return append(errs, fmt.Errorf(errPrefix+"%w", err))
+		}
+		if err := deliverOne(t); err != nil {
+			errs = append(errs, err)
+			if errors.Is(err, errCorrupt) {
+				break // the spooled message itself is damaged: every other recipient would fail the same way
+			}
+		}
 	}
 	if unresolved > 0 {
 		// the copies made stay; the entry waits for the rest, which are skipped next time if already done
-		return fmt.Errorf("%w (%d of %d)", errUnresolved, unresolved, len(env.Recipients))
+		errs = append(errs, fmt.Errorf("%w (%d of %d)", errUnresolved, unresolved, len(env.Recipients)))
+	}
+	if len(errs) > 0 {
+		return errs
 	}
 	return a.spool.Remove(id)
 }
+
+// joined is the errors of one attempt at an entry, one per recipient that is left: errors.Is and errors.As see
+// each of them, and the text keeps them on one line for the log and the status.
+type joined []error
+
+func (j joined) Error() string {
+	parts := make([]string, len(j))
+	for i, err := range j {
+		parts[i] = err.Error()
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (j joined) Unwrap() []error { return j }
 
 // place writes a mailbox's copy into each of its folders: the file, then the index record with the spool
 // reference ref. A folder whose index already names ref has its copy from an earlier attempt. offer is called with

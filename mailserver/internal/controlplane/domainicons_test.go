@@ -17,7 +17,7 @@ import (
 
 const iconTenant = "tnt_01HZY3T5N6K8M9P0Q1R2S3T4V5"
 
-const iconTenantsAnswer = `{"tenants":[{"tenant":"` + iconTenant + `","tenant_store_id":"11111111-1111-4111-8111-111111111111","source":"cdn_test","monthly_cap":5000,"spent_this_month":12,"paused_until":"2027-01-01T00:00:00Z","paused_reason":"cap","own_domains":["example.com"]}]}`
+const iconTenantsAnswer = `{"tenants":[{"tenant":"` + iconTenant + `","tenant_store_id":"11111111-1111-4111-8111-111111111111","source":"cdn_test","monthly_cap":5000,"spent_this_month":12,"paused_until":"2027-01-01T00:00:00Z","paused_reason":"cap","own_domains":["example.com"],"never_look_up":["partner.example.org"]}]}`
 
 func TestDomainIconTenants(t *testing.T) {
 	c, _ := newLinkedFake(t, 200, iconTenantsAnswer)
@@ -27,9 +27,24 @@ func TestDomainIconTenants(t *testing.T) {
 	}
 	g := got[0]
 	if g.ID != iconTenant || g.Store != "11111111-1111-4111-8111-111111111111" || g.Source != domainicons.SourceCDN || g.Cap == nil || *g.Cap != 5000 ||
-		g.Spent != 12 || !g.PausedUntil.Equal(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)) || g.PausedReason != "cap" || len(g.Own) != 1 || g.Own[0] != "example.com" {
+		g.Spent != 12 || !g.PausedUntil.Equal(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)) || g.PausedReason != "cap" || len(g.Own) != 1 || g.Own[0] != "example.com" ||
+		len(g.Never) != 1 || g.Never[0] != "partner.example.org" {
 		t.Fatalf("%+v", g)
 	}
+	// a control plane from before #1492 sends no never look up list: the tenant has none
+	c, _ = newLinkedFake(t, 200, strings.Replace(iconTenantsAnswer, `,"never_look_up":["partner.example.org"]`, ``, 1))
+	if got, err := NewDomainIconControl(c).Tenants(context.Background()); err != nil || len(got) != 1 || got[0].Never != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+	// a control plane from before #1498 names no account: the tenant's own key; one that does, names it
+	if g.Account != domainicons.AccountTenant {
+		t.Fatalf("account %q", g.Account)
+	}
+	c, _ = newLinkedFake(t, 200, strings.Replace(iconTenantsAnswer, `"source"`, `"account":"operator","source"`, 1))
+	if got, err := NewDomainIconControl(c).Tenants(context.Background()); err != nil || len(got) != 1 || got[0].Account != domainicons.AccountOperator {
+		t.Fatalf("%+v %v", got, err)
+	}
+	tooMany := `"never_look_up":["a0.example.org"` + strings.Repeat(`,"a.example.org"`, 500) + `]`
 	c, _ = newLinkedFake(t, 404, `{"type":"about:blank","title":"Not found","status":404,"code":"not_found"}`)
 	if got, err := NewDomainIconControl(c).Tenants(context.Background()); err != nil || got != nil {
 		t.Fatalf("a control plane from before the lookups: %v %v", got, err)
@@ -44,6 +59,12 @@ func TestDomainIconTenants(t *testing.T) {
 		strings.Replace(iconTenantsAnswer, `"2027-01-01T00:00:00Z"`, `"soon"`, 1),
 		strings.Replace(iconTenantsAnswer, `"example.com"`, `"exa mple.com"`, 1),
 		strings.Replace(iconTenantsAnswer, `"own_domains"`, `"key":"sk_x","own_domains"`, 1),
+		strings.Replace(iconTenantsAnswer, `"partner.example.org"`, `""`, 1),
+		strings.Replace(iconTenantsAnswer, `"partner.example.org"`, `"partner\u0000.example.org"`, 1),
+		strings.Replace(iconTenantsAnswer, `"partner.example.org"`, `"`+strings.Repeat("a", 254)+`"`, 1),
+		strings.Replace(iconTenantsAnswer, `"never_look_up":["partner.example.org"]`, tooMany, 1),
+		strings.Replace(iconTenantsAnswer, `"source"`, `"account":"shared","source"`, 1),
+		strings.Replace(iconTenantsAnswer, `"source"`, `"account":"","source"`, 1),
 	} {
 		c, _ = newLinkedFake(t, 200, bad)
 		if _, err := NewDomainIconControl(c).Tenants(context.Background()); !errors.Is(err, ErrUnavailable) {
@@ -101,5 +122,27 @@ func TestDomainIconReport(t *testing.T) {
 	c, _ = newLinkedFake(t, 404, `{"type":"about:blank","title":"Not found","status":404,"code":"not_found"}`)
 	if err := NewDomainIconControl(c).Report(context.Background(), iconTenant, domainicons.Report{}); !errors.Is(err, ErrUnknownTenant) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// The operator key (#1498): asked and reported as a tenant's, checked the same way.
+func TestDomainIconOperatorKeyAndReport(t *testing.T) {
+	const secret = "sk_operator_canary_0123456789"
+	c, sent := newLinkedFake(t, 200, `{"key":"`+secret+`"}`)
+	if k, err := NewDomainIconControl(c).OperatorKey(context.Background()); err != nil || k.Empty() || string(*sent) != "{}" {
+		t.Fatalf("%v %s", err, *sent)
+	}
+	c, _ = newLinkedFake(t, 404, `{"type":"about:blank","title":"No key","status":404,"code":"no_key"}`)
+	if _, err := NewDomainIconControl(c).OperatorKey(context.Background()); !errors.Is(err, domainicons.ErrNoKey) {
+		t.Fatalf("%v", err)
+	}
+	c, _ = newLinkedFake(t, 200, `{"key":"sk_a b"}`)
+	if _, err := NewDomainIconControl(c).OperatorKey(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("%v", err)
+	}
+	c, sent = newLinkedFake(t, 204, ``)
+	if err := NewDomainIconControl(c).OperatorReport(context.Background(), domainicons.Report{Spent: 4, IconsFound: 2}); err != nil ||
+		string(*sent) != `{"icons_found":2,"domains_without_logo":0,"spent":4,"key_refused":false,"paused_until":null,"paused_reason":null,"account":null}` {
+		t.Fatalf("%v %s", err, *sent)
 	}
 }

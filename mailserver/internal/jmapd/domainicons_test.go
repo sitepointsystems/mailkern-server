@@ -5,6 +5,7 @@ package jmapd
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
 
@@ -27,6 +29,27 @@ func testPNG(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// iconRefs writes a tenant's lookup state with the domains as its own references with an icon found (#1498), on its
+// own store or, with shared, on the operator key's shared store.
+func (ts *testServer) iconRefs(t *testing.T, tenant string, shared bool, domains ...string) {
+	t.Helper()
+	recs := map[string]any{}
+	for _, d := range domains {
+		recs[d] = map[string]any{"state": "found", "seen": 1}
+	}
+	state := map[string]any{"version": 1, "domains": recs, "cursors": map[string]any{}}
+	if shared {
+		state["account"] = domainicons.AccountOperator
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.store.WriteIconState(tenant, data); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func iconGetBody(account string, domains string) string {
@@ -93,21 +116,24 @@ func TestDomainIconsCapabilityOnlyWithIcons(t *testing.T) {
 	if offered(before) {
 		t.Fatal("offered without any icon")
 	}
-	// an icon of another tenant does not turn it on, nor does the lookups' state alone
+	// an icon of another tenant does not turn it on, nor does the lookups' state alone, nor an icon file the
+	// tenant's own references do not name (#1498)
 	if err := ts.store.WriteIcon(iconOtherTenant, "example.com", testPNG(t)); err != nil {
 		t.Fatal(err)
 	}
+	ts.iconRefs(t, iconOtherTenant, false, "example.com")
 	if err := ts.store.WriteIconState(mbOne.Tenant, []byte(`{"version":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.store.WriteIcon(mbOne.Tenant, "example.com", testPNG(t)); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(2 * domainIconsFresh)
 	if offered(session()) {
-		t.Fatal("offered for another tenant's icon or the state file")
+		t.Fatal("offered for another tenant's icon, the state file or an icon not referenced")
 	}
 
-	if err := ts.store.WriteIcon(mbOne.Tenant, "example.com", testPNG(t)); err != nil {
-		t.Fatal(err)
-	}
+	ts.iconRefs(t, mbOne.Tenant, false, "example.com")
 	now = now.Add(2 * domainIconsFresh)
 	on := session()
 	if !offered(on) {
@@ -117,9 +143,7 @@ func TestDomainIconsCapabilityOnlyWithIcons(t *testing.T) {
 		t.Fatal("the session state did not move with the capability")
 	}
 
-	if err := ts.store.RemoveIcon(mbOne.Tenant, "example.com"); err != nil {
-		t.Fatal(err)
-	}
+	ts.iconRefs(t, mbOne.Tenant, false)
 	now = now.Add(2 * domainIconsFresh)
 	if offered(session()) {
 		t.Fatal("still offered after the last icon went")
@@ -136,6 +160,7 @@ func TestDomainIconGet(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	ts.iconRefs(t, mbOne.Tenant, false, "example.com", "example.co.uk")
 	name, args := ts.iconAnswer(t, acct(mbOne), `["mail.example.com","example.com","Example.COM","news.example.co.uk","example.org","mail.example.com","not a domain","10.0.0.1","host.local",""]`)
 	if name != "DomainIcon/get" || args["accountId"] != acct(mbOne) {
 		t.Fatalf("%s %v", name, args)
@@ -203,6 +228,7 @@ func TestDomainIconsOfAnotherTenant(t *testing.T) {
 	if err := ts.store.WriteIcon(iconOtherTenant, "example.net", testPNG(t)); err != nil {
 		t.Fatal(err)
 	}
+	ts.iconRefs(t, iconOtherTenant, false, "example.net")
 	_, args := ts.iconAnswer(t, acct(mbOne), `["example.net"]`)
 	if got := iconList(t, args); got["example.net"] != nil {
 		t.Fatalf("another tenant's icon is named: %v", got)
@@ -213,6 +239,51 @@ func TestDomainIconsOfAnotherTenant(t *testing.T) {
 	}
 }
 
+// The privacy rule of #1498: on the operator key's shared store, a tenant is answered only for its own references.
+// A domain only another tenant on the store gets mail from is null, and its blob id 404, though its icon is there.
+func TestDomainIconsSharedStoreAnswersOnlyOwnReferences(t *testing.T) {
+	ts := newTestServer(t, nil)
+	icon := testPNG(t)
+	shared := ts.store.SharedIcons()
+	for _, d := range []string{"example.com", "example.net"} {
+		if err := shared.Write(d, icon); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts.iconRefs(t, mbOne.Tenant, true, "example.com")
+	ts.iconRefs(t, iconOtherTenant, true, "example.com", "example.net")
+
+	_, args := ts.iconAnswer(t, acct(mbOne), `["example.com","mail.example.net","example.net"]`)
+	got := iconList(t, args)
+	if got["example.com"] != "I"+store.IconKey("example.com") {
+		t.Fatalf("its own reference is not answered from the shared store: %v", got)
+	}
+	if got["example.net"] != nil || got["mail.example.net"] != nil {
+		t.Fatalf("another tenant's reference is answered: %v", got)
+	}
+	r := ts.call(t, http.MethodGet, downloadPath(acct(mbOne), "I"+store.IconKey("example.com"), "x.png", "image/png"), "", userOne, passOne, nil)
+	if r.status != 200 || !bytes.Equal(r.body, icon) {
+		t.Fatalf("its own icon: %d", r.status)
+	}
+	r = ts.call(t, http.MethodGet, downloadPath(acct(mbOne), "I"+store.IconKey("example.net"), "x.png", "image/png"), "", userOne, passOne, nil)
+	if r.status != 404 || bytes.Contains(r.body, []byte("PNG")) {
+		t.Fatalf("another tenant's reference is downloaded: %d", r.status)
+	}
+	// the same 404 as a blob id no store holds
+	none := ts.call(t, http.MethodGet, downloadPath(acct(mbOne), "I"+store.IconKey("example.invalid"), "x.png", "image/png"), "", userOne, passOne, nil)
+	if none.status != 404 || !bytes.Equal(none.body, r.body) {
+		t.Fatalf("a 404 that differs: %q %q", none.body, r.body)
+	}
+	// a tenant whose own icons are on its own store is never served from the shared one
+	ts.iconRefs(t, mbOne.Tenant, false, "example.com")
+	ts.iconTenants.mu.Lock()
+	ts.iconTenants.m = nil
+	ts.iconTenants.mu.Unlock()
+	if _, args := ts.iconAnswer(t, acct(mbOne), `["example.com"]`); iconList(t, args)["example.com"] != nil {
+		t.Fatalf("served from the shared store on its own key: %v", args)
+	}
+}
+
 // The download: image/png with nosniff, whatever accept says; the own account only; never a file that is not a PNG.
 func TestDomainIconDownload(t *testing.T) {
 	ts := newTestServer(t, nil)
@@ -220,6 +291,7 @@ func TestDomainIconDownload(t *testing.T) {
 	if err := ts.store.WriteIcon(mbOne.Tenant, "example.com", icon); err != nil {
 		t.Fatal(err)
 	}
+	ts.iconRefs(t, mbOne.Tenant, false, "example.com")
 	_, args := ts.iconAnswer(t, acct(mbOne), `["mail.example.com"]`)
 	blobID, _ := iconList(t, args)["mail.example.com"].(string)
 	if blobID == "" {

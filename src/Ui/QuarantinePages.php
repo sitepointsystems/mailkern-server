@@ -7,13 +7,16 @@ namespace Mailkern\Ui;
 use Mailkern\Api\ApiResult;
 use Mailkern\Http\Request;
 use Mailkern\Http\Response;
+use Mailkern\Tenancy\Scope;
 
 /**
  * The quarantine screen (M1.11 part 3, M6.3; docs/MAILSERVER.md section 4), through quarantine.list, .get, .headers,
  * .release and .delete: a tenant's *Quarantine* tab lists the messages the mail server held outside their mailboxes,
  * newest first, one mailbox's or all; each opens on a page of its own with its header and why it was held, and can
- * be released into its Inbox (optionally allowing its sender for that mailbox) or deleted. Only owners and operators
- * hold the quarantine scopes; the API says no to anyone else, and the page says so.
+ * be released into its Inbox (optionally allowing its sender for that mailbox) or deleted. Owners, members and
+ * viewers read the list and the detail (quarantine:read, #873); only those who may release (quarantine:write, and
+ * spam:write to allow the sender) or delete (quarantine:delete), the owners and operators, see those actions, and
+ * the API says no to a posted form from anyone else.
  */
 final class QuarantinePages
 {
@@ -123,7 +126,7 @@ final class QuarantinePages
             'rows' => $rows,
             'next_href' => $next === null ? null : "$base?" . http_build_query($filters + ['cursor' => (string) $next]),
             'first_href' => isset($query['cursor']) ? "$base?" . http_build_query($filters) : null,
-        ]);
+        ] + self::may($ctx, $tenant));
     }
 
     /**
@@ -185,7 +188,22 @@ final class QuarantinePages
             'verdict' => $verdict,
             'virus' => $virus,
             'learned' => $learned,
-        ]);
+        ] + self::may($ctx, $tenant));
+    }
+
+    /**
+     * Which actions the person may take (#873): a member or a viewer reads the quarantine and sees none of them.
+     *
+     * @return array{can_release: bool, can_allow: bool, can_delete: bool}
+     */
+    private static function may(UiContext $ctx, string $tenant): array
+    {
+        $release = $ctx->can(Scope::QUARANTINE_WRITE, $tenant);
+        return [
+            'can_release' => $release,
+            'can_allow' => $release && $ctx->can(Scope::SPAM_WRITE, $tenant),
+            'can_delete' => $ctx->can(Scope::QUARANTINE_DELETE, $tenant),
+        ];
     }
 
     /**
@@ -274,7 +292,7 @@ final class QuarantinePages
 
     private static function ownersOnly(): ApiResult
     {
-        return new ApiResult(403, ['detail' => 'The quarantine is for the tenant\'s owners: it shows who wrote to whom. Ask an owner to release a message.']);
+        return new ApiResult(403, ['detail' => 'You may not read this tenant\'s quarantine: it shows who wrote to whom. Ask an owner of the tenant.']);
     }
 
     private static function base(string $tenant): string

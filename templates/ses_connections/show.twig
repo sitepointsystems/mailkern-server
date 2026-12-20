@@ -26,6 +26,25 @@
       <p data-state-reason>{{ connection.state_reason }}</p>
     </div>
     {% if connection.last_error %}<div class="alert-error mt-3" role="alert" data-last-error>Last check: {{ connection.last_error }}</div>{% endif %}
+    {# #785: a copied database inherits another installation's confirmed subscription and never subscribes itself #}
+    {% set elsewhere = connection.feedback_endpoint_here is same as(false) %}
+    {% set unknown = connection.feedback_endpoint is null and connection.feedback_subscription == 'confirmed' %}
+    {% if elsewhere or unknown %}
+      <div class="{{ elsewhere ? 'alert-warn' : 'alert-info' }} mt-3" role="{{ elsewhere ? 'alert' : 'status' }}" data-feedback-elsewhere="{{ elsewhere ? 'elsewhere' : 'unknown' }}">
+        {% if elsewhere %}
+          <p>Amazon SNS posts this connection's bounces and complaints to <code class="text-xs break-all" data-feedback-endpoint>{{ connection.feedback_endpoint }}</code>, not to this installation. Messages sent from here stay Accepted, because their feedback never arrives here.</p>
+        {% else %}
+          <p>Mailkern does not know which address this subscription posts to: it was made before Mailkern kept that. If the messages sent from here stay Accepted, their feedback is going to another installation.</p>
+        {% endif %}
+        {% if can_write and connection.sns_topic_arn %}
+          <form method="post" action="{{ at }}/subscribe-feedback" class="mt-2" data-subscribe-feedback-form>
+            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+            <button class="btn-secondary btn-sm">Subscribe this installation too</button>
+          </form>
+          <p class="muted mt-1 text-xs">This adds a subscription to the topic. The other one stays, so the other installation keeps getting its feedback.</p>
+        {% endif %}
+      </div>
+    {% endif %}
   </div></div>
 
   <div class="card mb-4"><div class="card-body">
@@ -46,6 +65,7 @@
         {% else %}Not subscribed yet: a check subscribes Mailkern once the topic exists and Mailkern's public address is known{% endif %}
         {% if feedback_events_href %} · <a class="underline" href="{{ feedback_events_href }}">Feedback events</a>{% endif %}
       </dd></div>
+      <div data-feedback-goes-to><dt class="muted">Feedback goes to</dt><dd>{% if connection.feedback_endpoint %}<code class="text-xs break-all">{{ connection.feedback_endpoint }}</code>{{ connection.feedback_endpoint_here ? ' (this installation)' : '' }}{% else %}Not known{% endif %}</dd></div>
       <div><dt class="muted">Paused</dt><dd>{{ connection.paused ? 'Yes' : 'No' }}{% if connection.paused_reason %}<span class="block text-sm" data-paused-reason>{{ connection.paused_reason }}</span>{% endif %}</dd></div>
       <div><dt class="muted">Secret access key</dt><dd>{{ connection.has_secret ? 'Stored encrypted; it cannot be shown' : 'None' }}</dd></div>
     </dl>

@@ -9,7 +9,8 @@
 //     nothing at all is sent to logo.dev for it.
 //   - The domains are gathered (gather.go) and only the missing ones are asked: one without an icon or an answer,
 //     one whose "no logo" is older than RetryAfter (90 days), an icon older than RefreshAfter (a year, downloaded
-//     again only when its etag changed). Newest-seen first, at most MaxPerRun a run, one request at a time.
+//     again only when its etag changed). Newest-seen first, at most MaxPerRun a run, one request at a time. A
+//     domain on the tenant's own "never look up" list (Tenant.Never, #1492) is never asked, in either source.
 //   - The key is asked of the control plane (Control.Key) only when there is something to ask, kept in memory for
 //     that run, never logged.
 //   - Source "api" (logo.dev's API, the secret key): GET /v2/account first, which is not billed. Credits below 2
@@ -24,8 +25,12 @@
 //   - After each run the status goes back (Control.Report): the icons held, the domains without a logo, what the
 //     run spent, a pause and why, a refused key, and for the API what /v2/account answered. A paused tenant is listed
 //     with its pause and not run until it ends; then /v2/account is asked once more, so it resumes by itself.
-//   - The icons are PNGs in the tenant's own icons/ directory (store.WriteIcon): the CDN's JPEG is converted. They
+//   - The icons are PNGs in the store of the key's account (store.IconStore): the CDN's JPEG is converted. They
 //     stay when the setting is turned off or the key removed.
+//   - One store per logo.dev account (#1498, shared.go): a tenant with its own key has its own store, as above. The
+//     tenants without one that the control plane puts on the platform operator's key (Tenant.Account) are run as one
+//     job on one shared store, with one cap and one pause: a domain one of them already has an icon for is not asked
+//     again for another.
 package domainicons
 
 import (
@@ -55,11 +60,21 @@ const (
 	PauseBackoff = "backoff"
 )
 
+// The accounts a tenant runs on (#1498): its own logo.dev key, or the platform operator's.
+const (
+	AccountTenant   = "tenant"
+	AccountOperator = "operator"
+)
+
 // Tenant is a tenant the control plane lists for the lookups. It holds no key.
 type Tenant struct {
 	// ID is the tenant's public id, Store its store id.
 	ID, Store string
-	Source    string
+	// Account is whose logo.dev key the tenant runs on (#1498): AccountTenant (its own, and its own store) or
+	// AccountOperator (the operator key, and the shared store). Source, Cap, Spent and the pause below are the
+	// account's: for the operator key the same on every tenant on it.
+	Account string
+	Source  string
 	// Cap is the monthly cap of the source (credits, or CDN requests), nil for up to what logo.dev allows; Spent is
 	// what was spent of it this month (UTC).
 	Cap   *int
@@ -69,6 +84,9 @@ type Tenant struct {
 	PausedReason string
 	// Own are the tenant's own mail domains, never looked up.
 	Own []string
+	// Never is the tenant's own "never look up" list (#1492), set on its Domain icons page: never looked up, in
+	// either source, as they are and as the domain they are registered under, as Own is.
+	Never []string
 }
 
 // Report is what a run found, for the control plane.
@@ -89,6 +107,11 @@ type Control interface {
 	Key(ctx context.Context, tenant string) (Key, error)
 	// Report writes a run back.
 	Report(ctx context.Context, tenant string, r Report) error
+	// OperatorKey is the platform operator's logo.dev key for the run about to happen (#1498); ErrNoKey when there is
+	// none to run with now.
+	OperatorKey(ctx context.Context) (Key, error)
+	// OperatorReport writes the operator key's run back: what it spent, its pause, a refusal, its account.
+	OperatorReport(ctx context.Context, r Report) error
 }
 
 // ErrNoKey is a tenant the control plane has no key for now (it was turned off, or the key removed or refused).
@@ -177,16 +200,33 @@ func (r *Runner) Tick(ctx context.Context) {
 		}
 		return
 	}
+	// The tenants on the operator key are one job (#1498): one account, one store, one cap.
+	type job struct {
+		name string // the running mark: a tenant's store id, or sharedJob
+		run  func()
+	}
+	var jobs []job
+	var shared []Tenant
+	for _, t := range tenants {
+		if t.Account == AccountOperator {
+			shared = append(shared, t)
+			continue
+		}
+		jobs = append(jobs, job{t.Store, func() { r.runTenant(ctx, t) }})
+	}
+	if len(shared) > 0 {
+		jobs = append(jobs, job{sharedJob, func() { r.runShared(ctx, shared) }})
+	}
 	sem := make(chan struct{}, max(r.MaxConcurrent, 1))
 	var wg sync.WaitGroup
-	for _, t := range tenants {
+	for _, j := range jobs {
 		if ctx.Err() != nil {
 			break
 		}
 		r.mu.Lock()
-		busy := r.running[t.Store]
+		busy := r.running[j.name]
 		if !busy {
-			r.running[t.Store] = true
+			r.running[j.name] = true
 		}
 		r.mu.Unlock()
 		if busy {
@@ -197,16 +237,19 @@ func (r *Runner) Tick(ctx context.Context) {
 		go func() {
 			defer func() {
 				r.mu.Lock()
-				delete(r.running, t.Store)
+				delete(r.running, j.name)
 				r.mu.Unlock()
 				<-sem
 				wg.Done()
 			}()
-			r.runTenant(ctx, t)
+			j.run()
 		}()
 	}
 	wg.Wait()
 }
+
+// sharedJob is the running mark of the operator key's job; no store id has this form.
+const sharedJob = "\x00shared"
 
 // run is one tenant's run.
 type run struct {
@@ -217,6 +260,13 @@ type run struct {
 	report Report
 	last   time.Time // the last request
 	pace   time.Duration
+	// never is the tenant's "never look up" list, as looked up (#1492). Its domains are still gathered, so taking one
+	// off the list lets it be asked at the next run without waiting for new mail from it; they are only never due.
+	never map[string]bool
+	// icons is the store of the key's account (#1498): the tenant's own, or the shared one for the operator key; keyOf
+	// asks the control plane for that key.
+	icons store.IconStore
+	keyOf func(ctx context.Context) (Key, error)
 }
 
 func (r *Runner) runTenant(ctx context.Context, t Tenant) {
@@ -236,6 +286,28 @@ func (r *Runner) runTenant(ctx context.Context, t Tenant) {
 		r.log.Warn("domain icons: the state cannot be read", "tenant", t.ID, "error", err.Error())
 		return
 	}
+	if s.Account == AccountOperator {
+		// Back on a key of its own (#1498): the key owner is the store owner, so what the operator key found is not
+		// taken into the tenant's store. Every domain is asked again, with the tenant's key, from its own store.
+		s.forgetAnswers()
+		s.Account = ""
+	}
+	r.gather(t, s, now)
+	x := &run{r: r, t: t, s: s, never: ownSet(t.Never), icons: r.store.TenantIcons(t.Store),
+		keyOf: func(ctx context.Context) (Key, error) { return r.control.Key(ctx, t.ID) }}
+	x.do(ctx, now)
+	if err := s.save(r.store, t.Store); err != nil {
+		r.log.Warn("domain icons: the state cannot be written", "tenant", t.ID, "error", err.Error())
+	}
+	x.report.IconsFound, x.report.WithoutLogo = s.counts()
+	if err := r.control.Report(context.WithoutCancel(ctx), t.ID, x.report); err != nil {
+		r.log.Warn("domain icons: the status did not reach the control plane", "tenant", t.ID, "error", err.Error())
+	}
+}
+
+// gather brings a tenant's own references up to date: the domains of its mail and its contacts, never its own
+// domains, and pruned.
+func (r *Runner) gather(t Tenant, s *tenantState, now time.Time) {
 	own := ownSet(t.Own)
 	if _, err := r.gatherMail(t.Store, s, own, now); err != nil {
 		r.log.Warn("domain icons: the mail cannot be read", "tenant", t.ID, "error", err.Error())
@@ -249,15 +321,6 @@ func (r *Runner) runTenant(ctx context.Context, t Tenant) {
 		}
 	}
 	s.prune(now, r.Window)
-	x := &run{r: r, t: t, s: s}
-	x.do(ctx, now)
-	if err := s.save(r.store, t.Store); err != nil {
-		r.log.Warn("domain icons: the state cannot be written", "tenant", t.ID, "error", err.Error())
-	}
-	x.report.IconsFound, x.report.WithoutLogo = s.counts()
-	if err := r.control.Report(context.WithoutCancel(ctx), t.ID, x.report); err != nil {
-		r.log.Warn("domain icons: the status did not reach the control plane", "tenant", t.ID, "error", err.Error())
-	}
 }
 
 // due are the domains to ask now, newest seen first (those only in the contacts last).
@@ -266,7 +329,7 @@ func (x *run) due(now time.Time) []string {
 	cut := now.Add(-r.Window).Unix()
 	var out []string
 	for d, rec := range x.s.Domains {
-		if !rec.Contact && rec.Seen < cut {
+		if x.never[d] || !rec.Contact && rec.Seen < cut {
 			continue
 		}
 		age := time.Duration(now.Unix()-rec.Checked) * time.Second
@@ -351,7 +414,7 @@ func (x *run) do(ctx context.Context, now time.Time) {
 			return
 		}
 	}
-	key, err := r.control.Key(ctx, x.t.ID)
+	key, err := x.keyOf(ctx)
 	switch {
 	case errors.Is(err, ErrNoKey):
 		return
@@ -476,7 +539,7 @@ func (x *run) lookup(ctx context.Context, d string) bool {
 		switch res.Outcome {
 		case Found:
 			if !res.Unchanged {
-				if err := r.store.WriteIcon(x.t.Store, d, res.PNG); err != nil {
+				if err := x.icons.Write(d, res.PNG); err != nil {
 					r.log.Warn("domain icons: an icon cannot be written", "tenant", x.t.ID, "error", err.Error())
 					return true // asked again next run
 				}
@@ -487,7 +550,7 @@ func (x *run) lookup(ctx context.Context, d string) bool {
 		case NoLogo:
 			x.s.BackoffStep = 0
 			if rec.State == stateFound {
-				if err := r.store.RemoveIcon(x.t.Store, d); err != nil {
+				if err := x.icons.Remove(d); err != nil {
 					r.log.Warn("domain icons: an icon cannot be removed", "tenant", x.t.ID, "error", err.Error())
 				}
 			}

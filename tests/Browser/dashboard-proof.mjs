@@ -5,7 +5,7 @@
 // and 390 wide. The owner of a busy tenant sees sending against the limit with 14 bars, the shares, health with
 // "Check now", mailboxes with the paused ones, quarantine, the last traces and audit entries; "Check now" opens the
 // section's own dialog inside the window, Escape closes it and the focus comes back; the page in dark. A viewer
-// reads the same page without "Check now", quarantine or traces. The owner of an empty tenant gets the Get started
+// reads the same page without "Check now" (quarantine and traces included since #873). The owner of an empty tenant gets the Get started
 // checklist. No page scrolls sideways and no browser dialog appears. Screenshots and a JSON report go to the out dir.
 //
 //   node dashboard-proof.mjs <base url> <seed.json> <out dir>
@@ -98,7 +98,7 @@ try {
     await viewer.go('/');
     check(`${vp}: the viewer lands on the dashboard`, viewer.path() === `/tenants/${seed.tenant}`, { path: viewer.path() });
     check(`${vp}: the viewer has no Check now`, (await viewer.count('[data-check-now]')) === 0, {});
-    check(`${vp}: nor quarantine or traces (for owners)`, (await viewer.count('[data-tile="quarantine"], [data-tile="traces"]')) === 0, {});
+    check(`${vp}: the viewer reads quarantine and traces too (#873)`, (await viewer.count('[data-tile="quarantine"], [data-tile="traces"]')) === 2, {});
     check(`${vp}: the viewer's dashboard fits`, await viewer.fits(), {});
     await shot(viewer.page, `04-viewer-${vp}`, true);
     await viewer.context.close();

@@ -196,6 +196,8 @@ type Client struct {
 	// outboundHTTP carries the outbound call (outbound.go): a message of up to 10 MiB and the sending path's
 	// work take longer than a lookup.
 	outboundHTTP *http.Client
+	// aiHTTP carries the AI calls (ai.go, #1467): the model may take up to a minute, and the control plane its time.
+	aiHTTP *http.Client
 
 	auth       *cache[Mailbox]
 	recipients *cache[Mailbox]
@@ -232,7 +234,14 @@ func New(cfg Config) (*Client, error) {
 	}
 	outboundTransport := transport.Clone()
 	outboundTransport.ResponseHeaderTimeout = OutboundTimeout
+	aiTransport := transport.Clone()
+	aiTransport.ResponseHeaderTimeout = AITimeout
 	return &Client{
+		aiHTTP: &http.Client{
+			Transport:     aiTransport,
+			Timeout:       AITimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 		base:  u,
 		token: cfg.Token,
 		http: &http.Client{

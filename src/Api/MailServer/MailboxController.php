@@ -8,11 +8,15 @@ use Mailkern\Api\ApiRequest;
 use Mailkern\Api\ApiResult;
 use Mailkern\MailServer\MailboxRecord;
 use Mailkern\MailServer\MailboxService;
+use Mailkern\MailServer\MailboxUsage;
 
-/** The mailboxes.* operations, nested under their tenant. A mailbox never shows its password or its hash. */
+/**
+ * The mailboxes.* operations, nested under their tenant. A mailbox never shows its password or its hash. A list and
+ * a mailbox carry what it holds (usage, #945), asked of mk-mail in one call per answer; null when not known.
+ */
 final class MailboxController
 {
-    public function __construct(private readonly MailboxService $mailboxes)
+    public function __construct(private readonly MailboxService $mailboxes, private readonly ?MailboxUsage $usage = null)
     {
     }
 
@@ -37,15 +41,17 @@ final class MailboxController
         $tenant = $r->param('tenant');
         $page = $this->mailboxes->list($r->actor, $tenant, $r->listQuery());
         $offered = $this->mailboxes->offeredProtocols();
+        $used = $this->used($page->items);
         return new ApiResult(200, [
-            'data' => array_map(static fn (MailboxRecord $m): array => $m->toApi($tenant, $offered), $page->items),
+            'data' => array_map(static fn (MailboxRecord $m): array => $m->toApi($tenant, $offered) + ['usage' => MailboxUsage::toApi($used[$m->id] ?? null, $m->quotaBytes, $m->quotaMessages)], $page->items),
             'next_cursor' => $page->nextCursor,
         ]);
     }
 
     private function create(ApiRequest $r): ApiResult
     {
-        $mailbox = $this->mailboxes->create($r->actor, $r->param('tenant'), $r->body)->toApi($r->param('tenant'), $this->mailboxes->offeredProtocols());
+        $created = $this->mailboxes->create($r->actor, $r->param('tenant'), $r->body);
+        $mailbox = $this->withUsage($created, $r->param('tenant'));
         return new ApiResult(201, $mailbox, ['ETag' => '"v' . $mailbox['version'] . '"']);
     }
 
@@ -57,6 +63,28 @@ final class MailboxController
 
     private function show(ApiRequest $r, MailboxRecord $mailbox): ApiResult
     {
-        return ApiResult::resource($mailbox->toApi($r->param('tenant'), $this->mailboxes->offeredProtocols()));
+        return ApiResult::resource($this->withUsage($mailbox, $r->param('tenant')));
+    }
+
+    /** @return array<string, mixed> */
+    private function withUsage(MailboxRecord $mailbox, string $tenant): array
+    {
+        $used = $this->used([$mailbox]);
+        return $mailbox->toApi($tenant, $this->mailboxes->offeredProtocols()) + ['usage' => MailboxUsage::toApi($used[$mailbox->id] ?? null, $mailbox->quotaBytes, $mailbox->quotaMessages)];
+    }
+
+    /**
+     * What the live mailboxes among $mailboxes hold; a deleted one is not asked for.
+     *
+     * @param list<MailboxRecord> $mailboxes
+     * @return array<int, array{bytes: int, messages: int}>
+     */
+    private function used(array $mailboxes): array
+    {
+        $live = array_values(array_filter($mailboxes, static fn (MailboxRecord $m): bool => !$m->isDeleted()));
+        if ($this->usage === null || $live === []) {
+            return [];
+        }
+        return $this->usage->of($live[0]->tenantId, array_map(static fn (MailboxRecord $m): int => $m->id, $live));
     }
 }

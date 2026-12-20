@@ -259,6 +259,12 @@ Relational data stays in MariaDB as the house stack requires. The mail index is 
 - **Inbound mail over quota** gets `452 4.2.2` at RCPT time (temporary, so the sender retries while the user cleans up). At delivery time the message waits in the spool for up to 3 days, then the sender gets a bounce (`5.2.2`).
 - **IMAP APPEND and JMAP import over quota** answer `NO [OVERQUOTA]` (RFC 9208) and `overQuota`.
 - **The quarantine** has its own cap per tenant (section 4), separate from mailbox quotas.
+- **What a mailbox holds, in the control plane (#945).** mk-mail answers `POST /internal/v1/mailboxes/usage` on its internal port, with the service token (`mailserver/internal/usage`).
+  - The request is `{"tenant_store_id", "mailbox_store_ids": [...]}`: one tenant, at most 200 mailboxes.
+  - The answer is `{"usage": {"<store id>": {"bytes", "messages"}}}`: counts only, from `store.StoredUsage`. A mailbox never made, or being removed, holds 0 and 0, and asking never makes it. One whose index cannot be read is left out.
+  - The control plane (`MailServer\MailboxUsage`) asks once per `mailboxes.list` page and per `mailboxes.get`, and keeps nothing.
+  - The API's `usage` is `{bytes, messages, percent}`. `percent` is the fuller of the two against the quota, rounded down, 100 at or over it, null without a quota. `usage` is null when mk-mail is not set or does not answer, and for a deleted mailbox.
+  - The Mailboxes list's Quota column shows it, and the tenant dashboard's Mailboxes tile names the fullest mailbox with a quota.
 
 ### Tenant isolation on disk
 
@@ -353,7 +359,7 @@ mail_trace_events
 - **API**, read-only:
   - `GET /v1/tenants/{tenant}/mail-traces?recipient=&sender=&message_id=&since=&until=&outcome=`, paginated: the search, by the address HMAC, never a LIKE on clear text;
   - `GET /v1/tenants/{tenant}/mail-traces/{trace_id}`: every event of one trace, in order.
-  - Scope `mail_traces:read`, given to the owner role (there is no admin role; members and viewers do not get it, M1.13) and to API keys that name it.
+  - Scope `mail_traces:read`, given to the owner role and to API keys that name it (M1.13). Since #873, members and viewers hold it too (read only: nothing edits a trace).
 - **MCP**: `mail_traces_search` and `mail_traces_get`, generated from the operations as today.
 - **The screen (M5)**: a search form, a list, and one trace as a timeline with the rule scores in a table. The e2e test of M1 asserts on the API, not the screen. Built in M5.4: the tenant's *Mail traces* tab (`src/Ui/MailTracePages.php`). Each search row names the sender, up to 10 of this tenant's accepted recipients with their count, the Message-ID and the score (`MailTraceSummary`), read from the tenant's own rows only.
 
@@ -461,7 +467,7 @@ It scores 1000, so the verdict is the tenant's top outcome whatever the threshol
   - When a list decided for any recipient, the shared `spam_verdict` event says `mixed_policies` and names no thresholds, so no tenant learns another tenant's lists.
 - **The quarantine list.** The trace's `quarantined` event adds a row to `mail_quarantine`: the mailbox, the trace, the blob id and the size.
   - The sender, Message-ID and score are read from the trace when the list is shown, so they are there only as long as the trace is kept.
-  - `quarantine.list` (filter by `state` and `mailbox_id`, paged) and `quarantine.get` need `quarantine:read`. `quarantine.release` needs `quarantine:write`, plus `spam:write` for `allow_sender`. `quarantine.delete` needs `quarantine:delete`. All three scopes are for owners only, and each operation is an MCP tool.
+  - `quarantine.list` (filter by `state` and `mailbox_id`, paged) and `quarantine.get` need `quarantine:read`. `quarantine.release` needs `quarantine:write`, plus `spam:write` for `allow_sender`. `quarantine.delete` needs `quarantine:delete`. Each operation is an MCP tool. Owners hold all three scopes. Since #873, members and viewers hold `quarantine:read`: they see the list and the detail, without the release and delete actions.
 - **Release and delete** go through PHP into mk-mail's new internal API on 8025, `POST /internal/v1/quarantine/release` and `/delete` (`internal/quarantine`, `FuzzDecode`).
   - The request carries the store ids and the blob id. mk-mail checks the same service token in the other direction, in constant time.
   - **Release** (`store.Release`) copies the held file into the mailbox within its quota, adds it to INBOX with a release reference, and then removes it from quarantine. Each step can be repeated after a crash. A mailbox without room answers `409 over_quota`, and the message stays held.
@@ -1088,12 +1094,27 @@ What is not in place:
       | `401` / `403` | the key is reported refused |
       | `5xx`, the network | backoff of 1, 2, 4 and then 6 hours |
 
-    - **The store:** per tenant, in `tenants/<tenant>/icons/` (`store.KindIcons`): `state.json` holds every domain seen, its answer, when it was asked and its etag, and the read position of each folder. Each icon is `<IconKey>.png`, named by a hash, so no domain name reaches the file system. A backup leaves them out, as they are fetched again. They stay when the setting is turned off or the key removed (plan decision 5). S3 serves them (below).
+    - **The store:** per logo.dev account (#1498, below): for a tenant's own key in `tenants/<tenant>/icons/` (`store.KindIcons`): `state.json` holds every domain seen, its answer, when it was asked and its etag, and the read position of each folder. Each icon is `<IconKey>.png`, named by a hash, so no domain name reaches the file system. A backup leaves them out, as they are fetched again. They stay when the setting is turned off or the key removed (plan decision 5). S3 serves them (below).
     - **After each run** the status goes back with the status call: the icons held, the domains without a logo, what the run spent, a pause and its reason, a refused key, and for the API what `/v2/account` answered. A paused tenant is listed with its pause and is not run until the pause ends. Then `/v2/account` is asked once more, so the tenant resumes by itself.
-    - **Not in S2:** the tenant's own "never look up" list. It is its own item (#1492), on the owner's answer of 2026-12-18.
+    - **Not in S2:** the tenant's own "never look up" list. It is its own item (#1492), on the owner's answer of 2026-12-18, built below.
+  - **The tenant's own "never look up" list (#1492):**
+    - **Where it is set:** the field *Never look up* on the Domain icons page, one domain a line, and `never_look_up` (a list) in `domain_icons.update`, which replaces the list kept. An empty list is none. Owners only, as the rest of the setting.
+    - **What it takes:** at most 500 plain host names (`example.com`), read in lower case without a final dot, the same name twice kept once. A scheme, a path, a port, an `@`, a `*`, a space, a single label, an IP address or a name that is not ASCII (its `xn--` form is taken) is refused (`host_name`), naming the first few entries; more than 500 is `too_many`.
+    - **Audit:** `domain_icons.never_look_up_changed`, with the counts before and after.
+    - **Migration** `0057_tenant_domain_icons_never_look_up`: `never_look_up` (MEDIUMTEXT, one name a line, NULL for none). It is additive. The undo is in `database/rollbacks`.
+    - **For mk-mail:** the tenant list carries `never_look_up` beside `own_domains`. A list without it (a control plane from before #1492) is no list.
+    - **In mk-mail:** a domain on the list, and the domain each entry is registered under (`mail.example.com` keeps `example.com`), is never due, in either source and in every run. Its domains are still gathered, so a domain taken off the list is asked at the next run without waiting for new mail from it. An icon found before it was listed stays, and is no longer refreshed.
+    - **Tests:** `tests/Contract/DomainIconsNeverLookUpTest.php` (the checks, the store, the audit, the page, the tenant list in both sources), `MigratorTest` (0057 and its rollback), and in Go `TestTheNeverLookUpListIsNeverSent` (both sources, mail and contacts, after the 30 and 90 days that ask again, and taken off the list) and `TestDomainIconTenants`.
+  - **One icon store per logo.dev account, with an operator key (#1498):** logo.dev lets a customer store what its API answers and serve it from its own servers, once per customer. The owner's answers of 2026-12-19 (question 2066) are built as follows.
+    - **The operator key:** an optional server-wide logo.dev key, in the new table `platform_domain_icons` (migration `0059`, one row, with its rollback). It is sealed with `TenantSecret` for the area `domain_icons`, `platform` in the place of a tenant, and the purpose `logo_dev_operator_key`, so it never opens as a tenant's key. It is set on the platform's *Domain icons* page (`/platform/domain-icons`, in the platform menu), through `platform_domain_icons.get`, `.update` and `.key_delete`, for platform operators only. It has its own switch, source, monthly credit cap (400 to start) and request cap (5000 to start), checked with `/v2/account` as a tenant's key is. It is audited as `platform_domain_icons.*` in the platform's log, without the key. It is not an MCP tool.
+    - **Who runs on it:** every live tenant with the setting on and no key of its own, while the operator key is on and not refused. A tenant with its own key keeps its own key and store (the key owner is the store owner). A tenant whose own key logo.dev refused stays on its own, stopped. A tenant with the switch off is on neither, so nothing is sent for it. The tenant list says so per tenant (`account`: `tenant` or `operator`); for `operator` the cap, the spend and the pause are the operator key's. The tenant's page and `domain_icons.get` say `shared_account`.
+    - **In mk-mail** (`domainicons/shared.go`): the tenants on the operator key are one job, with one store (`icons/shared`, `store.SharedIcons`), one cap and one pause. Each tenant gathers its own references into its own `state.json`. The domains due are those the tenants reference, each without that tenant's own never look up list, asked at most once for all of them, with the key from `POST /internal/v1/domain-icons/operator-key`. Each tenant's state then takes a copy of the shared answers for its own references. The run goes back once with `POST /internal/v1/domain-icons/operator-status`; each tenant gets its own counts, the pause and nothing spent.
+    - **The migration of the files:** a tenant that ran on its own key and is now on the operator key has its icons moved into the shared store with what logo.dev answered, without a new lookup. A domain the shared store already holds is kept once, and the tenant's own files go. An interrupted move is picked up at the next run. A tenant that takes a key of its own again starts its own store with its own key.
+    - **Remove icons (#1495, not built here):** it removes the tenant's references, and deletes a stored icon only when no tenant references it.
+    - **Tests:** in Go `shared_test.go` (two tenants and one domain is one lookup; a tenant with its own key never reads or fills the shared store; the shared cap stops both; the move without a lookup and back; the never look up list and the switch per tenant), `TestDomainIconsSharedStoreAnswersOnlyOwnReferences` (the privacy rule) and `TestDomainIconOperatorKeyAndReport`; in PHP `tests/Contract/DomainIconsOperatorKeyTest.php`.
   - **S3, the JMAP capability (#1481):** `urn:mailkern:params:jmap:domainicons` and `DomainIcon/get` (`jmapd/domainicons.go`; [JMAP-RULES.md](JMAP-RULES.md), "Domain icons").
-    - **When it is offered:** while the tenant holds at least one icon, so the stored icons stay shown after the setting is turned off (the owner's answer to question 1821).
-    - **Tenants stay apart:** the icons are read from the session's own tenant only (`store.HasIcon`, `HasIcons`, `ReadIconByKey`).
+    - **When it is offered:** while the tenant is served at least one icon, so the stored icons stay shown after the setting is turned off (the owner's answer to question 1821).
+    - **Tenants stay apart:** only the domains of the session's own tenant's references are answered and downloaded (#1498, `domainicons.Served`), from the store of its account.
     - **How they are served:** as `image/png` with `nosniff`.
     - **Not built yet:** the "Remove icons" button. That is a later item.
 

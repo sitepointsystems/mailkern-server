@@ -874,6 +874,74 @@ func (h *Handle) AddKeyword(id string, uid uint32, keyword string) (Message, err
 	return h.setFlagsLocked(f, uid, m.Flags, append(slices.Clone(m.Keywords), keyword))
 }
 
+// KeywordAdded is what AddKeywordMany did to the messages: added the keyword, found it there already, found no
+// message by the UID (moved or removed meanwhile), or could not add it (over the keywords a message may have). The
+// UIDs are in that order.
+type KeywordAdded struct {
+	Added, Had, Missing, Refused []uint32
+}
+
+// AddKeywordMany is AddKeyword for many messages of a folder at once (#1429): the records of the batch go into the
+// log with one write and one fsync, under the folder's lock for the batch, so labelling a sender's 5,000 messages
+// is not 5,000 fsyncs. Each message keeps its flags and other keywords as they are now. A keyword that is not an atom,
+// or one over the folder's limit, refuses the whole batch with an error; so does a failed write, and then nothing of
+// the batch has changed.
+func (h *Handle) AddKeywordMany(id string, uids []uint32, keyword string) (KeywordAdded, error) {
+	var out KeywordAdded
+	if !validKeyword(keyword) {
+		return out, errors.New("store: a keyword is not an IMAP atom of 1 to 64 characters")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f, err := h.folder(id)
+	if err != nil {
+		return out, err
+	}
+	if f.keywords[keyword] == 0 && len(f.keywords)+1 > MaxKeywordsPerFolder {
+		return out, fmt.Errorf("store: more than %d keywords in a folder", MaxKeywordsPerFolder)
+	}
+	var recs []record
+	seen := map[uint32]bool{}
+	modseq := f.highest
+	for _, uid := range uids {
+		i, ok := f.find(uid)
+		switch {
+		case !ok:
+			out.Missing = append(out.Missing, uid)
+			continue
+		case seen[uid] || slices.Contains(f.msgs[i].Keywords, keyword):
+			out.Had = append(out.Had, uid)
+			continue
+		}
+		seen[uid] = true
+		m := f.msgs[i]
+		kw, err := f.checkKeywords(append(slices.Clone(m.Keywords), keyword))
+		if err != nil {
+			out.Refused = append(out.Refused, uid)
+			continue
+		}
+		modseq++
+		recs = append(recs, record{T: recFlags, UID: uid, Flags: m.Flags, Keywords: kw, ModSeq: modseq})
+		out.Added = append(out.Added, uid)
+	}
+	if len(recs) == 0 {
+		return out, nil
+	}
+	if err := h.writeRecords(f, recs); err != nil {
+		return KeywordAdded{}, err
+	}
+	for _, r := range recs {
+		if err := f.apply(r, false); err != nil {
+			delete(h.folders, f.id)
+			return KeywordAdded{}, err
+		}
+		i, _ := f.find(r.UID)
+		h.changes.note(&h.changes.emails, f.msgs[i].Blob, evUpdated, f.id)
+	}
+	h.maybeSnapshot(f)
+	return out, nil
+}
+
 func (h *Handle) setFlagsLocked(f *folder, uid uint32, flags Flag, keywords []string) (Message, error) {
 	i, ok := f.find(uid)
 	if !ok {

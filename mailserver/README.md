@@ -814,6 +814,7 @@ go test -run '^$' -fuzz '^FuzzContactCalls$' -fuzztime 30s ./internal/jmapd
 go test -run '^$' -fuzz '^FuzzCalendarCalls$' -fuzztime 30s ./internal/jmapd
 go test -run '^$' -fuzz '^FuzzNoteMessage$' -fuzztime 30s ./internal/jmapd
 go test -run '^$' -fuzz '^FuzzNoteRoundTrip$' -fuzztime 30s ./internal/jmapd
+go test -run '^$' -fuzz '^FuzzAIThread$' -fuzztime 30s ./internal/jmapd
 go test -run '^$' -fuzz '^FuzzBuild$' -fuzztime 30s ./applenote
 go test -run '^$' -fuzz '^FuzzText$' -fuzztime 30s ./applenote
 go test -run '^$' -fuzz '^FuzzFromVCard$' -fuzztime 30s ./internal/jscontact

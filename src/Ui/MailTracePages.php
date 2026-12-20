@@ -13,8 +13,8 @@ use Mailkern\MailServer\MailTrace;
  * The mail trace screens (M5.4; docs/MAILSERVER.md, sections 3 and 7), read-only, through mail_traces.search and
  * mail_traces.get: a tenant's *Mail traces* tab searches its messages by recipient, sender, Message-ID, outcome and
  * time, and one trace is a timeline of what the mail server did with it, with the checks and the spam verdict's
- * rule scores in a table. Only those holding mail_traces:read (owners and operators) see them; the API says no to
- * anyone else, and the page says so.
+ * rule scores in a table. Only those holding mail_traces:read (owners, members and viewers since #873, operators, and
+ * keys that name it) see them; the API says no to anyone else, and the page says so. Nothing here changes a trace.
  */
 final class MailTracePages
 {
@@ -516,7 +516,7 @@ final class MailTracePages
 
     private static function ownersOnly(): ApiResult
     {
-        return new ApiResult(403, ['detail' => 'Mail traces are for the tenant\'s owners: they name who wrote to whom. Ask an owner if you need one.']);
+        return new ApiResult(403, ['detail' => 'You may not read this tenant\'s mail traces: they name who wrote to whom. Ask an owner of the tenant.']);
     }
 
     private static function base(string $tenant): string

@@ -17,10 +17,11 @@ use Mailkern\MailServer\InternalApi;
 use Mailkern\MailServer\Linked\GoogleOAuthCallback;
 use Mailkern\Mcp\Server;
 use Mailkern\Tenancy\Actor;
+use Mailkern\Ui\Favicon;
 use Mailkern\Ui\UiRoutes;
 
 /**
- * Turns a request into a response: /healthz, the API under /v1 (routes from openapi/mailkern.yaml),
+ * Turns a request into a response: /healthz, /favicon.svg, the API under /v1 (routes from openapi/mailkern.yaml),
  * MCP at /mcp, the admin UI, mail client set-up (autoconfig and Autodiscover, MailServer\ClientSetup), Google's redirect back to /oauth/google/callback for a linked account (#1036), and on its own port only the mail server's internal API under /internal/v1. The last line of defence turns an uncaught error into a 500 problem
  * with the request id instead of a PHP error page.
  */
@@ -43,6 +44,8 @@ final class HttpKernel
     ) {
         $this->router = new Router();
         $this->router->add('GET', '/healthz', fn (Request $r): Response => $this->healthz($r));
+        // The icon tile that every page's <head> links (#1440).
+        Favicon::register($this->router);
         if ($api !== null) {
             foreach ($api->openApi()->operations() as $operation) {
                 $id = $operation->id;
@@ -144,7 +147,9 @@ final class HttpKernel
                     return Problem::response(400, 'invalid_json', 'Invalid JSON', 'The request body is not valid JSON.');
                 }
             }
-            $result = $this->api?->call($actor, $operationId, $params, $r->query, $body, $r->headers, $sessionId) ?? throw new \LogicException('No API.');
+            // the door header is set by the MCP tool catalog only: a client over HTTP cannot claim it (#1466)
+            $headers = array_diff_key($r->headers, [\Mailkern\Api\Ai\AssistController::DOOR_HEADER => true]);
+            $result = $this->api?->call($actor, $operationId, $params, $r->query, $body, $headers, $sessionId) ?? throw new \LogicException('No API.');
         } catch (Failure $failure) {
             return Response::json($failure->status, $failure->problem(), 'application/problem+json');
         }

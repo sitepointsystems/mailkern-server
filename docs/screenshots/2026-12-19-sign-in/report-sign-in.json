@@ -1,0 +1,284 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "keyboard: the focus starts in the address, then the password, then Sign in",
+      "ok": true,
+      "detail": {
+        "order": [
+          "email",
+          "password",
+          "button"
+        ]
+      }
+    },
+    {
+      "name": "keyboard: a 2 px violet ring on the password and on Sign in",
+      "ok": true,
+      "detail": {
+        "rings": [
+          "solid 2px rgb(91, 69, 240)",
+          "solid 2px rgb(91, 69, 240)"
+        ]
+      }
+    },
+    {
+      "name": "keyboard: Enter signs in",
+      "ok": true,
+      "detail": {
+        "url": "http://mailkern-proof-93e8843c-web:8000/dashboard"
+      }
+    },
+    {
+      "name": "desktop/light: the page is drawn in its theme",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/light: nothing scrolls sideways",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/light: the picture is hidden from screen readers",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the picture is on the right, beside the form, the full height",
+      "ok": true,
+      "detail": {
+        "box": {
+          "x": 670,
+          "y": 0,
+          "w": 770,
+          "h": 900
+        },
+        "form": {
+          "x": 58,
+          "y": 204
+        }
+      }
+    },
+    {
+      "name": "desktop/light: signed out is a calm note",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/light: an expired form says so",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/light: signing in shows \"Signing in…\" with a spinner",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/light: a wrong password is an alert and marks the field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/light: the address is kept",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: the page is drawn in its theme",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: nothing scrolls sideways",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: the picture is hidden from screen readers",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the picture is a 96 px band above the form",
+      "ok": true,
+      "detail": {
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 390,
+          "h": 96
+        },
+        "form": {
+          "x": 20,
+          "y": 172
+        }
+      }
+    },
+    {
+      "name": "phone/light: signed out is a calm note",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: an expired form says so",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: signing in shows \"Signing in…\" with a spinner",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: a wrong password is an alert and marks the field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: the address is kept",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: the page is drawn in its theme",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: nothing scrolls sideways",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: the picture is hidden from screen readers",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop: the picture is on the right, beside the form, the full height",
+      "ok": true,
+      "detail": {
+        "box": {
+          "x": 670,
+          "y": 0,
+          "w": 770,
+          "h": 900
+        },
+        "form": {
+          "x": 58,
+          "y": 204
+        }
+      }
+    },
+    {
+      "name": "desktop/dark: signed out is a calm note",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: an expired form says so",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: signing in shows \"Signing in…\" with a spinner",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: a wrong password is an alert and marks the field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: the address is kept",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: the page is drawn in its theme",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: nothing scrolls sideways",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: the picture is hidden from screen readers",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone: the picture is a 96 px band above the form",
+      "ok": true,
+      "detail": {
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 390,
+          "h": 96
+        },
+        "form": {
+          "x": 20,
+          "y": 172
+        }
+      }
+    },
+    {
+      "name": "phone/dark: signed out is a calm note",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: an expired form says so",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: signing in shows \"Signing in…\" with a spinner",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: a wrong password is an alert and marks the field",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: the address is kept",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/light: too many attempts shows the server's words",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/light: too many attempts shows the server's words",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "desktop/dark: too many attempts shows the server's words",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "phone/dark: too many attempts shows the server's words",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "the CSP reported nothing",
+      "ok": true,
+      "detail": {
+        "violations": []
+      }
+    }
+  ]
+}

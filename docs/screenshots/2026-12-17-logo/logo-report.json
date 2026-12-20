@@ -1,0 +1,159 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "sidebar, system light: the five bands in the light colours",
+      "ok": true,
+      "detail": {
+        "fills": [
+          "rgb(17, 19, 24)",
+          "rgb(17, 19, 24)",
+          "rgb(17, 19, 24)",
+          "rgb(91, 69, 240)",
+          "rgb(91, 69, 240)"
+        ]
+      }
+    },
+    {
+      "name": "sidebar, system light: the header is no taller than with the text logo",
+      "ok": true,
+      "detail": {
+        "height": 61
+      }
+    },
+    {
+      "name": "sidebar, system light: the wordmark reads \"mailkern\"",
+      "ok": true,
+      "detail": {
+        "markBottom": 36,
+        "markHeight": 18.359375,
+        "textBottom": 44,
+        "fontSize": 18,
+        "word": "mailkern"
+      }
+    },
+    {
+      "name": "sidebar, system light: the mark is about 1.4 times the cap height",
+      "ok": true,
+      "detail": {
+        "markBottom": 36,
+        "markHeight": 18.359375,
+        "textBottom": 44,
+        "fontSize": 18,
+        "word": "mailkern"
+      }
+    },
+    {
+      "name": "sidebar, system dark: the five bands in the dark colours",
+      "ok": true,
+      "detail": {
+        "fills": [
+          "rgb(255, 255, 255)",
+          "rgb(255, 255, 255)",
+          "rgb(255, 255, 255)",
+          "rgb(139, 123, 255)",
+          "rgb(139, 123, 255)"
+        ]
+      }
+    },
+    {
+      "name": "sidebar, system dark: the header is no taller than with the text logo",
+      "ok": true,
+      "detail": {
+        "height": 61
+      }
+    },
+    {
+      "name": "sidebar, system dark: the wordmark reads \"mailkern\"",
+      "ok": true,
+      "detail": {
+        "markBottom": 36,
+        "markHeight": 18.359375,
+        "textBottom": 44,
+        "fontSize": 18,
+        "word": "mailkern"
+      }
+    },
+    {
+      "name": "sidebar, system dark: the mark is about 1.4 times the cap height",
+      "ok": true,
+      "detail": {
+        "markBottom": 36,
+        "markHeight": 18.359375,
+        "textBottom": 44,
+        "fontSize": 18,
+        "word": "mailkern"
+      }
+    },
+    {
+      "name": "sidebar, dark chosen on a light system: the dark colours",
+      "ok": true,
+      "detail": {
+        "fills": [
+          "rgb(255, 255, 255)",
+          "rgb(255, 255, 255)",
+          "rgb(255, 255, 255)",
+          "rgb(139, 123, 255)",
+          "rgb(139, 123, 255)"
+        ]
+      }
+    },
+    {
+      "name": "sidebar, light chosen on a dark system: the light colours",
+      "ok": true,
+      "detail": {
+        "fills": [
+          "rgb(17, 19, 24)",
+          "rgb(17, 19, 24)",
+          "rgb(17, 19, 24)",
+          "rgb(91, 69, 240)",
+          "rgb(91, 69, 240)"
+        ]
+      }
+    },
+    {
+      "name": "sign-in, system light: the light colours",
+      "ok": true,
+      "detail": {
+        "f": [
+          "rgb(17, 19, 24)",
+          "rgb(17, 19, 24)",
+          "rgb(17, 19, 24)",
+          "rgb(91, 69, 240)",
+          "rgb(91, 69, 240)"
+        ]
+      }
+    },
+    {
+      "name": "sign-in: the page links the favicon",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "sign-in, system dark: the dark colours",
+      "ok": true,
+      "detail": {
+        "f": [
+          "rgb(255, 255, 255)",
+          "rgb(255, 255, 255)",
+          "rgb(255, 255, 255)",
+          "rgb(139, 123, 255)",
+          "rgb(139, 123, 255)"
+        ]
+      }
+    },
+    {
+      "name": "sign-in: the page links the favicon",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "/favicon.svg answers 200 as image/svg+xml",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "type": "image/svg+xml"
+      }
+    }
+  ]
+}

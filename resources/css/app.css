@@ -4,6 +4,8 @@
    motion that "reduce motion" switches off. tests/Architecture/ThemeTest.php checks the contrast of every text
    colour on every surface in both themes, and that the two dark blocks agree. */
 @import "tailwindcss";
+/* The sign-in page's own look (work item #1447): the mailkern.com tokens, as the webmail's sign-in has them. */
+@import "./signin.css";
 
 @source "../../templates/**/*.twig";
 @source "../js/**/*.js";
@@ -97,6 +99,15 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .logo-light { display: none; }
   :root:not([data-theme="light"]) .logo-dark { display: inline-block; }
+}
+/* The logo mark's two colours (#1440, templates/_logo.twig): the website's, not the brand ramp. Neutral bands in
+   the ink of the theme, accent bands in the site's accent for that background; the same two selectors as below. */
+.logo-mark { --logo-neutral: #111318; --logo-accent: #5b45f0; flex: none; }
+.logo-mark .logo-neutral { fill: var(--logo-neutral); }
+.logo-mark .logo-accent { fill: var(--logo-accent); }
+:root[data-theme="dark"] .logo-mark { --logo-neutral: #ffffff; --logo-accent: #8b7bff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-mark { --logo-neutral: #ffffff; --logo-accent: #8b7bff; }
 }
 /* Applied twice: once for an explicit choice, once for the system default.
    DarkThemeTest asserts the two blocks declare exactly the same properties. */

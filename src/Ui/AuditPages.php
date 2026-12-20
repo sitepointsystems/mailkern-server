@@ -33,6 +33,7 @@ final class AuditPages
         'shared_mailbox' => 'Shared mailboxes', 'webhook_endpoint' => 'Webhooks', 'suppression' => 'Suppressions', 'message' => 'Messages',
         'spam_policy' => 'Spam policy', 'sender_rule' => 'Allow and block lists', 'quarantine' => 'Quarantine',
         'import_settings' => 'Import sources', 'domain_icons' => 'Domain icons',
+        'tenant_ai' => 'AI assist',
     ];
 
     public function __construct(private readonly Pages $pages)

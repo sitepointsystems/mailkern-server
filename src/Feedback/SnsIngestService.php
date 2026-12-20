@@ -160,7 +160,7 @@ final class SnsIngestService
         }
         if ($type === 'UnsubscribeConfirmation') {
             $this->db->execute(
-                'UPDATE ses_connections SET feedback_subscription_arn = NULL, feedback_subscribed_at = NULL, feedback_confirmed_at = NULL, last_error = ?, updated_at = ? WHERE id = ?',
+                'UPDATE ses_connections SET feedback_subscription_arn = NULL, feedback_subscribed_at = NULL, feedback_endpoint = NULL, feedback_confirmed_at = NULL, last_error = ?, updated_at = ? WHERE id = ?',
                 ['The SNS subscription to Mailkern was removed. Mailkern subscribes again at the next check.', $this->db->now(), $connectionId],
             );
             $this->raw->finish($rawId, 'processed', 'Unsubscribed from the topic.');

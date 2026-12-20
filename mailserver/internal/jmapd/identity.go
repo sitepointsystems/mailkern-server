@@ -121,15 +121,19 @@ func (s *Server) identityState(acc Account) string {
 	return s.identityStateFor(acc, digest)
 }
 
-func (i accountIdentity) object(set identitySetting) map[string]any {
+// object is the Identity as Identity/get answers it. accounts are the session's shared accounts by address
+// (delegatedAccounts), for mailkern:accountId; nil when it was not asked for.
+func (i accountIdentity) object(set identitySetting, accounts map[string]string) map[string]any {
 	if set.Name == "" {
 		set.Name = i.name
 	}
 	return map[string]any{"id": i.id, "name": set.Name, "email": i.email, "replyTo": nil, "bcc": nil,
-		"textSignature": set.TextSignature, "htmlSignature": set.HTMLSignature, "mayDelete": false}
+		"textSignature": set.TextSignature, "htmlSignature": set.HTMLSignature, "mayDelete": false,
+		propSendsFor: i.sendsFor(), propSendsForAccount: i.sendsForAccount(accounts)}
 }
 
-var identityProperties = []string{"id", "name", "email", "replyTo", "bcc", "textSignature", "htmlSignature", "mayDelete"}
+var identityProperties = []string{"id", "name", "email", "replyTo", "bcc", "textSignature", "htmlSignature", "mayDelete",
+	propSendsFor, propSendsForAccount}
 
 func identityGet(c *call, args map[string]json.RawMessage) (any, *methodError) {
 	var a struct {
@@ -150,8 +154,12 @@ func identityGet(c *call, args map[string]json.RawMessage) (any, *methodError) {
 	settings, digest := c.srv.loadIdentities(c.account.Mailbox)
 	list, notFound := []map[string]any{}, []string{}
 	var ids []string
+	var accounts map[string]string
 	for _, i := range c.srv.sendIdentities(c.account) {
 		ids = append(ids, i.id)
+		if i.delegated && accounts == nil && slices.Contains(props, propSendsForAccount) {
+			accounts = c.srv.delegatedAccounts(c.account) // opens the shared mailboxes: only when it is asked for
+		}
 	}
 	if a.IDs != nil {
 		ids = *a.IDs
@@ -170,7 +178,7 @@ func identityGet(c *call, args map[string]json.RawMessage) (any, *methodError) {
 			notFound = append(notFound, id)
 			continue
 		}
-		list = append(list, only(i.object(settings[i.id]), props))
+		list = append(list, only(i.object(settings[i.id], accounts), props))
 	}
 	return map[string]any{"accountId": *a.AccountID, "state": c.srv.identityStateFor(c.account, digest), "list": list, "notFound": notFound}, nil
 }
@@ -241,13 +249,20 @@ func identitySet(c *call, args map[string]json.RawMessage) (any, *methodError) {
 	}
 	slices.Sort(ids)
 	var changed []string
+	var accounts map[string]string
+	accountsOf := func() map[string]string { // read once, and only for a patch that gives mailkern:accountId
+		if accounts == nil {
+			accounts = c.srv.delegatedAccounts(c.account)
+		}
+		return accounts
+	}
 	for _, id := range ids {
 		ident, ok := c.srv.sendIdentity(c.account, id)
 		if !ok {
 			notUpdated[id] = setError{Type: "notFound"}
 			continue
 		}
-		next, fields, se := patchIdentity(ident, settings[id], a.Update[id])
+		next, fields, se := patchIdentity(ident, settings[id], a.Update[id], accountsOf)
 		if se != nil {
 			notUpdated[id] = *se
 			continue
@@ -281,8 +296,9 @@ func identitySet(c *call, args map[string]json.RawMessage) (any, *methodError) {
 }
 
 // patchIdentity applies an Identity/set update to one identity's setting: the setting after it, and the properties
-// whose value changed.
-func patchIdentity(ident accountIdentity, cur identitySetting, patch map[string]json.RawMessage) (identitySetting, []string, *setError) {
+// whose value changed. accounts gives the session's shared accounts by address (delegatedAccounts), for a patch
+// that names mailkern:accountId.
+func patchIdentity(ident accountIdentity, cur identitySetting, patch map[string]json.RawMessage, accounts func() map[string]string) (identitySetting, []string, *setError) {
 	keys := make([]string, 0, len(patch))
 	for k := range patch {
 		keys = append(keys, k)
@@ -324,6 +340,14 @@ func patchIdentity(ident accountIdentity, cur identitySetting, patch map[string]
 			}
 		case "mayDelete":
 			if !sameJSON(raw, false) {
+				bad = append(bad, k)
+			}
+		case propSendsFor:
+			if !sameJSON(raw, ident.sendsFor()) {
+				bad = append(bad, k)
+			}
+		case propSendsForAccount:
+			if !sameJSON(raw, ident.sendsForAccount(accounts())) {
 				bad = append(bad, k)
 			}
 		default:

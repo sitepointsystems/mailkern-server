@@ -48,6 +48,7 @@ final readonly class SesConnection
         public ?string $feedbackSubscriptionArn = null,
         public ?string $feedbackSubscribedAt = null,
         public ?string $feedbackConfirmedAt = null,
+        public ?string $feedbackEndpoint = null,
     ) {
     }
 
@@ -93,6 +94,7 @@ final readonly class SesConnection
             $string('feedback_subscription_arn'),
             $string('feedback_subscribed_at'),
             $string('feedback_confirmed_at'),
+            $string('feedback_endpoint'),
         );
     }
 
@@ -140,8 +142,28 @@ final readonly class SesConnection
         );
     }
 
+    /**
+     * Whether the feedback is subscribed to this installation (#785): true or false when both origins are known,
+     * null otherwise. $here is this installation's origin (PUBLIC_URL), or null when it is not known.
+     */
+    public function feedbackEndpointHere(?string $here): ?bool
+    {
+        return $this->feedbackEndpoint === null || $here === null ? null : $this->feedbackEndpoint === self::origin($here);
+    }
+
+    /** The origin of a base URL as it is kept: scheme and host (and port), lowercased, without a path or a slash. */
+    public static function origin(string $url): string
+    {
+        $parts = parse_url(trim($url));
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+            return mb_substr(rtrim(strtolower(trim($url)), '/'), 0, 255);
+        }
+        $origin = strtolower($parts['scheme']) . '://' . strtolower($parts['host']) . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        return mb_substr($origin, 0, 255);
+    }
+
     /** @return array<string, mixed> */
-    public function toApi(string $tenantPublicId): array
+    public function toApi(string $tenantPublicId, ?string $here = null): array
     {
         return [
             'id' => $this->publicId,
@@ -164,6 +186,8 @@ final readonly class SesConnection
             'feedback_configured_at' => Time::api($this->feedbackConfiguredAt),
             'feedback_subscription' => $this->feedbackSubscription(),
             'feedback_subscribed_at' => Time::api($this->feedbackSubscribedAt),
+            'feedback_endpoint' => $this->feedbackEndpoint,
+            'feedback_endpoint_here' => $this->feedbackEndpointHere($here),
             'feedback_confirmed_at' => Time::api($this->feedbackConfirmedAt),
             'key_verified_at' => Time::api($this->keyVerifiedAt),
             'last_checked_at' => Time::api($this->lastCheckedAt),

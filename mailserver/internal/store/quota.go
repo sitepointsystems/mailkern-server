@@ -118,6 +118,38 @@ func (h *Handle) Usage() (bytes int64, messages int) {
 	return h.usedBytes.Load(), int(h.usedMessages.Load())
 }
 
+// StoredUsage is what a mailbox holds now, for the control plane's lists (#945): Usage of its handle. A mailbox that
+// has never been made, or is being removed, holds nothing; it is not opened for this, so asking never makes one. One
+// that is made but not open yet is opened, which reads its folder indexes once; it then stays open as any other.
+func (s *Store) StoredUsage(mb Mailbox) (bytes int64, messages int, err error) {
+	if !mb.Valid() {
+		return 0, 0, errBadID
+	}
+	if s.gone(mb) {
+		return 0, 0, nil
+	}
+	if h := s.opened(mb); h != nil {
+		bytes, messages = h.Usage()
+		return bytes, messages, nil
+	}
+	listPath, err := Path(s.root, Loc{Kind: KindFolderList, Mailbox: mb})
+	if err != nil {
+		return 0, 0, err
+	}
+	if _, err := s.fs.Lstat(listPath); errors.Is(err, fs.ErrNotExist) {
+		return 0, 0, nil
+	}
+	h, err := s.Open(mb)
+	if errors.Is(err, ErrGone) {
+		return 0, 0, nil
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	bytes, messages = h.Usage()
+	return bytes, messages, nil
+}
+
 // countUsage loads every folder and sums its messages. The caller holds h.mu.
 func (h *Handle) countUsage() {
 	var bytes, messages int64

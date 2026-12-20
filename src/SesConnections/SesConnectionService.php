@@ -149,7 +149,7 @@ final class SesConnectionService
                     'secret_access_key_encrypted' => $this->clients->encryptSecret($current->publicId, $clean['secret_access_key']),
                     'aws_account_id' => null, 'key_verified_at' => null, 'key_error' => null, 'last_error' => null,
                     'feedback_configured_at' => null, 'feedback_error' => null, 'sns_topic_arn' => null,
-                    'feedback_subscription_arn' => null, 'feedback_subscribed_at' => null, 'feedback_confirmed_at' => null,
+                    'feedback_subscription_arn' => null, 'feedback_subscribed_at' => null, 'feedback_confirmed_at' => null, 'feedback_endpoint' => null,
                 ];
             }
             $newRegion = isset($clean['region']) && $clean['region'] !== $current->region;
@@ -159,7 +159,7 @@ final class SesConnectionService
                     'region' => $clean['region'],
                     'key_verified_at' => null, 'key_error' => null, 'last_error' => null,
                     'feedback_configured_at' => null, 'feedback_error' => null, 'sns_topic_arn' => null,
-                    'feedback_subscription_arn' => null, 'feedback_subscribed_at' => null, 'feedback_confirmed_at' => null,
+                    'feedback_subscription_arn' => null, 'feedback_subscribed_at' => null, 'feedback_confirmed_at' => null, 'feedback_endpoint' => null,
                     'sandbox' => null, 'sending_enabled' => null, 'max_24h_send' => null, 'max_send_rate' => null, 'sent_last_24h' => null,
                 ];
             }
@@ -279,6 +279,54 @@ final class SesConnectionService
     }
 
     /**
+     * Subscribe this installation to the connection's feedback too (#785), for a connection whose feedback goes
+     * elsewhere: a copied database inherits the other installation's confirmed subscription and so never subscribes
+     * itself. SNS Subscribe adds a subscription and never removes another, so the other installation keeps getting
+     * its feedback as well. Needs ses_connections:write, since it changes the tenant's AWS account, like Check now.
+     * The confirmation then arrives here; a check asks again if it has not after ten minutes.
+     */
+    public function subscribeFeedback(Actor $actor, string $tenantPublicId, string $publicId): SesConnection
+    {
+        $tenant = $this->tenant($actor, $tenantPublicId, Scope::SES_CONNECTIONS_WRITE);
+        $connection = $this->connections->find($publicId, $tenant->id) ?? throw Failure::notFound('SES connection');
+        if ($connection->isDeleted()) {
+            throw Failure::conflict('deleted', 'This SES connection is deleted. Restore it first.');
+        }
+        if ($tenant->isInactive()) {
+            throw Failure::conflict('parent_deleted', 'The tenant is deleted. Restore the tenant first.');
+        }
+        $endpoint = $this->feedbackEndpoint($connection);
+        if ($endpoint === null || $this->feedbackBaseUrl === null) {
+            throw Failure::conflict('no_public_url', 'This installation does not know the address it is reached at (PUBLIC_URL), so SNS cannot be given one.');
+        }
+        if (!$connection->hasKey() || $connection->snsTopicArn === null) {
+            throw Failure::conflict('feedback_not_configured', 'The feedback set-up is not done yet. Check the connection first.');
+        }
+        $before = $connection->feedbackEndpoint;
+        $now = $this->db->now();
+        try {
+            $arn = $this->ses->subscribeFeedback($connection, $connection->snsTopicArn, $endpoint);
+        } catch (ProviderException $e) {
+            throw Failure::unavailable('aws_unavailable', 'AWS did not take the subscription: ' . mb_substr($e->getMessage(), 0, 300));
+        }
+        $origin = SesConnection::origin($this->feedbackBaseUrl);
+        $updated = $this->db->transaction(function () use ($connection, $arn, $now, $origin, $actor, $before): SesConnection {
+            $this->connections->recordCheck($connection->id, $connection->version, [
+                'feedback_subscription_arn' => $arn, 'feedback_subscribed_at' => $now, 'feedback_confirmed_at' => null, 'feedback_endpoint' => $origin,
+            ]) || throw Failure::preconditionFailed('The SES connection changed meanwhile. Load it again.');
+            $this->audit->record($actor, $connection->tenantId, 'ses_connection.feedback_subscribed', 'ses_connection', $connection->publicId, ['endpoint' => $origin, 'before' => $before]);
+            return $this->connections->byId($connection->id) ?? throw Failure::notFound('SES connection');
+        });
+        return $updated;
+    }
+
+    /** This installation's origin (PUBLIC_URL), for feedback_endpoint_here; null when it is not known. */
+    public function here(): ?string
+    {
+        return $this->feedbackBaseUrl === null ? null : SesConnection::origin($this->feedbackBaseUrl);
+    }
+
+    /**
      * The scheduled check of one connection (ConnectionRefreshTask). A change of state is audited with
      * the system as actor. Returns null when the connection is gone or deleted.
      */
@@ -362,6 +410,7 @@ final class SesConnectionService
                 try {
                     $set['feedback_subscription_arn'] = $this->ses->subscribeFeedback($connection, $topic, $this->feedbackEndpoint($connection));
                     $set['feedback_subscribed_at'] = $now;
+                    $set['feedback_endpoint'] = SesConnection::origin((string) $this->feedbackBaseUrl);
                 } catch (ProviderException $e) {
                     $error = $e->getMessage();
                 }

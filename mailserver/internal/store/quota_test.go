@@ -74,6 +74,40 @@ func TestQuota(t *testing.T) {
 	}
 }
 
+// #945: StoredUsage is the mailbox's Usage, read from its indexes when it is not open, and 0 for one never made,
+// which it does not make.
+func TestStoredUsage(t *testing.T) {
+	s := newTestStore(t, nil)
+	h := open(t, s, mbA)
+	appendText(t, h, h.Inbox(), "0123456789")
+	appendText(t, h, h.Inbox(), "01234")
+	if b, n, err := s.StoredUsage(mbA); err != nil || b != 15 || n != 2 {
+		t.Fatalf("open: %d %d %v", b, n, err)
+	}
+	// not open yet: read from the indexes after a restart
+	s2 := reopenStore(t, s)
+	if s2.opened(mbA) != nil {
+		t.Fatal("open before asking")
+	}
+	if b, n, err := s2.StoredUsage(mbA); err != nil || b != 15 || n != 2 {
+		t.Fatalf("after a restart: %d %d %v", b, n, err)
+	}
+	// never made: nothing, and asking does not make it
+	if b, n, err := s2.StoredUsage(mbB); err != nil || b != 0 || n != 0 {
+		t.Fatalf("never made: %d %d %v", b, n, err)
+	}
+	dir, _ := Path(s2.root, Loc{Kind: KindFolders, Mailbox: mbB})
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("asking made the mailbox: %v", err)
+	}
+	if s2.opened(mbB) != nil {
+		t.Fatal("asking opened a mailbox never made")
+	}
+	if _, _, err := s2.StoredUsage(Mailbox{Tenant: "../x", ID: mbA.ID}); err == nil {
+		t.Fatal("ids that are not valid were read")
+	}
+}
+
 // docs/MAILSERVER.md, section 2, "Tenant isolation on disk": no directory along a mailbox's path may be a link,
 // so no tenant's or mailbox's directory can point into another's.
 func TestIsolationRefusesLinks(t *testing.T) {

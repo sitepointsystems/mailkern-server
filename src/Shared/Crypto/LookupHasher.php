@@ -27,6 +27,15 @@ final readonly class LookupHasher
         return hash_hmac('sha256', 'email:' . $canonicalEmail, $this->key);
     }
 
+    /**
+     * Hash of a canonical domain (ASCII, lowercased: Shared\Email::domain of a canonical address), with the same key
+     * as email() and a purpose of its own, so a domain hash never equals an address hash (#872).
+     */
+    public function domain(string $canonicalDomain): string
+    {
+        return hash_hmac('sha256', 'domain:' . $canonicalDomain, $this->key);
+    }
+
     public function value(string $purpose, string $value): string
     {
         return hash_hmac('sha256', $purpose . ':' . $value, $this->key);

@@ -60,6 +60,28 @@ type control struct {
 	key     string // "" answers ErrNoKey
 	keyAsks int
 	reports []Report
+	// byTenant are the reports by tenant id; the operator key's (#1498) are opKey, opAsks and opReports
+	byTenant  map[string][]Report
+	opKey     string
+	opAsks    int
+	opReports []Report
+}
+
+func (c *control) OperatorKey(context.Context) (Key, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opAsks++
+	if c.opKey == "" {
+		return Key{}, ErrNoKey
+	}
+	return NewKey(c.opKey), nil
+}
+
+func (c *control) OperatorReport(_ context.Context, r Report) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opReports = append(c.opReports, r)
+	return nil
 }
 
 func (c *control) Tenants(context.Context) ([]Tenant, error) {
@@ -78,10 +100,14 @@ func (c *control) Key(context.Context, string) (Key, error) {
 	return NewKey(c.key), nil
 }
 
-func (c *control) Report(_ context.Context, _ string, r Report) error {
+func (c *control) Report(_ context.Context, tenant string, r Report) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.reports = append(c.reports, r)
+	if c.byTenant == nil {
+		c.byTenant = map[string][]Report{}
+	}
+	c.byTenant[tenant] = append(c.byTenant[tenant], r)
 	return nil
 }
 
@@ -568,6 +594,46 @@ func TestJunkQuarantineAndOwnDomainsAreNeverSent(t *testing.T) {
 	x.tick()
 	if !same(x.fake.lookups(), []string{"wanted.com"}) {
 		t.Fatalf("%q", x.fake.sent())
+	}
+}
+
+// #1492: the tenant's own "never look up" list, in both sources, from mail and from the contacts, as the domain and
+// the one it is registered under; taken off the list, a domain is asked at the next run.
+func TestTheNeverLookUpListIsNeverSent(t *testing.T) {
+	for _, source := range []string{SourceAPI, SourceCDN} {
+		t.Run(source, func(t *testing.T) {
+			x := newHarness(t, source)
+			x.ctl.tenants[0].Never = []string{"partner.com", "mail.supplier.co.uk", "Bank.Example.ORG."}
+			x.r.SetContacts(contacts{mailboxID: {"friend@partner.com", "buddy@friendly.com"}})
+			x.deliver("inbox", "a@news.partner.com", time.Hour)
+			x.deliver("inbox", "a@supplier.co.uk", time.Hour)
+			x.deliver("inbox", "a@bank.example.org", time.Hour)
+			x.deliver("inbox", "a@wanted.com", 2*time.Hour)
+			x.tick()
+			if !same(x.fake.lookups(), []string{"wanted.com", "friendly.com"}) {
+				t.Fatalf("%q", x.fake.sent())
+			}
+			// later runs, and after the 90 and 30 days that ask a domain again: still never sent
+			for _, d := range []time.Duration{15 * time.Minute, 91 * 24 * time.Hour} {
+				x.fake.reset()
+				x.clock.add(d)
+				x.deliver("inbox", "b@partner.com", 0)
+				x.tick()
+				for _, l := range x.fake.lookups() {
+					if l == "partner.com" || l == "supplier.co.uk" || l == "example.org" {
+						t.Fatalf("after %v: %q", d, x.fake.sent())
+					}
+				}
+			}
+			// taken off the list: asked at the next run, without new mail from it
+			x.fake.reset()
+			x.ctl.tenants[0].Never = []string{"mail.supplier.co.uk", "bank.example.org"}
+			x.clock.add(15 * time.Minute)
+			x.tick()
+			if !same(x.fake.lookups(), []string{"partner.com"}) {
+				t.Fatalf("%q", x.fake.sent())
+			}
+		})
 	}
 }
 

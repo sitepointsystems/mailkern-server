@@ -161,6 +161,140 @@ final class GoTestRun
         ]);
     }
 
+    /** Targets per job in the shared-setup design (#1126): one job per this many targets, rounded up. */
+    public const int FUZZ_TARGETS_PER_JOB = 5;
+
+    /** The most jobs a run is split into; above FUZZ_TARGETS_PER_JOB * this many targets, jobs get more than 5. */
+    public const int FUZZ_MAX_JOBS = 36;
+
+    /** Seconds added to the fuzzing time as the limit for one target: compile and shrinking of a failing input. */
+    public const int FUZZ_MARGIN_SECONDS = 120;
+
+    /** Prefix of the line `--go-fuzz-many` prints for each target it ran. */
+    public const string FUZZ_RESULT_PREFIX = 'MAILKERN-FUZZ-RESULT: ';
+
+    /**
+     * Divides the targets over jobs: ceil(n / 5) jobs, at most 36, and never an empty one. The same list always gives
+     * the same split. Targets are sorted by package and name and dealt out round-robin, so a package with many
+     * targets is spread over many jobs and no job ends much longer than the others.
+     *
+     * @param list<array{package: string, target: string}> $targets
+     * @return list<list<array{package: string, target: string}>>
+     */
+    public static function splitFuzzTargets(array $targets): array
+    {
+        if ($targets === []) {
+            return [];
+        }
+        usort($targets, static fn (array $a, array $b): int => [$a['package'], $a['target']] <=> [$b['package'], $b['target']]);
+        $jobs = min(self::FUZZ_MAX_JOBS, intdiv(count($targets) + self::FUZZ_TARGETS_PER_JOB - 1, self::FUZZ_TARGETS_PER_JOB));
+        $split = array_fill(0, $jobs, []);
+        foreach ($targets as $i => $t) {
+            $split[$i % $jobs][] = $t;
+        }
+        return $split;
+    }
+
+    /**
+     * The command that fuzzes many targets one after another in ONE tests-go container: one module copy and one Go
+     * cache, so a package compiled for one target is not compiled again for the next. Each target runs with the
+     * same `go test -run ^$ -fuzz … -fuzztime …` as fuzzCommand, one at a time (Go uses both CPUs for one target),
+     * under a time limit of $seconds + FUZZ_MARGIN_SECONDS. A failure does not stop the others. Each target prints
+     * one line `MAILKERN-FUZZ-RESULT: <package> <target> pass|fail`; a failing input is copied to
+     * /out/<package folder>/<target>/ (the package folder is `_root` for `.`), so equal names in two packages
+     * never mix. Targets reach the shell only through the environment, as `<package>:<target>` words.
+     *
+     * @param list<string> $compose
+     * @param list<array{package: string, target: string}> $targets
+     * @return list<string>
+     */
+    public static function fuzzManyCommand(array $compose, string $project, array $targets, int $seconds, string $outDir): array
+    {
+        if ($targets === []) {
+            throw new \InvalidArgumentException('No fuzz target given');
+        }
+        if ($seconds < 1 || $seconds > self::MAX_FUZZ_SECONDS) {
+            throw new \InvalidArgumentException('The fuzzing time must be 1 to ' . self::MAX_FUZZ_SECONDS . ' seconds');
+        }
+        $words = [];
+        foreach ($targets as $t) {
+            self::checkFuzzTarget($t['package'], $t['target']);
+            $words[] = $t['package'] . ':' . $t['target'];
+        }
+        $script = 'cp -r /src /tmp/module && cd /tmp/module || exit 1;'
+            . ' overall=0; set -f;'
+            . ' for item in $FUZZ_TARGETS; do'
+            . ' pkg="${item%%:*}"; target="${item#*:}";'
+            . ' timeout "$FUZZ_LIMIT" go test -run "^$" -fuzz "^${target}$" -fuzztime "${FUZZ_SECONDS}s" "$pkg";'
+            . ' status=$?;'
+            . ' if [ "$status" -eq 0 ]; then result=pass; else'
+            . ' result=fail; overall=1; dir="${pkg#./}"; if [ "$pkg" = . ]; then dir=_root; fi;'
+            . ' if [ -d "${pkg}/testdata/fuzz/${target}" ]; then'
+            . ' mkdir -p "/out/${dir}/${target}" && cp -r "${pkg}/testdata/fuzz/${target}/." "/out/${dir}/${target}/"; fi; fi;'
+            . ' echo "' . self::FUZZ_RESULT_PREFIX . '${pkg} ${target} ${result}"; done;'
+            . ' exit $overall';
+        return array_merge($compose, [
+            '--project-name', $project, '--progress', 'quiet', 'run', '--rm',
+            '--volume', $outDir . ':/out',
+            '--env', 'FUZZ_TARGETS=' . implode(' ', $words),
+            '--env', 'FUZZ_SECONDS=' . $seconds,
+            '--env', 'FUZZ_LIMIT=' . ($seconds + self::FUZZ_MARGIN_SECONDS),
+            self::SERVICE, 'sh', '-c', $script,
+        ]);
+    }
+
+    /**
+     * Checks what `--go-fuzz-many` printed against the targets it was given: each target must have exactly one result
+     * line, and no line may name a target that was not given. Returns the problems (empty when all is well) and the
+     * targets that failed.
+     *
+     * @param list<array{package: string, target: string}> $targets
+     * @return array{problems: list<string>, failed: list<string>, ran: int}
+     */
+    public static function fuzzManyResults(string $output, array $targets): array
+    {
+        $expected = [];
+        foreach ($targets as $t) {
+            $expected[$t['package'] . ' ' . $t['target']] = true;
+        }
+        $seen = [];
+        $failed = [];
+        $problems = [];
+        foreach (preg_split('/\R/', $output) ?: [] as $line) {
+            if (preg_match('/^' . preg_quote(self::FUZZ_RESULT_PREFIX, '/') . '(\S+) (\S+) (pass|fail)\s*$/', $line, $m) !== 1) {
+                continue;
+            }
+            $key = $m[1] . ' ' . $m[2];
+            if (!isset($expected[$key])) {
+                $problems[] = "unknown-result: $key";
+                continue;
+            }
+            $seen[$key] = ($seen[$key] ?? 0) + 1;
+            if ($m[3] === 'fail') {
+                $failed[$key] = true;
+            }
+        }
+        foreach (array_keys($expected) as $key) {
+            if (($seen[$key] ?? 0) === 0) {
+                $problems[] = "missing-result: $key";
+            } elseif ($seen[$key] > 1) {
+                $problems[] = "doubled-result: $key";
+            }
+        }
+        return ['problems' => $problems, 'failed' => array_keys($failed), 'ran' => count($seen)];
+    }
+
+    /** Package and target are checked by the same rules in every fuzz command. */
+    private static function checkFuzzTarget(string $package, string $target): void
+    {
+        if (preg_match('#^\.(/[a-z0-9_.-]+)*$#', $package) !== 1 || str_contains($package, '..')) {
+            throw new \InvalidArgumentException("Not a package of the module: $package");
+        }
+        if (preg_match('/^Fuzz[A-Za-z0-9_]*$/', $target) !== 1) {
+            throw new \InvalidArgumentException("Not a fuzz target: $target");
+        }
+    }
+
     /** The image of the toolchain stage, read from mailserver/Dockerfile, or null when the line is not there. */
     public static function toolchainImage(string $dockerfile): ?string
     {

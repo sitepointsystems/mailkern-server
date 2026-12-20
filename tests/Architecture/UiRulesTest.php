@@ -33,8 +33,12 @@ final class UiRulesTest extends TestCase
         $checked = 0;
         foreach ($this->files(['templates'], ['twig']) as $file) {
             $code = (string) file_get_contents($file);
+            // A second label of the same control (the sign-in button's "Signing in…", #1447) is its own phrase: it is
+            // taken out of the control's text and checked by itself.
+            preg_match_all('#<span\b[^>]*\bdata-alt-label\b[^>]*>(.*?)</span>#s', $code, $alternatives);
+            $code = (string) preg_replace('#<span\b[^>]*\bdata-alt-label\b[^>]*>.*?</span>#s', ' ', $code);
             preg_match_all('#<(h[1-3]|button|label|th|legend)\b[^>]*>(.*?)</\1>#s', $code, $matches);
-            foreach ($matches[2] as $inner) {
+            foreach (array_merge($matches[2], $alternatives[1]) as $inner) {
                 $text = trim((string) preg_replace(['/\{[{%#].*?[}%#]\}/s', '/<[^>]+>/', '/\s+/'], [' ', ' ', ' '], $inner));
                 // a product's name of more than one word keeps its capitals (#1117: Microsoft's "Online Archive")
                 $words = array_values(array_filter(explode(' ', str_replace(self::PRODUCT_NAMES, 'Microsoft', $text)), static fn (string $w): bool => preg_match('/^[A-Za-z]/', $w) === 1));
