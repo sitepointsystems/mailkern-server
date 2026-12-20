@@ -33,6 +33,8 @@ interface MailboxData
         'linked-accounts/progress',
         // what the mailboxes hold, for their quota use (#945): one tenant's store id and up to 200 mailboxes' store ids
         'mailboxes/usage',
+        // Remove icons (#1495): one tenant's store id; the answer is a count, never a domain
+        'domain-icons/remove',
     ];
 
     /**

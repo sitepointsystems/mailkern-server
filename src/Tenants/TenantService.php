@@ -13,6 +13,7 @@ use Mailkern\Deletion\DeletionPlan;
 use Mailkern\Deletion\NotDeleted;
 use Mailkern\Kernel\Failure;
 use Mailkern\Kernel\Time;
+use Mailkern\MailServer\DomainIcons\DomainIconService;
 use Mailkern\Retention\LitigationHold;
 use Mailkern\Tenancy\Access;
 use Mailkern\Tenancy\Actor;
@@ -36,6 +37,8 @@ final class TenantService
         private readonly TenantRepository $tenants,
         private readonly AuditLog $audit,
         private readonly ConfirmTokens $tokens,
+        // the tenant's domain icons, removed from mk-mail's store before the tenant is erased (#1495)
+        private readonly ?DomainIconService $icons = null,
     ) {
     }
 
@@ -316,6 +319,8 @@ final class TenantService
                 throw Failure::conflict('blocked', 'Something still depends on this tenant.', ['blocked_by' => $plan->blockers()]);
             }
             $this->tokens->consume($token, $actor, $plan);
+            // its domain icons first (#1495): mk-mail not answering stops the erasure, and nothing is erased
+            $this->icons?->removeBeforeErasure($locked->id);
             $this->tenants->eraseWithChildren($locked->id);
             // The platform's record of the erasure, kept for good like platform.tenant_created (work item #709): the
             // tenant's own trail goes with it, so this one says when the tenant was made as well.

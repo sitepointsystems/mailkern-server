@@ -65,6 +65,7 @@ type control struct {
 	opKey     string
 	opAsks    int
 	opReports []Report
+	afterList func()
 }
 
 func (c *control) OperatorKey(context.Context) (Key, error) {
@@ -86,8 +87,12 @@ func (c *control) OperatorReport(_ context.Context, r Report) error {
 
 func (c *control) Tenants(context.Context) ([]Tenant, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]Tenant(nil), c.tenants...), nil
+	list, after := append([]Tenant(nil), c.tenants...), c.afterList
+	c.mu.Unlock()
+	if after != nil {
+		after() // something that happens once the list is answered (#1495: a removal)
+	}
+	return list, nil
 }
 
 func (c *control) Key(context.Context, string) (Key, error) {

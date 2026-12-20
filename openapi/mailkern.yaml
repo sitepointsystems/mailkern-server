@@ -2280,6 +2280,41 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
+  /v1/tenants/{tenant}/domain-icons/remove-icons:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    post:
+      operationId: domain_icons.remove_icons
+      summary: Remove the icons stored for the tenant, for good, and turn domain icons off
+      description: |
+        #1495. The icons found stay shown after the setting is turned off or the key removed, until they are removed
+        here. This turns the setting off (audited as domain_icons.disabled) and has the mail server delete the
+        tenant's lookup state and every icon stored for it. An icon in the server's shared store (the operator key) is
+        deleted only when no other tenant gets mail from that domain; this tenant is no longer shown it either way.
+        It cannot be undone: confirm must be true (422 confirm_required otherwise). Turning the setting on again looks
+        every icon up anew, which spends logo.dev credits (or CDN requests) again. Audited as domain_icons.removed with
+        the number of icons, never a domain. 503 mail_server_unavailable when the mail server cannot do it now: no icon
+        is removed, and the setting stays off. Owners only: domain_icons:write. Not an MCP tool.
+      tags: [Domain icons]
+      x-mailkern-access: tenant
+      x-mailkern-scope: domain_icons:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, description: "true: remove them; it cannot be undone." }
+      responses:
+        "200": { description: "The setting: off, with no icons", content: { application/json: { schema: { $ref: "#/components/schemas/DomainIcons" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
   /v1/platform/domain-icons:
     get:
       operationId: platform_domain_icons.get

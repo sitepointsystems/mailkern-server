@@ -16,7 +16,8 @@ use Mailkern\Tenancy\Scope;
  * "Domain icons" of a tenant (#1425): its owners turn the icons from logo.dev on or off, set the monthly credit cap and
  * paste the tenant's own logo.dev secret key, with what turning it on sends to logo.dev said beside the switch, and
  * keep the tenant's own list of domains never to look up (#1492), one a line.
- * Everything goes through domain_icons.get, .update and .key_delete, which only owners reach.
+ * Everything goes through domain_icons.get, .update, .key_delete and .remove_icons (#1495, offered while icons are
+ * stored), which only owners reach.
  *
  * The key field is always empty: the page says only that a key is set, since when and by whom, never the key. A save
  * with the field empty keeps the key as it is. A form refused or answered with an error is shown again with the key
@@ -42,6 +43,7 @@ final class DomainIconPages
             ['GET', '/tenants/{tenant}/domain-icons', 'index'],
             ['POST', '/tenants/{tenant}/domain-icons', 'save'],
             ['POST', '/tenants/{tenant}/domain-icons/key-remove', 'removeKey'],
+            ['POST', '/tenants/{tenant}/domain-icons/remove-icons', 'removeIcons'],
             // #1498: the platform operator's key, operators only (platform_domain_icons.*)
             ['GET', self::PLATFORM, 'platform'],
             ['POST', self::PLATFORM, 'platformSave'],
@@ -222,6 +224,28 @@ final class DomainIconPages
             return $this->pages->failure($ctx, $result);
         }
         $this->pages->notify($ctx, 'ok', 'Your logo.dev key is removed here. Nothing is looked up until you add one again; the icons found so far stay. The key still works at logo.dev until you rotate it there.');
+        return Response::redirect(self::base($tenant));
+    }
+
+    /**
+     * Remove icons (#1495): only with the box ticked that says it cannot be undone. It turns the setting off too.
+     *
+     * @param array<string, string> $params
+     */
+    public function removeIcons(Request $r, array $params, UiContext $ctx): Response
+    {
+        $tenant = $params['tenant'];
+        if ($r->formString('confirm') !== '1') {
+            return $this->render($tenant, $ctx, errors: ['remove' => 'Tick the box to confirm: removed icons cannot be brought back.'], status: 422);
+        }
+        $result = $ctx->call('domain_icons.remove_icons', ['tenant' => $tenant], [], ['confirm' => true]);
+        if ($result->status === 503) {
+            return $this->render($tenant, $ctx, errors: ['remove' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], status: 503);
+        }
+        if (!$result->ok()) {
+            return $this->pages->failure($ctx, $result);
+        }
+        $this->pages->notify($ctx, 'ok', 'The icons are removed, and domain icons are off. The webmail shows initials. Turning them on again looks every icon up anew.');
         return Response::redirect(self::base($tenant));
     }
 

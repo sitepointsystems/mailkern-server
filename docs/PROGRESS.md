@@ -2,6 +2,15 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-20
+
+**Domain icons: Remove icons** (this pull request, work item #1495, decision 5 of the plan #1425; [MAILSERVER.md](MAILSERVER.md), "Remove icons").
+- **What an owner gets:** a *Remove icons* section on the Domain icons page while icons are stored, with a box to tick, and `domain_icons.remove_icons`. Removing also turns the setting off (the owner's answer A to question 2310). The page says it is permanent, and that turning icons on again fetches them anew and spends credits again.
+- **What goes:** in mk-mail, the tenant's lookup state and every icon in its own store; in the shared store of the operator key, only the icons no other tenant references. Nothing of the tenant's own icons is left on disk. A running lookup job is stopped and waited for first, so nothing writes back over it.
+- **Audit:** `domain_icons.disabled`, then `domain_icons.removed` with the count, never a domain.
+- **A tenant's permanent erase** removes its icons first; when mk-mail does not answer, nothing is erased.
+- **No migration**, setting or dependency. New internal call on mk-mail: `POST /internal/v1/domain-icons/remove`.
+
 ## Status, 2026-12-18
 
 **Domain icons S3: the JMAP capability that serves the icons** (this pull request, work item #1481, slice S3 of the plan #1425; [JMAP-RULES.md](JMAP-RULES.md), "Domain icons").
