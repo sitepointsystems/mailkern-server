@@ -939,6 +939,12 @@ final class Services
         return new \Mailkern\MailServer\MailboxUsage($this->db(), $this->mailboxData());
     }
 
+    /** #1550 S6: the tenant's default quota applied to its mailboxes without one, with its preview. */
+    public function defaultQuotaApply(): \Mailkern\MailServer\DefaultQuotaApply
+    {
+        return new \Mailkern\MailServer\DefaultQuotaApply($this->db(), $this->tenantRepository(), $this->audit(), $this->mailboxUsage());
+    }
+
     /** #1550: what a tenant holds over all its mailboxes, against its storage cap (mk-mail's tenant counter). */
     public function tenantStorage(): \Mailkern\MailServer\TenantStorage
     {
@@ -1515,7 +1521,7 @@ final class Services
             (new SesConnectionController($this->sesConnectionService()))->handlers(),
             (new DomainController($this->domainService()))->handlers(),
             (new MailDomainController($this->mailDomainService()))->handlers(),
-            (new MailboxController($this->mailboxService(), $this->mailboxUsage()))->handlers(),
+            (new MailboxController($this->mailboxService(), $this->mailboxUsage(), $this->defaultQuotaApply()))->handlers(),
             (new MailboxAppPasswordController($this->mailboxAppPasswordService()))->handlers(),
             (new MailboxImportController($this->mailboxImportService()))->handlers(),
             (new ImportSettingsController($this->importSettingsService()))->handlers(),

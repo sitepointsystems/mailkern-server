@@ -20,6 +20,8 @@ import (
 //     once as StoredUsage does, and joins it. Once all have joined, the tenant is counted. A mailbox opened later joins
 //     at once in Open; one opened while the count runs joins at its end.
 //   - Until its tenant is counted, the tenant's cap is not enforced (decision Q7): mailbox quotas still apply.
+//   - A tenant the start count did not see (its first mailbox came later) is counted on its own when it is first
+//     checked or reported after the start count (countLater), so a new tenant's cap holds without a restart.
 //   - A mailbox removed or erased leaves the counter with what it held; an erased tenant's counter is dropped.
 //   - Two mailboxes filling at the same moment can pass the cap together by at most the messages they were writing,
 //     as a pool can.
@@ -35,12 +37,18 @@ type TenantUsage struct {
 type tenantCounter struct {
 	bytes, messages atomic.Int64
 	counted         atomic.Bool
+	// counting is set once a count of this tenant alone has been started after the start count (countLater)
+	counting atomic.Bool
 }
 
 // tenantCounters holds one counter per tenant store id.
 type tenantCounters struct {
 	mu sync.Mutex
 	m  map[string]*tenantCounter
+	// started is set when the start count (CountTenants) is done: a tenant it did not count (one whose first mailbox
+	// came after the start, or one erased and back) is then counted on its own, in the background, when first asked
+	// about (countLater), so its cap is enforced without waiting for a restart
+	started atomic.Bool
 }
 
 func (s *Store) tenantCounter(tenant string) *tenantCounter {
@@ -60,7 +68,26 @@ func (s *Store) tenantCounter(tenant string) *tenantCounter {
 // TenantStoredUsage is the tenant's counter now (#1550): what the control plane's usage report shows.
 func (s *Store) TenantStoredUsage(tenant string) TenantUsage {
 	c := s.tenantCounter(tenant)
-	return TenantUsage{Bytes: max(c.bytes.Load(), 0), Messages: max(c.messages.Load(), 0), Counted: c.counted.Load()}
+	counted := c.counted.Load()
+	if !counted {
+		s.countLater(tenant, c)
+	}
+	return TenantUsage{Bytes: max(c.bytes.Load(), 0), Messages: max(c.messages.Load(), 0), Counted: counted}
+}
+
+// countLater starts, once and in the background, the count of a tenant the start count did not count. Until it is
+// done the tenant is not counted and its cap is not enforced (decision Q7), as after a start. Before the start count
+// is done it does nothing: that count will reach the tenant. A count that fails is logged and not tried again until a
+// restart, as at the start.
+func (s *Store) countLater(tenant string, c *tenantCounter) {
+	if !s.tenantUse.started.Load() || c.counted.Load() || !c.counting.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		if err := s.CountTenant(tenant); err != nil {
+			s.log.Warn("store: a tenant's mail storage was not counted; its cap is not enforced until a restart", "tenant", tenant, "err", err)
+		}
+	}()
 }
 
 // addUsage changes the mailbox's usage and, once it has joined its tenant's counter, the tenant's. The caller holds
@@ -130,6 +157,7 @@ func (s *Store) CountTenants() error {
 		}(t)
 	}
 	wg.Wait()
+	s.tenantUse.started.Store(true) // from now on a tenant not counted is counted when first asked about
 	return nil
 }
 
@@ -194,6 +222,7 @@ func (h *Handle) withinTenant(cap Quota, bytes int64, messages int) bool {
 	}
 	c := h.s.tenantCounter(h.mb.Tenant)
 	if !c.counted.Load() {
+		h.s.countLater(h.mb.Tenant, c) // a tenant that came after the start count: counted now, in the background
 		return true
 	}
 	return (cap.Bytes <= 0 || c.bytes.Load()+bytes <= cap.Bytes) && (cap.Messages <= 0 || c.messages.Load()+int64(messages) <= int64(cap.Messages))

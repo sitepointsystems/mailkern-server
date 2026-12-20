@@ -534,6 +534,53 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
 
+  /v1/tenants/{tenant}/mail-defaults/apply/preview:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    post:
+      operationId: mailboxes.apply_default_quota_preview
+      summary: Preview giving the tenant's default quota to its mailboxes without a quota
+      description: |
+        #1550: what mailboxes.apply_default_quota would change, by the same rule: each live mailbox and shared
+        mailbox without a quota of its own on a key the default sets. mailboxes is exactly the count it changes.
+        over names (at most 50; over_count has them all) those already holding more than the new quota, from the
+        mail server's figures: they keep their mail, and new mail for them waits until room is made. usage_known is
+        false when the mail server gave no figures for some of them (it is away, or more than 2,000 would change),
+        and over may then be short. 409 no_default_quota without a default. Changes nothing.
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:write
+      x-mcp-tool: mailboxes_apply_default_quota_preview
+      responses:
+        "200": { description: What would change, content: { application/json: { schema: { $ref: "#/components/schemas/DefaultQuotaPreview" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/mail-defaults/apply:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    post:
+      operationId: mailboxes.apply_default_quota
+      summary: Give the tenant's default quota to its mailboxes without a quota
+      description: |
+        #1550: the default (tenants.mail_defaults_update) is copied at create only, so setting it limits no mailbox
+        that exists. This applies it on purpose: each live mailbox and shared mailbox without a quota of its own gets
+        the default, key by key (a mailbox with a byte quota and none on messages gets the default's messages only).
+        A mailbox with its own quota keeps it. Nothing is deleted: a mailbox already over its new quota keeps its
+        mail, and new mail for it waits. mailboxes is the count changed. Audited once as mailbox.default_quota_applied
+        with the count; the mail server reads the new quotas at its next change-feed poll. 409 no_default_quota
+        without a default.
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:write
+      x-mcp-tool: mailboxes_apply_default_quota
+      responses:
+        "200": { description: What changed, content: { application/json: { schema: { $ref: "#/components/schemas/DefaultQuotaApplied" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
   /v1/tenants/{tenant}/children:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
     get:
@@ -7257,6 +7304,49 @@ components:
       properties:
         data: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/MailboxAppPassword" } }
         next_cursor: { type: "null", description: "Always null: a mailbox has at most 10 app passwords" }
+    DefaultQuotaValue:
+      type: object
+      additionalProperties: false
+      required: [bytes, messages]
+      properties:
+        bytes: { type: [integer, "null"], minimum: 1, description: "null: the default sets no byte quota" }
+        messages: { type: [integer, "null"], minimum: 1, description: "null: the default sets no message quota" }
+    DefaultQuotaPreview:
+      type: object
+      additionalProperties: false
+      required: [object, quota, mailboxes, over_count, over, usage_known]
+      properties:
+        object: { const: default_quota_preview }
+        quota: { $ref: "#/components/schemas/DefaultQuotaValue" }
+        mailboxes: { type: integer, minimum: 0, description: The mailboxes and shared mailboxes the action changes }
+        over_count: { type: integer, minimum: 0 }
+        over:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, address, shared, usage]
+            properties:
+              id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
+              address: { type: string }
+              shared: { type: boolean }
+              usage:
+                type: object
+                additionalProperties: false
+                required: [bytes, messages]
+                properties:
+                  bytes: { type: integer, minimum: 0 }
+                  messages: { type: integer, minimum: 0 }
+        usage_known: { type: boolean }
+    DefaultQuotaApplied:
+      type: object
+      additionalProperties: false
+      required: [object, quota, mailboxes]
+      properties:
+        object: { const: default_quota_applied }
+        quota: { $ref: "#/components/schemas/DefaultQuotaValue" }
+        mailboxes: { type: integer, minimum: 0, description: The mailboxes and shared mailboxes changed }
     MailboxAppPasswordsRevoked:
       type: object
       additionalProperties: false

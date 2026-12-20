@@ -90,13 +90,15 @@
   {% else %}
     <div class="card overflow-x-auto">
       <table class="table" data-resource="usage">
-        <thead><tr><th scope="col">Day</th><th scope="col">Tenant</th>{% for metric in report.metrics %}<th scope="col" class="text-right">{{ labels[metric] }}</th>{% endfor %}</tr></thead>
+        <thead><tr><th scope="col">Day</th><th scope="col">Tenant</th>{% for metric in report.metrics %}<th scope="col" class="text-right">{{ labels[metric] }}</th>{% endfor %}<th scope="col" class="text-right" title="All the mail in the tenant's mailboxes now, against its storage cap; on the tenant's newest row">Mail storage now</th></tr></thead>
         <tbody>
         {% for row in rows %}
           <tr data-day="{{ row.day }}" data-tenant="{{ row.tenant_id }}">
             <td class="whitespace-nowrap">{{ row.day }}</td>
             <td><a class="underline" href="{{ row.href }}" title="{{ row.tenant_id }}" data-tenant-name>{% if row.tenant_name %}{{ row.tenant_name }}{% else %}<code class="text-xs">{{ row.tenant_id }}</code>{% endif %}</a></td>
             {% for metric in report.metrics %}<td class="text-right tabular-nums" data-metric="{{ metric }}">{{ (row.counts[metric] ?? 0)|number_format }}</td>{% endfor %}
+            {# #1550: the tenant's mail storage now, from the mail server, on its newest row; — when not known #}
+            <td class="whitespace-nowrap text-right tabular-nums" data-storage-column>{% if row.storage_row %}{% set s = row.storage %}{% if s %}<span data-storage-now="{{ s.percent ?? '' }}" class="{{ (s.percent ?? 0) >= 100 ? 'text-bad-fg' : ((s.percent ?? 0) >= 90 ? 'text-warn-fg' : '') }}">{{ s.bytes|bytes }}{% if s.cap_bytes is not null %} of {{ s.cap_bytes|bytes }}{% endif %}{% if s.percent is not null %} ({{ s.percent }} %){% endif %}</span>{% else %}<span class="muted">—</span>{% endif %}{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>

@@ -173,6 +173,23 @@ final class TenantStorageCapPagesTest extends AppTestCase
         self::assertSame(0, $edit->query('//input[@name="bytes"][@placeholder]')->length);
     }
 
+    public function testTheOperatorsUsagePageHasAStorageColumn(): void
+    {
+        $tenant = $this->cap($this->withMail(), 100 << 30);
+        $this->held = ['bytes' => 95 << 30, 'messages' => 1200, 'counted' => true];
+        $this->db->execute("INSERT INTO usage_daily (tenant_id, day, metric, count) VALUES (?, '2026-12-05', 'messages_accepted', 3), (?, '2026-12-04', 'messages_accepted', 2)", [$tenant->id, $tenant->id]);
+        $operator = $this->operatorSession();
+        $page = $this->dom($this->browser($operator, 'GET', '/usage', query: ['from' => '2026-12-01', 'to' => '2026-12-05']));
+        $cells = $this->texts($page, "//tr[@data-tenant='{$tenant->publicId}']/td[@data-storage-column]");
+        self::assertSame(['95 GiB of 100 GiB (95 %)', ''], $cells, 'on the tenant\'s newest row only');
+        self::assertSame('95', $page->query('//*[@data-storage-now]/@data-storage-now')->item(0)?->nodeValue);
+
+        // the mail server away: not known
+        $this->services->useMailboxData(new FakeMailboxData());
+        $away = $this->dom($this->browser($operator, 'GET', '/usage', query: ['from' => '2026-12-01', 'to' => '2026-12-05']));
+        self::assertSame(['—', ''], $this->texts($away, "//tr[@data-tenant='{$tenant->publicId}']/td[@data-storage-column]"));
+    }
+
     public function testTheUsageTabAndTheDashboardShowTheStorage(): void
     {
         $tenant = $this->cap($this->withMail(), 100 << 30);
