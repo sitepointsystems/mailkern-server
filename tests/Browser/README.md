@@ -57,6 +57,7 @@ php bin/proof visual-pass-proof.mjs 3 /tmp/mk-proof-visual   # the visual pass (
 php bin/proof sign-in-proof.mjs 1 /tmp/mk-proof-sign-in   # the sign-in in the webmail's look (work item #1447) at 1440 and 390 wide, light and dark: empty, signed out, expired, signing in, wrong password, too many attempts, a keyboard-only sign-in, no CSP report; the run is in docs/screenshots/2026-12-19-sign-in/
 php bin/proof profile-picture-proof.mjs 1 /tmp/mk-proof-picture  # the profile picture (work item #737) at 1440, 768 and 390 wide: preview, save, header, menu, refusal, remove; the run is in docs/screenshots/2026-12-10-profile-picture/
 php bin/proof logo-proof.mjs 1 /tmp/mk-proof-logo   # the logo and favicon (work item #1440): the mark's colours in the light and dark theme (system and chosen), the sidebar header's height, /favicon.svg and a drawn tab strip; the run is in docs/screenshots/2026-12-17-logo/
+php bin/proof accent-proof.mjs 3 /tmp/mk-proof-accent   # the violet-blue accent (work item #1444) at 1440 wide, light and dark: dashboard, table, form with a validation message, dialog, info badge, sign-in; the primary button, the info tint and the 14-day bars computed; the run is in docs/screenshots/2026-12-20-accent/
 ```
 
 The arguments are the script in `tests/Browser`, the rows per list for the seed, and an out folder; the screenshots and the script's `report-….json` land in `<out>/shots`. The last line is the verdict, `MAILKERN-PROOF: status=passed|failed …`, and the exit code is 0 only when every check passed.
