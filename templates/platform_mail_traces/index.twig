@@ -1,0 +1,61 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The platform's own mail trace (#1551), for operators: connections and the messages that reached no tenant. Read-only. #}
+{% block content %}
+  {{ ui.page_header('Platform mail trace', 'Every connection to the mail server, newest first, with the messages that reached no tenant: refused before any accepted recipient (an unknown recipient, a scanner, a blocklist). A message that reached a tenant is in that tenant\'s mail traces instead. Kept 30 days.', null, null) }}
+
+  <form method="get" action="{{ base }}" class="mb-3 flex flex-wrap items-end gap-2" role="search" aria-label="Open a trace" data-open-trace>
+    <div class="field mb-0">
+      <label for="f-trace">Open a trace by its id</label>
+      <input id="f-trace" type="text" name="trace" value="{{ form.trace }}" maxlength="40" spellcheck="false" placeholder="tr_…" class="w-80 max-w-full"{% if errors.trace is defined %} aria-invalid="true" aria-describedby="e-trace"{% endif %}>
+    </div>
+    <button class="btn-secondary">Open</button>
+    {% if errors.trace is defined %}<p class="field-error w-full" id="e-trace" data-error-for="trace">{{ errors.trace }}</p>{% endif %}
+  </form>
+
+  <form method="get" action="{{ base }}" class="card mb-4" role="search" aria-label="Search the platform mail trace" data-search>
+    <div class="card-body grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+      {{ ui.field({name: 'address', label: 'Address', type: 'email', max: 254, help: 'A whole sender, recipient or login address, exactly.'}, form, errors) }}
+      {{ ui.field({name: 'since', label: 'First event from (UTC)', type: 'datetime'}, form, errors) }}
+      {{ ui.field({name: 'until', label: 'Until (UTC)', type: 'datetime'}, form, errors) }}
+      {% if errors[''] is defined or errors.cursor is defined or errors.limit is defined %}
+        <p class="alert-error sm:col-span-2 lg:col-span-3" role="alert" data-form-error>{{ errors[''] ?? errors.cursor ?? errors.limit }}</p>
+      {% endif %}
+      <div class="flex gap-2 sm:col-span-2 lg:col-span-3">
+        <button class="btn-primary">Search</button>
+        {% if searched %}<a class="btn-ghost" href="{{ base }}" data-clear>Clear</a>{% endif %}
+      </div>
+    </div>
+  </form>
+
+  {% if errors is not empty %}
+    {# nothing searched: the form says what to fix #}
+  {% elseif rows is empty %}
+    {{ ui.empty_state(searched ? 'No connection matches.' : 'No connections in the last 30 days.') }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="platform_mail_traces">
+        <thead><tr><th scope="col">Connected</th><th scope="col">Client</th><th scope="col" class="text-right">Messages here</th><th scope="col">Refused</th><th scope="col" class="hidden text-right sm:table-cell">Events</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr data-row="{{ row.trace_id }}">
+            <td><a class="whitespace-nowrap underline" href="{{ row.href }}">{{ row.first_at|date('j M Y, H:i:s', 'UTC') }}</a></td>
+            <td>{% if row.remote_ip %}<code class="text-xs">{{ row.remote_ip }}</code>{% else %}<span class="muted">Not recorded</span>{% endif %}</td>
+            <td class="text-right tabular-nums">{{ row.messages }}</td>
+            <td>{% if row.rejected %}{{ ui.badge('rejected', 'Refused') }}{% else %}<span class="muted">No</span>{% endif %}</td>
+            <td class="hidden text-right tabular-nums sm:table-cell">{{ row.events }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  {% if next_href or first_href %}
+    <p class="mt-4 flex gap-2">
+      {% if first_href %}<a class="btn-ghost btn-sm" href="{{ first_href }}" data-first-page>First page</a>{% endif %}
+      {% if next_href %}<a class="btn-secondary btn-sm" href="{{ next_href }}" data-next-page>Next page</a>{% endif %}
+    </p>
+  {% endif %}
+{% endblock %}

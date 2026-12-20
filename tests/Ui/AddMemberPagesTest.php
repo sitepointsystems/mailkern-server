@@ -5,20 +5,16 @@ declare(strict_types=1);
 namespace Mailkern\Tests\Ui;
 
 use Mailkern\Auth\InitialPassword;
-use Mailkern\Auth\SessionAuth;
-use Mailkern\Auth\SetPasswordLinks;
 use Mailkern\Http\Request;
 use Mailkern\Http\Response;
-use Mailkern\Tenancy\Actor;
 use Mailkern\Tests\Support\AppTestCase;
 use Mailkern\Ui\UiRoutes;
-use Mailkern\Users\User;
 
 /**
  * Add member with a new address: the form in an in-app modal, the initial password shown once in the
  * modal's place (two copyable boxes and the invitation), the full-page path without scripting, the
  * invited state in the list, "New initial password", and the forced "Choose your password" page after the
- * first sign-in. The public page behind a set-password link handed out before still works. No browser
+ * first sign-in. The public page of the old set-password links is gone (#1552). No browser
  * dialog anywhere.
  */
 final class AddMemberPagesTest extends AppTestCase
@@ -203,46 +199,16 @@ final class AddMemberPagesTest extends AppTestCase
         $this->assertRefused(fn () => $this->services->sessionAuth()->signIn('nia@example.com', $initial, '10.0.0.4', 'test'), 422, 'validation_failed');
     }
 
-    public function testALinkHandedOutBeforeStillOpensThePublicPage(): void
-    {
-        $tenant = $this->tenant('Acme');
-        $user = $this->services->userRepository()->create(['email' => 'old@example.com', 'name' => 'Old Invite', 'password_hash' => User::unusablePasswordHash(), 'is_operator' => 0, 'theme' => 'system'], Actor::system());
-        $this->services->membershipRepository()->create(['user_id' => $user->id, 'role' => 'member'], Actor::system(), $tenant->id);
-        $path = $this->services->setPasswordLinks()->issue($user)['path'];
-        self::assertStringStartsWith(SetPasswordLinks::PATH, $path);
-
-        $page = $this->visitor('GET', $path);
-        self::assertSame(200, $page->status);
-        self::assertNoBrowserDialog($page);
-        self::assertSame('no-referrer', $page->headers['Referrer-Policy']);
-        $x = $this->dom($page);
-        self::assertSame('Choose your password', trim((string) $x->query('//h1')->item(0)?->textContent));
-        self::assertStringContainsString('This link works once', $page->body);
-        preg_match('/' . UiRoutes::SET_PASSWORD_COOKIE . '=([0-9a-f]{32})/', implode("\n", $page->cookies), $m);
-        self::assertNotEmpty($m[1] ?? null, 'the form is bound to a cookie of its own');
-        $csrf = (string) $x->query('//input[@name="_csrf"]/@value')->item(0)?->nodeValue;
-        $cookies = [UiRoutes::SET_PASSWORD_COOKIE => $m[1]];
-
-        self::assertSame(403, $this->visitor('POST', $path, ['_csrf' => $csrf, 'password' => 'a fine new password'])->status, 'without the cookie the form does not work');
-        $weak = $this->visitor('POST', $path, ['_csrf' => $csrf, 'password' => 'short'], $cookies);
-        self::assertSame(422, $weak->status);
-        $done = $this->visitor('POST', $path, ['_csrf' => $csrf, 'password' => 'a fine new password'], $cookies);
-        self::assertSame([303, '/'], [$done->status, $done->headers['Location'] ?? null]);
-        preg_match('/' . SessionAuth::COOKIE . '=([^;]+)/', implode("\n", $done->cookies), $s);
-        self::assertNotNull($this->services->sessionAuth()->resolve($s[1] ?? ''), 'signed in straight away, with no forced change: the password is their own');
-
-        $used = $this->visitor('GET', $path);
-        self::assertSame(404, $used->status);
-        self::assertStringContainsString('This link does not work', $used->body);
-    }
-
-    public function testUnknownLinksGetTheSameNeutralPage(): void
+    /** #1552: the public set-password page is gone; its address answers like any page that does not exist. */
+    public function testTheSetPasswordPageIsGone(): void
     {
         foreach (['/set-password/' . str_repeat('A', 43), '/set-password/short'] as $path) {
             $page = $this->visitor('GET', $path);
             self::assertSame(404, $page->status, $path);
-            self::assertStringContainsString('This link does not work', $page->body);
-            self::assertSame('no-referrer', $page->headers['Referrer-Policy']);
+            self::assertStringNotContainsString('Choose your password', $page->body);
+            $post = $this->visitor('POST', $path, ['password' => 'a fine new password']);
+            self::assertGreaterThanOrEqual(400, $post->status, $path);
+            self::assertSame([], $post->cookies, 'nobody is signed in');
         }
     }
 

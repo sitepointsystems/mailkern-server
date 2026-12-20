@@ -905,8 +905,8 @@ paths:
       operationId: members.initial_password
       summary: Make a new initial password for a member who has not chosen their own yet
       description: |
-        Replaces the account's earlier initial password (or an unused set-password link from before
-        initial passwords), which stops working, and returns the new one once in `initial_password`.
+        Replaces the account's earlier initial password (or, for an account made before initial passwords,
+        its unusable one), which stops working, and returns the new one once in `initial_password`.
         Refused with 409 `account_in_use` when the person has chosen a password of their own, the
         account is an operator or also belongs to another tenant: nobody takes over an account that is
         in use. A platform operator handles those accounts on the Users page.
@@ -5009,6 +5009,53 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/mail-traces:
+    get:
+      operationId: platform_mail_traces.search
+      summary: The platform's own mail trace, by connection, newest first (operators only)
+      description: |
+        Traffic that reached no tenant (docs/MAILSERVER.md, section 3; work item #1551): every connection to the mail
+        server keeps its own events (connected, tls, helo, rdns, dnsbl, auth) in the platform's trace, and a message
+        refused before any accepted recipient (an unknown recipient, a scanner, a blocklist) stays there with it. A
+        message that reached a tenant is in that tenant's trace instead (mail_traces.search). This lists the
+        connections, newest first by their first event, each with its time span, its number of events, how many of
+        its messages are still here, whether anything was refused and the client's address. `address` finds an
+        address one of its events is about, by a keyed hash, so only the whole address matches; `since` and `until`
+        its first event. Read-only; the rows are kept 30 days.
+      tags: [Mail traces]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_mail_traces_search
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 80 }, description: "next_cursor of the previous page" }
+        - { name: address, in: query, schema: { type: string, maxLength: 254 }, description: "A whole address one of its events is about (sender, recipient, login)" }
+        - { name: since, in: query, schema: { type: string, format: date-time }, description: "Its first event at or after this time" }
+        - { name: until, in: query, schema: { type: string, format: date-time }, description: "Its first event before this time" }
+      responses:
+        "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformMailTraceList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/mail-traces/{trace}:
+    parameters:
+      - { name: trace, in: path, required: true, schema: { type: string, maxLength: 40 }, description: "A connection's trace id (tr_…), or one of its messages' (tr_….n)" }
+    get:
+      operationId: platform_mail_traces.get
+      summary: Every event the platform's trace holds for one connection (operators only)
+      description: |
+        The connection's own events and those of its messages still in the platform's trace, oldest first, with the
+        one address each is about, decrypted, and its data as in mail_traces.get. Never the message body, and never
+        which tenant an event named. 404 when the platform's trace holds none of it (never posted, or past 30 days).
+      tags: [Mail traces]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_mail_traces_get
+      responses:
+        "200": { description: The connection's events, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformMailTrace" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
   /v1/raw-events:
     get:
       operationId: raw_events.list
@@ -5990,6 +6037,32 @@ components:
         event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded, rdns, dnsbl] }
         address: { type: [string, "null"], description: "The one address the event is about; null for the null sender and events about none" }
         data: { type: object, description: "The event's fields as the mail server recorded them (docs/MAILSERVER.md, section 3); no address and no message body" }
+    PlatformMailTraceSummary:
+      type: object
+      additionalProperties: false
+      required: [trace_id, first_at, last_at, events, messages, rejected, remote_ip]
+      properties:
+        trace_id: { type: string, description: "The connection's trace id, tr_…" }
+        first_at: { type: string, format: date-time }
+        last_at: { type: string, format: date-time }
+        events: { type: integer, minimum: 1, description: "Its events and its messages' still here, as many as platform_mail_traces.get lists" }
+        messages: { type: integer, minimum: 0, description: "How many of its messages are still here: they reached no tenant" }
+        rejected: { type: boolean, description: "Something on it was refused (a rejected event)" }
+        remote_ip: { type: [string, "null"], description: "The client's address, from its connected event; null when that event is not here" }
+    PlatformMailTraceList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/PlatformMailTraceSummary" } }
+        next_cursor: { type: [string, "null"] }
+    PlatformMailTrace:
+      type: object
+      additionalProperties: false
+      required: [trace_id, events]
+      properties:
+        trace_id: { type: string, description: "The connection's trace id, tr_…" }
+        events: { type: array, items: { $ref: "#/components/schemas/MailTraceEvent" } }
     SpamThreshold:
       type: [number, "null"]
       minimum: 0.1
