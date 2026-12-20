@@ -27,6 +27,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/profilesign"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/usage"
 )
 
 // CalDAV in mk-mail (M7.5c, work item #657): the listener behind the proxy, its logins, the directory of calendar
@@ -236,6 +237,12 @@ func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, signing 
 	mux.Handle("/internal/v1/todos/", p)
 	mux.Handle("/internal/v1/todo-comments/", p)
 	mux.Handle("/internal/v1/discovery/", discovery.Handler(st, token, log)) // eDiscovery across a tenant (M8.4)
+	// a nil *store.Store would be a non-nil interface
+	var used usage.Store
+	if st != nil {
+		used = st
+	}
+	mux.Handle(usage.Path, usage.Handler(used, token, log)) // what the mailboxes hold, for their quota use (#945)
 	mux.Handle(profilesign.Path, profilesign.Handler(signing, token, time.Now, log))
 	return mux
 }

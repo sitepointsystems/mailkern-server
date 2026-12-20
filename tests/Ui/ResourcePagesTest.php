@@ -38,7 +38,7 @@ final class ResourcePagesTest extends AppTestCase
         self::assertSame('Create tenant', trim((string) $x->query('//a[@data-create]')->item(0)?->textContent));
 
         $row = "//tr[@data-row='{$tenant->publicId}']";
-        self::assertSame(['Edit', 'Dashboard', 'API keys', 'Members', 'SES connections', 'Domains', 'Mail domains', 'Mailboxes', 'Shared mailboxes', 'Import sources', 'Domain icons', 'Mail traces', 'Spam', 'Quarantine', 'eDiscovery', 'Messages', 'SMTP', 'Suppressions', 'Webhooks', 'Usage', 'Child tenants', 'Audit log', 'Delete'], $this->texts($x, "//*[@data-kebab-for='{$tenant->publicId}']//*[@role='menuitem']"));
+        self::assertSame(['Edit', 'Dashboard', 'API keys', 'Members', 'SES connections', 'Domains', 'Mail domains', 'Mailboxes', 'Shared mailboxes', 'Import sources', 'Domain icons', 'AI assist', 'Mail traces', 'Spam', 'Quarantine', 'eDiscovery', 'Messages', 'SMTP', 'Suppressions', 'Webhooks', 'Usage', 'Child tenants', 'Audit log', 'Delete'], $this->texts($x, "//*[@data-kebab-for='{$tenant->publicId}']//*[@role='menuitem']"));
         self::assertSame("/tenants/{$tenant->publicId}/delete", $x->query("//*[@data-kebab-for='{$tenant->publicId}']//*[@data-action='delete']/@data-modal-url")->item(0)?->nodeValue);
         self::assertStringContainsString('kebab-item-danger', (string) $x->query("//*[@data-kebab-for='{$tenant->publicId}']//*[@data-action='delete']/@class")->item(0)?->nodeValue);
         $this->assertNoDestructiveControlOutsideAKebab($page);

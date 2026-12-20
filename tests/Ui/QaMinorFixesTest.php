@@ -79,9 +79,10 @@ final class QaMinorFixesTest extends AppTestCase
         self::assertSame([[$message, $trace]], array_map(static fn (array $m): array => [$m['id'], $m['trace_id']], $api->body['data']));
         $this->assertMatchesResponseSchema('messages.list', 200, $api->body);
 
-        // a member without mail_traces:read sees no link to a page they cannot open
+        // a member holds mail_traces:read too since #873, so they get the link and the page
         $member = $this->signIn($this->member($tenant, 'member', 'member@example.com'));
-        self::assertSame(0, $this->dom($this->browser($member, 'GET', "/tenants/{$tenant->publicId}/messages/$message"))->query('//a[@data-trace-link]')->length);
+        self::assertSame(["/tenants/{$tenant->publicId}/mail-traces/$trace"], $this->values($this->dom($this->browser($member, 'GET', "/tenants/{$tenant->publicId}/messages/$message")), '//a[@data-trace-link]/@href'));
+        self::assertSame(200, $this->browser($member, 'GET', "/tenants/{$tenant->publicId}/mail-traces/$trace")->status);
     }
 
     /** Report 10: validator messages are written for people, with the form's names and the largest value allowed. */

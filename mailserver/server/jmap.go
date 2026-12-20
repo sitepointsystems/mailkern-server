@@ -256,6 +256,34 @@ func (c controlPlaneLinkedAccounts) Call(ctx context.Context, acc jmapd.Account,
 	return jmapd.LinkedAnswer{Response: a.Response}, nil
 }
 
+// controlPlaneAI is AI assist over a mailbox's own JMAP session (#1467): the control plane's /internal/v1/ai calls,
+// in jmapd's terms. The arguments hold the user's text: they are sent, and never logged here.
+type controlPlaneAI struct{ client *controlplane.Client }
+
+func (c controlPlaneAI) Capability(ctx context.Context, acc jmapd.Account) (json.RawMessage, error) {
+	v, err := c.client.AICapability(ctx, acc.Address, acc.Mailbox)
+	var refused *controlplane.Refused
+	if errors.As(err, &refused) {
+		return nil, &jmapd.Refused{Reason: refused.Code}
+	}
+	return v, err
+}
+
+func (c controlPlaneAI) Call(ctx context.Context, acc jmapd.Account, method string, args json.RawMessage) (jmapd.LinkedAnswer, error) {
+	a, err := c.client.AICall(ctx, acc.Address, acc.Mailbox, method, args)
+	var refused *controlplane.Refused
+	switch {
+	case errors.As(err, &refused):
+		return jmapd.LinkedAnswer{}, &jmapd.Refused{Reason: refused.Code}
+	case err != nil:
+		return jmapd.LinkedAnswer{}, err
+	case a.Error != nil:
+		e := a.Error
+		return jmapd.LinkedAnswer{Error: &jmapd.LinkedError{Type: e.Type, Description: e.Description, Properties: e.Properties, RetryAfter: e.RetryAfter}}, nil
+	}
+	return jmapd.LinkedAnswer{Response: a.Response}, nil
+}
+
 // jmapSubmitter sends JMAP's EmailSubmissions down the SMTP submission path (M4.4): an smtpd submission server
 // that never listens, with SMTP's recipients and spool and the outbound path, so a message sent over JMAP is
 // handled exactly as one sent on 587.

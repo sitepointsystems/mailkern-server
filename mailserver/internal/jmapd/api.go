@@ -21,7 +21,7 @@ const (
 )
 
 // knownCapabilities are those a request may name; contacts only when the server has the address books (api).
-var knownCapabilities = map[string]bool{CapCore: true, CapMail: true, CapSubmission: true, CapContacts: true, CapCalendars: true, CapNotes: true, CapSieve: true, CapVacationResponse: true, CapPrincipals: true, CapLinkedAccounts: true, CapTodos: true, CapSubscriptions: true, CapLabels: true, CapDomainIcons: true}
+var knownCapabilities = map[string]bool{CapCore: true, CapMail: true, CapSubmission: true, CapContacts: true, CapCalendars: true, CapNotes: true, CapSieve: true, CapVacationResponse: true, CapPrincipals: true, CapLinkedAccounts: true, CapTodos: true, CapSubscriptions: true, CapLabels: true, CapDomainIcons: true, CapAI: true}
 
 // The request-level errors (RFC 8620, 3.6.1), sent as RFC 7807 problem details.
 const (
@@ -157,6 +157,13 @@ var methods = map[string]method{
 	"LinkedAccount/check":                    {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/check")},
 	"LinkedAccount/signIn":                   {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/signIn")},
 	"LinkedAccount/signInStatus":             {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/signInStatus")},
+	"Ai/translate":                           {capability: CapAI, run: aiTextMethod("Ai/translate")},
+	"Ai/rewrite":                             {capability: CapAI, run: aiTextMethod("Ai/rewrite")},
+	"Ai/summarize":                           {capability: CapAI, run: aiSummarize},
+	"Ai/draftReply":                          {capability: CapAI, run: aiDraftReply},
+	"Ai/suggestSubject":                      {capability: CapAI, run: aiTextMethod("Ai/suggestSubject")},
+	"AiSettings/get":                         {capability: CapAI, run: aiTextMethod("AiSettings/get")},
+	"AiSettings/set":                         {capability: CapAI, run: aiTextMethod("AiSettings/set")},
 	"Subscription/query":                     {capability: CapSubscriptions, run: subscriptionQuery},
 	"Subscription/unsubscribe":               {capability: CapSubscriptions, run: subscriptionUnsubscribe},
 	"Subscription/archive":                   {capability: CapSubscriptions, run: subscriptionArchive},
@@ -418,6 +425,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request, acc Account) {
 	if p == nil && slices.Contains(req.using, CapLinkedAccounts) {
 		if _, offered := s.linkedCapability(r.Context()); !offered {
 			p = &problem{status: 400, typ: errUnknownCapability, detail: "The capability " + strconv.Quote(CapLinkedAccounts) + " is not supported."}
+		}
+	}
+	if p == nil && slices.Contains(req.using, CapAI) {
+		if _, offered := s.aiCapability(r.Context(), acc); !offered {
+			p = &problem{status: 400, typ: errUnknownCapability, detail: "The capability " + strconv.Quote(CapAI) + " is not supported."}
 		}
 	}
 	if p != nil {

@@ -6,9 +6,10 @@ Work items #835 and #836 (parts 2 to 4 of #794). This is the contract the webmai
 |---|---|---|
 | `urn:ietf:params:jmap:sieve` | Mail rules: **JMAP for Sieve Scripts, RFC 9661**, over **Sieve scripts (RFC 5228)**. The delivery runs the account's active script on every message headed for its Inbox, before the message is filed. | `SieveScript/get`, `/changes`, `/query`, `/queryChanges`, `/set`, `/validate` |
 | `urn:ietf:params:jmap:vacationresponse` | The automatic reply ("out of office"): **RFC 8621, section 8**. See [The vacation response](#the-vacation-response). | `VacationResponse/get`, `/set` |
-| `urn:ietf:params:jmap:submission` | Display name and signatures on identities (#794 part 1). | `Identity/get`, `/changes`, `/set` |
+| `urn:ietf:params:jmap:submission` | Display name and signatures on identities (#794 part 1), and which identities send for a shared mailbox (#968). See [Identities for a shared mailbox](#identities-for-a-shared-mailbox). | `Identity/get`, `/changes`, `/set` |
 | `urn:mailkern:params:jmap:labels` | The label list: names, colours and order of the labels put on mail (#1197), and labelling a sender's mail (#1157). See [Labels](#labels). | `Label/get`, `/set`, `/applyToSender`, `/applyToSenderStatus` |
 | `urn:mailkern:params:jmap:domainicons` | The sender domain icons the tenant's lookups at logo.dev stored (#1481). See [Domain icons](#domain-icons). | `DomainIcon/get` |
+| `urn:mailkern:params:jmap:ai` | AI assist with the tenant's own OpenRouter key, and the user's own switch (#1467). See [AI-ASSIST.md](AI-ASSIST.md), "JMAP: the contract for the mail clients". | `Ai/translate`, `/rewrite`, `/summarize`, `/draftReply`, `/suggestSubject`, `AiSettings/get`, `/set` |
 
 The code: `mailserver/internal/sieve` (the language), `mailserver/internal/jmapd/sieve.go` (the rules methods), `mailserver/internal/delivery/rules.go` (the rules at delivery), `mailserver/internal/vacation` (the vacation response and its replies), `mailserver/internal/jmapd/vacation.go` (its methods) and `mailserver/internal/delivery/vacation.go` (the replies at delivery).
 
@@ -342,13 +343,29 @@ A shared mailbox has its own list; a label is never shared between mailboxes. Ev
 
 ## Domain icons
 
-Work item #1481, slice S3 of the plan "Mailkern: domain icons from logo.dev" (#1425). mk-mail's lookups (S2, #1480) store each tenant's icons in the tenant's own `icons/` directory. This capability serves them to the webmail. The browser never calls logo.dev. The code: `mailserver/internal/jmapd/domainicons.go`.
+Work item #1481, slice S3 of the plan "Mailkern: domain icons from logo.dev" (#1425). mk-mail's lookups (S2, #1480) store the icons once per logo.dev account (#1498): in the tenant's own `icons/` directory for a tenant with its own key, in the shared `icons/shared` for the tenants on the platform operator's key. This capability serves them to the webmail. The browser never calls logo.dev. The code: `mailserver/internal/jmapd/domainicons.go`.
 
 - **When it is offered:** while the tenant holds at least one icon (the owner's answer to question 1821, plan decision 5). Turning the setting off or removing the key keeps the stored icons shown. A tenant without any has no capability, and the webmail shows initials without asking. mk-mail reads whether a tenant holds icons at most once a minute.
 - **In the session:** `capabilities` and the own account's `accountCapabilities` have `urn:mailkern:params:jmap:domainicons` with an empty object. `primaryAccounts` names the session's own account. A shared mailbox never has it: the icons are the tenant's, not a mailbox's.
 - **`DomainIcon/get`** takes `{accountId, domains}`, at most `maxObjectsInGet` domains (`requestTooLarge`). It answers `{accountId, list: [{domain, blobId}]}`, with each domain asked for once, as it was asked. A domain is matched the way the lookups store it: in lower case and cut to its registrable part, so `mail.example.com` gets `example.com`'s icon. `blobId` is `null` for a domain with no icon, and for anything that is not a plain domain name. Only the session's own account works: a shared account gets `accountNotSupportedByMethod`, any other `accountNotFound`.
 - **The download:** the blob id (`I` and the icon's store key) goes through the session's `downloadUrl`, with the own account only. The icon is always sent as `image/png`, with `X-Content-Type-Options: nosniff`, the download's sandbox policy and `Cache-Control: private, max-age=86400`, so the browser keeps it for a day. A file that is not a PNG is never served.
 - **Tenants stay apart:** the icons are read only from the session's own tenant. Another tenant's icon is `null` in `DomainIcon/get`, and its blob id is 404, even when the key is known.
+- **The privacy rule of #1498:** a tenant on the platform operator's logo.dev key keeps its icons in a store it shares with every other tenant on that key (`icons/shared`). So only the domains of the tenant's own references are answered and downloaded: those of its own mail and contacts, as the lookups gathered them, with an icon found (`domainicons.Served`, read from the tenant's own `state.json` only). Any other domain is `null` and its blob id 404, without the store being read, so neither the answer nor its time shows what another tenant gets mail from. The same rule holds for a tenant on its own key. The capability is offered while the tenant is served at least one icon.
+
+## Identities for a shared mailbox
+
+Work item #968, after M8.2d (#943, [MAILSERVER.md](MAILSERVER.md) "M8.2d status"). `Identity/get` lists the account's own address and aliases, a linked account's address, and one Identity per mailbox the user may send as (a shared mailbox the user is a member of, or a mailbox that grants "p" on its Inbox). The list is the same in every account of the session that has the submission capability. Two vendor properties tell the delegated ones apart, so the From picker can group them ("Shared mailboxes") and label them. The code: `mailserver/internal/jmapd/sendas.go`.
+
+| Property | Value |
+|---|---|
+| `mailkern:sendsFor` | The address of the mailbox this Identity sends for (its `email`, in lower case). `null` for the account's own address, its aliases and a linked account. |
+| `mailkern:accountId` | That mailbox's `accountId` while it is an account of the session, so the client can put the draft there. `null` when the mailbox lets the user send but see no folder ("p" without "l"), and for the account's own identities. |
+
+- Both are on every Identity, and both can be asked for in `properties`, like any other property.
+- They are read-only. `Identity/set` accepts them only with the value they have; any other value is `invalidProperties`.
+- There is no mode property. Sending as and sending on behalf of need the same right, and each message chooses: no `Sender` sends as the mailbox, a `Sender` with one of the user's own addresses sends on behalf of it.
+- The Identity id's prefix (`d`) is not part of the contract. Read `mailkern:sendsFor`.
+- `mailkern:accountId` follows the session's accounts. A change to it is a change of the session state, and not always of the Identity state, so after a session state change, read the identities again.
 
 ## What the webmail can build now
 

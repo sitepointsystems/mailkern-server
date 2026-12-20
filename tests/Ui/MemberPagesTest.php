@@ -23,7 +23,7 @@ final class MemberPagesTest extends AppTestCase
         $list = $this->dom($this->browser($owner, 'GET', $base));
         self::assertSame('Members', trim((string) $list->query('//h1')->item(0)?->textContent));
         self::assertSame("$base/new", $list->query('//a[@data-create]/@href')->item(0)?->nodeValue);
-        self::assertSame(['Dashboard', 'API keys', 'Members', 'SES connections', 'Domains', 'Mail domains', 'Mailboxes', 'Shared mailboxes', 'Import sources', 'Domain icons', 'Mail traces', 'Spam', 'Quarantine', 'eDiscovery', 'Messages', 'SMTP', 'Suppressions', 'Webhooks', 'Usage', 'Child tenants', 'Audit log'], $this->texts($list, '//*[@data-tenant-tabs]/a'));
+        self::assertSame(['Dashboard', 'API keys', 'Members', 'SES connections', 'Domains', 'Mail domains', 'Mailboxes', 'Shared mailboxes', 'Import sources', 'Domain icons', 'AI assist', 'Mail traces', 'Spam', 'Quarantine', 'eDiscovery', 'Messages', 'SMTP', 'Suppressions', 'Webhooks', 'Usage', 'Child tenants', 'Audit log'], $this->texts($list, '//*[@data-tenant-tabs]/a'));
         self::assertSame('page', $list->query('//*[@data-tenant-tabs]/a[3]/@aria-current')->item(0)?->nodeValue);
         self::assertSame('Owner', trim((string) $list->query('//*[@data-role]')->item(0)?->textContent));
 

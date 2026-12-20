@@ -24,6 +24,8 @@ final class CodeRulesTest extends TestCase
         'password_tokens' => 'a set-password link belongs to a person, who belongs to the platform, not to one tenant; it cascades with the user, a used link is deleted at once and the hourly prune job deletes expired ones',
         'user_avatars' => 'a profile picture belongs to a person, who belongs to the platform, not to one tenant (work item #737); it cascades with the user, and a tenant erase removes the pictures of the people it leaves without any tenant',
         'view_as' =>'a platform operator viewing as a person (work item #334): both belong to the platform, not to one tenant; it cascades with either user',
+        'mail_changes' => 'the mail server\'s change feed (work item #1548): mk-mail reads it for every tenant at once, by mail store id; a row names only what changed, never to what, and is pruned after 24 hours',
+        'platform_domain_icons' => 'the platform operator\'s logo.dev key for the domain icons (work item #1498): one server-wide row, set by platform operators only, which every tenant without a key of its own runs on; it names no tenant',
         'mail_connection_events' => 'trace events of the mail server before they are known to reach a tenant (work item #415): connections and mail refused before any accepted recipient; platform operators only, kept 30 days, and the rows of a message move to mail_trace_events, per tenant, as soon as it reaches one',
     ];
 

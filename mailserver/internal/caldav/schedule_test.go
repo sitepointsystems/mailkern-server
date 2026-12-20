@@ -396,7 +396,7 @@ func TestFreeBusy(t *testing.T) {
 		"FREEBUSY;FBTYPE=BUSY-TENTATIVE:20261210T220000Z/20261210T230000Z",
 		"FREEBUSY;FBTYPE=BUSY:20261210T230000Z/20261210T233000Z",
 	)
-	mustNotContain(t, body, "Secret", "20261210T130000Z/", "20261210T150000Z/", "20261210T170000Z/", "20261220", "20261210T210000Z/")
+	mustNotContain(t, body, "Secret", "20261210T130000Z/", "20261210T150000Z/", "20261210T170000Z/", "20261220T090000Z/", "20261210T210000Z/") // the event outside the range, not the reply's DTSTAMP, which is the day the test runs
 
 	// The organizer must be the sender; the range is bounded; only free-busy requests are taken.
 	mustContain(t, expect(t, ts.do(http.MethodPost, home+"outbox/", strings.Replace(req, "ORGANIZER:mailto:a@", "ORGANIZER:mailto:b@", 1), ctCal), http.StatusForbidden), "valid-organizer")

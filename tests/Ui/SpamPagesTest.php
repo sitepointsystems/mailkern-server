@@ -289,12 +289,12 @@ final class SpamPagesTest extends AppTestCase
         $this->browser($owner, 'POST', "$base/quarantine-digest", ['_version' => '1', 'quarantine_digest' => 'off']);
         self::assertSame('off', $this->db->value('SELECT quarantine_digest FROM mail_spam_policies WHERE tenant_id = ?', [$tenant->id]));
 
-        // a member sees the state, neither the form nor the digests (they need quarantine:read), and cannot change it
+        // a member sees the state and the digests (quarantine:read, #873), not the form, and cannot change it
         $member = $this->signIn($this->member($tenant, 'member', 'member@example.com'));
         $page = $this->dom($this->browser($member, 'GET', $base));
         self::assertSame(['off'], $this->values($page, '//*[@data-quarantine-digest]/@data-quarantine-digest'));
         self::assertSame(0, $page->query('//form[@data-digest-form]')->length);
-        self::assertSame(0, $page->query('//table[@data-digest-list]')->length);
+        self::assertSame(1, $page->query('//table[@data-digest-list]')->length);
         $this->browser($member, 'POST', "$base/quarantine-digest", ['_version' => '2', 'quarantine_digest' => 'daily']);
         self::assertSame('off', $this->db->value('SELECT quarantine_digest FROM mail_spam_policies WHERE tenant_id = ?', [$tenant->id]));
     }

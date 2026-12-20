@@ -192,6 +192,10 @@ final class UiRoutes
         foreach ($domainIcons->routes() as [$method, $path, $handler]) {
             $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $domainIcons->$handler(...)));
         }
+        $tenantAi = new TenantAiPages($this->pages);
+        foreach ($tenantAi->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $tenantAi->$handler(...)));
+        }
         $quarantine = new QuarantinePages($this->pages);
         foreach ($quarantine->routes() as [$method, $path, $handler]) {
             $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $quarantine->$handler(...)));
@@ -425,6 +429,10 @@ final class UiRoutes
             'active_nav' => '',
             // After "Sign out" (QA "looked odd" list): the page says so. Only words, nothing that signs anyone out.
             'signed_out' => $errors === [] && ($r->query['signed_out'] ?? null) === '1',
+            // The look of #1447: a wrong address or password marks the password field, and the foot names the host
+            // (an app window has no address bar). Only a plain host name is shown.
+            'wrong_credentials' => $status === 422,
+            'host' => preg_match('/^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/', (string) $r->header('host')) === 1 ? (string) $r->header('host') : '',
         ]), $status)->withCookie(self::SIGN_IN_COOKIE . '=' . $nonce . '; Path=/sign-in; Max-Age=3600; HttpOnly; SameSite=Strict' . ($this->secureCookies ? '; Secure' : ''));
     }
 

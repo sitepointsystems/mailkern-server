@@ -203,10 +203,12 @@ if (in_array($args[0] ?? null, ['--go', '--go-race'], true)) {
     finish($verdict);
 }
 
-if (in_array($args[0] ?? null, ['--go-fuzz-targets', '--go-fuzz'], true)) {
+if (in_array($args[0] ?? null, ['--go-fuzz-targets', '--go-fuzz', '--go-fuzz-many'], true)) {
     // Fuzzing (M0 slice 4): what the weekly and manual fuzz workflow runs, and the same on a laptop.
     //   php bin/test --go-fuzz-targets                    lists the targets (one JSON line MAILKERN-FUZZ-TARGETS: …)
     //   php bin/test --go-fuzz <package> <target> [<seconds>] [<corpus folder>]   fuzzes one target, default 30 s
+    //   php bin/test --go-fuzz-many <seconds> <corpus folder> <package>:<target> ...   fuzzes the targets one after
+    //       another in one container (one module copy, one Go cache); one result line per target (#1126)
     if (getenv('MAILKERN_TEST_IN_CONTAINER') === '1') {
         finish(TestRunVerdict::failed('go-needs-docker: run fuzzing on the host, not inside the PHP test container'));
     }
@@ -230,9 +232,42 @@ if (in_array($args[0] ?? null, ['--go-fuzz-targets', '--go-fuzz'], true)) {
             echo $t['package'] . ' ' . $t['target'] . PHP_EOL;
         }
         echo 'MAILKERN-FUZZ-TARGETS: ' . json_encode($targets, JSON_UNESCAPED_SLASHES) . PHP_EOL;
+        echo 'MAILKERN-FUZZ-JOBS: ' . json_encode(Mailkern\Testing\GoTestRun::splitFuzzTargets($targets), JSON_UNESCAPED_SLASHES) . PHP_EOL;
         finish($listed === null
             ? TestRunVerdict::failed('go test -list failed')
             : ($targets === [] ? TestRunVerdict::failed('zero-targets: go test -list found no fuzz target') : TestRunVerdict::of('passed', count($targets), 0, 'ok')));
+    }
+    if ($args[0] === '--go-fuzz-many') {
+        $seconds = (int) ($args[1] ?? 0);
+        $out = $args[2] ?? '';
+        $targets = [];
+        foreach (array_slice($args, 3) as $word) {
+            $parts = explode(':', $word, 2);
+            $targets[] = ['package' => $parts[0], 'target' => $parts[1] ?? ''];
+        }
+        if ($out === '' || (!is_dir($out) && !mkdir($out, 0o755, true) && !is_dir($out))) {
+            tearDown($compose, $project, $root);
+            finish(TestRunVerdict::failed('usage: php bin/test --go-fuzz-many <seconds> <corpus folder> <./package>:<FuzzTarget> ...'));
+        }
+        try {
+            $command = Mailkern\Testing\GoTestRun::fuzzManyCommand($compose, $project, $targets, $seconds, (string) realpath($out));
+        } catch (InvalidArgumentException $e) {
+            tearDown($compose, $project, $root);
+            finish(TestRunVerdict::failed('usage: php bin/test --go-fuzz-many <seconds> <corpus folder> <./package>:<FuzzTarget> ...: ' . $e->getMessage()));
+        }
+        echo 'Fuzzing ' . count($targets) . " targets for {$seconds}s each, one after another, in project $project" . PHP_EOL;
+        [$printed, $exit] = runStreaming($command, $root);
+        tearDown($compose, $project, $root);
+        $checked = Mailkern\Testing\GoTestRun::fuzzManyResults($printed, $targets);
+        foreach ($checked['failed'] as $name) {
+            echo "FUZZ FAILED: $name (the failing input is under $out)" . PHP_EOL;
+        }
+        if ($checked['problems'] !== []) {
+            finish(TestRunVerdict::failed('fuzz-results-wrong: ' . implode('; ', array_slice($checked['problems'], 0, 5))));
+        }
+        finish($checked['failed'] === [] && $exit === 0
+            ? TestRunVerdict::of('passed', $checked['ran'], 0, 'ok')
+            : TestRunVerdict::of('failed', $checked['ran'], 0, 'fuzz-failed: ' . implode(', ', $checked['failed']) . " (exit $exit)"));
     }
     [$package, $target] = [$args[1] ?? '', $args[2] ?? ''];
     $seconds = (int) ($args[3] ?? 30);

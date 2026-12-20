@@ -22,7 +22,7 @@ import (
 // (package domainicons, #1480) store the icons per tenant; this serves them to the webmail (mailkern-client), which
 // never calls logo.dev itself.
 //
-//   - The capability is on the session while the tenant holds at least one icon (the owner's answer to question
+//   - The capability is on the session while the tenant is served at least one icon (the owner's answer to question
 //     1821, the plan's decision 5): turning the setting off or removing the key keeps the stored icons shown. A
 //     tenant without one has no capability, and the webmail asks nothing and shows initials. The session's own
 //     account is its primary account. Whether a tenant holds icons is read again at most every domainIconsFresh.
@@ -30,9 +30,12 @@ import (
 //     for, once, as it was asked, so the client finds its own entry. A domain is looked up as the lookups store it:
 //     lower case and cut to its registrable part (mail.example.com is example.com; domainicons.Lookup). One that is
 //     not a plain domain name, or has no icon, is null. At most maxObjectsInGet domains a call (requestTooLarge).
-//   - The account is the session's own only: the icons are the session's tenant's, read from its own icons/
-//     directory, so no other tenant's icon can be named, asked for or downloaded. A shared account is
-//     accountNotSupportedByMethod, any other accountNotFound.
+//   - The account is the session's own only. A shared account is accountNotSupportedByMethod, any other
+//     accountNotFound.
+//   - The privacy rule of #1498: the icons may be in a store shared with other tenants (the operator key's), so
+//     only the domains of the tenant's own references (its own mail and contacts, as the lookups gathered them, with
+//     an icon found: domainicons.Served) are answered and downloaded. Any other domain is null, and its blob id 404,
+//     without the store being read, so nothing shows which domains other tenants get mail from.
 //   - The blob id is "I" and the icon's store key (store.IconKey). It is downloaded through the session's
 //     downloadUrl with the own account, always as image/png, with nosniff and the download's sandbox policy, and
 //     the browser may keep it for a day (private). A file that is not a PNG is never served.
@@ -44,7 +47,7 @@ const CapDomainIcons = "urn:mailkern:params:jmap:domainicons"
 // domainIconMaxAge the time the browser may keep an icon (a day, the plan).
 const (
 	domainIconsFresh  = time.Minute
-	domainIconsCached = 10_000
+	domainIconsCached = 2_000
 	domainIconMaxAge  = "86400"
 )
 
@@ -53,42 +56,57 @@ const iconBlobPrefix = "I"
 
 var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 
-// iconTenants remembers, per tenant store id, whether it holds icons.
+// iconTenants remembers, per tenant store id, what it is served (iconTenant).
 type iconTenants struct {
 	mu sync.Mutex
-	m  map[string]iconTenant
+	m  map[string]*iconTenant
 }
 
+// iconTenant is what a tenant is served (#1498): the store its icons are in, and of its own references the domains
+// that have an icon there (domainicons.Served), by domain and by IconKey.
 type iconTenant struct {
-	has bool
-	at  time.Time
+	icons store.IconStore
+	found map[string]bool
+	keys  map[string]bool
+	at    time.Time
 }
 
-// domainIconsOffered reports whether the session's tenant holds any icon, so the capability is offered.
-func (s *Server) domainIconsOffered(acc Account) bool {
+// servedIcons is what the session's tenant is served, read again at most every domainIconsFresh; nil when there is
+// no store or it cannot be read.
+func (s *Server) servedIcons(acc Account) *iconTenant {
 	if s.store == nil {
-		return false
+		return nil
 	}
 	tenant, now := acc.Mailbox.Tenant, s.now()
 	c := &s.iconTenants
 	c.mu.Lock()
 	if e, ok := c.m[tenant]; ok && now.Sub(e.at) < domainIconsFresh && !now.Before(e.at) {
 		c.mu.Unlock()
-		return e.has
+		return e
 	}
 	c.mu.Unlock()
-	has, err := s.store.HasIcons(tenant)
+	icons, found, err := domainicons.Served(s.store, tenant)
 	if err != nil {
 		s.log.Warn("jmap domain icons cannot be read", "tenant", acc.Tenant, "error", err.Error())
-		has = false
+		return nil
+	}
+	e := &iconTenant{icons: icons, found: found, keys: make(map[string]bool, len(found)), at: now}
+	for d := range found {
+		e.keys[store.IconKey(d)] = true
 	}
 	c.mu.Lock()
 	if c.m == nil || len(c.m) >= domainIconsCached {
-		c.m = map[string]iconTenant{}
+		c.m = map[string]*iconTenant{}
 	}
-	c.m[tenant] = iconTenant{has: has, at: now}
+	c.m[tenant] = e
 	c.mu.Unlock()
-	return has
+	return e
+}
+
+// domainIconsOffered reports whether the session's tenant is served any icon, so the capability is offered.
+func (s *Server) domainIconsOffered(acc Account) bool {
+	e := s.servedIcons(acc)
+	return e != nil && len(e.found) > 0
 }
 
 // domainIconGet is DomainIcon/get.
@@ -122,15 +140,17 @@ func domainIconGet(c *call, args map[string]json.RawMessage) (any, *methodError)
 	}
 	list := make([]entry, 0, len(*a.Domains))
 	asked := map[string]bool{}
-	tenant := c.account.Mailbox.Tenant
+	served := c.srv.servedIcons(c.account)
 	for _, d := range *a.Domains {
 		if asked[d] {
 			continue
 		}
 		asked[d] = true
 		e := entry{Domain: d}
-		if key, ok := domainicons.Lookup(strings.TrimSpace(d)); ok && c.srv.store != nil {
-			has, err := c.srv.store.HasIcon(tenant, key)
+		// Only a domain of the tenant's own references is looked at (#1498): any other is null without the store
+		// being read, so neither the answer nor its time says what another tenant on a shared store has.
+		if key, ok := domainicons.Lookup(strings.TrimSpace(d)); ok && served != nil && served.found[key] {
+			has, err := served.icons.Has(key)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				c.srv.log.Warn("jmap domain icon cannot be read", "account", c.account.Address, "error", err.Error())
 			}
@@ -162,7 +182,14 @@ func (s *Server) downloadIcon(w http.ResponseWriter, r *http.Request, acc Accoun
 		notFound()
 		return
 	}
-	data, err := s.store.ReadIconByKey(acc.Mailbox.Tenant, key)
+	// The blob id is a hash of the domain: only one of the tenant's own references is served (#1498), so a shared
+	// store cannot be probed with the hash of a domain another tenant gets mail from.
+	served := s.servedIcons(acc)
+	if served == nil || !served.keys[key] {
+		notFound()
+		return
+	}
+	data, err := served.icons.ReadByKey(key)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			s.log.Warn("jmap domain icon cannot be read", "account", acc.Address, "error", err.Error())

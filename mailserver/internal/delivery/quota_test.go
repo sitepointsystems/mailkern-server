@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,5 +94,65 @@ func TestOverQuotaWaitsInTheSpool(t *testing.T) {
 	h, _ := e.store.Open(one)
 	if b, n := h.Usage(); n != 1 || b <= int64(len(big)) {
 		t.Fatalf("usage %d %d", b, n)
+	}
+}
+
+// #1547 S1: a full mailbox first in the entry does not hold back the recipient after it, which has its copy at
+// once; the next attempt leaves the full one waiting and files nothing twice.
+func TestAFullMailboxDoesNotHoldBackTheNextRecipient(t *testing.T) {
+	e := setup(t)
+	e.store.SetQuotas(quotas{one: {Bytes: 1000}})
+	big := msg + strings.Repeat("x", 1000) + "\r\n"
+	e.put(t, big, rcpt("one@example.com"), rcpt("two@example.com"))
+	if n := e.agent.RunOnce(); n != 0 {
+		t.Fatal("delivered over the quota")
+	}
+	if len(e.mailbox(t, two)) != 1 {
+		t.Fatal("the recipient after the full mailbox has no copy")
+	}
+	if len(e.mailbox(t, one)) != 0 || len(e.spool.Pending()) != 1 {
+		t.Fatal("a copy over the quota, or the entry left the spool")
+	}
+	e.now = e.now.Add(61 * time.Second)
+	if n := e.agent.RunOnce(); n != 0 {
+		t.Fatal("delivered over the quota on the second attempt")
+	}
+	st := e.agent.Status()
+	if st.Waiting != 1 || st.Deferrals != 2 || st.Copies != 1 || !strings.Contains(st.LastError, store.ErrOverQuota.Error()) {
+		t.Fatalf("%+v", st)
+	}
+	h, _ := e.store.Open(two)
+	if msgs, _ := h.Messages(h.Inbox()); len(msgs) != 1 || len(e.mailbox(t, two)) != 1 {
+		t.Fatalf("filed twice: %d records", len(msgs))
+	}
+}
+
+// #1547 S1: a full mailbox and a mailbox the store cannot open, in one entry: both are reported, and the
+// recipient after them has its copy.
+func TestEveryRecipientsErrorIsReported(t *testing.T) {
+	e := setup(t)
+	three := store.Mailbox{Tenant: one.Tenant, ID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"}
+	e.res.set("three@example.com", three)
+	e.store.SetQuotas(quotas{one: {Bytes: 1000}})
+	// mailbox two's directory is a file: the store cannot open it
+	p, _ := store.Path(e.dir, store.Loc{Kind: store.KindMailbox, Mailbox: two})
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	big := msg + strings.Repeat("x", 1000) + "\r\n"
+	id, _ := e.put(t, big, rcpt("one@example.com"), rcpt("two@example.com"), rcpt("three@example.com"))
+	err := e.agent.deliver(id)
+	var errs joined
+	if !errors.As(err, &errs) || len(errs) != 2 || !errors.Is(errs[0], store.ErrOverQuota) || errors.Is(errs[1], store.ErrOverQuota) {
+		t.Fatalf("%v", err)
+	}
+	if strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), "; ") {
+		t.Fatalf("not one line: %q", err.Error())
+	}
+	if len(e.mailbox(t, three)) != 1 || len(e.spool.Pending()) != 1 {
+		t.Fatal("the last recipient has no copy, or the entry left the spool")
 	}
 }

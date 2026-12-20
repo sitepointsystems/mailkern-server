@@ -243,7 +243,7 @@ final class Definitions
             fields: [
                 ['name' => 'email', 'label' => 'E-mail', 'type' => 'email', 'required' => true, 'max' => 254, 'on' => 'create', 'help' => 'If this person has no Mailkern account yet, one is created and you see an initial password, once, to give them. They choose their own at their first sign-in.'],
                 ['name' => 'name', 'label' => 'Name', 'type' => 'text', 'max' => 120, 'on' => 'create', 'help' => 'Needed only when the person has no account yet. An existing account keeps its own name.'],
-                ['name' => 'role', 'label' => 'Role', 'type' => 'select', 'options' => $roles, 'default' => Role::MEMBER, 'help' => 'Owner: everything, including members, mailboxes, webhooks and deletes, and the mail traces, quarantine, calendars, contacts and notes. Member: sends messages, adds suppressions and makes API keys (without deleting them); reads the other lists. Viewer: reads the lists of messages, API keys, members, SES connections, domains, mail domains, mailboxes, suppressions, webhooks, spam settings, usage and the audit log, and changes nothing; mail traces, quarantine, calendars, contacts and notes are for owners.'],
+                ['name' => 'role', 'label' => 'Role', 'type' => 'select', 'options' => $roles, 'default' => Role::MEMBER, 'help' => 'Owner: everything, including members, mailboxes, webhooks and deletes, releasing and deleting quarantined messages, and the calendars, contacts and notes. Member: sends messages, adds suppressions and makes API keys (without deleting them); reads the other lists, the mail traces and the quarantine included. Viewer: reads the lists of messages, API keys, members, SES connections, domains, mail domains, mailboxes, suppressions, webhooks, spam settings, usage, the audit log, the mail traces and the quarantine, and changes nothing; releasing or deleting a quarantined message, and the calendars, contacts and notes, are for owners.'],
             ],
             deleteEffect: 'They lose access to this tenant at once; their account and other tenants stay. You can restore the membership from the Deleted tab.',
             restoreEffect: 'They reach this tenant again with the same role.',
@@ -627,6 +627,7 @@ final class Definitions
             ['key' => 'shared_mailboxes', 'label' => 'Shared mailboxes', 'href' => "$base/shared-mailboxes"],
             ['key' => 'import_sources', 'label' => 'Import sources', 'href' => "$base/import-sources"],
             ['key' => 'domain_icons', 'label' => 'Domain icons', 'href' => "$base/domain-icons"],
+            ['key' => 'ai_assist', 'label' => 'AI assist', 'href' => "$base/ai-assist"],
             ['key' => 'mail_traces', 'label' => 'Mail traces', 'href' => "$base/mail-traces"],
             ['key' => 'spam', 'label' => 'Spam', 'href' => "$base/spam"],
             ['key' => 'quarantine', 'label' => 'Quarantine', 'href' => "$base/quarantine"],

@@ -2,7 +2,7 @@
    SPDX-License-Identifier: AGPL-3.0-only #}
 {% extends 'layout.twig' %}
 {% import 'components/macros.twig' as ui %}
-{# Domain icons (#1425): the tenant's opt-in to icons from logo.dev, its own logo.dev secret key (never shown back) and the monthly credit cap. Owners only (the API's scopes). #}
+{# Domain icons (#1425): the tenant's opt-in to icons from logo.dev, its own logo.dev secret key (never shown back), the monthly credit cap and its never look up list (#1492). Owners only (the API's scopes). #}
 {% block content %}
   {{ include('resource/_tenant.twig') }}
   {{ ui.page_header('Domain icons', 'An icon for the companies ' ~ parent.name ~ ' gets mail from and for its contacts, in place of initials in the webmail. The icons come from logo.dev, with your own logo.dev account.', null, null) }}
@@ -13,6 +13,8 @@
       <p class="muted mb-4 text-sm" data-icons-state>
         {% if settings.active %}
           On. The mail server looks up the icons of the domains it has none for, a few at a time.
+        {% elseif settings.shared_account %}
+          <span data-shared-account>On, with the server's shared logo.dev account: you need no key of your own. Icons another tenant on it already has are not looked up again, and you are shown only those of your own senders and contacts. With a key of your own, your icons are kept apart on your own account.</span>
         {% elseif settings.enabled and settings.key.refused_at %}
           On, but logo.dev refused your key on {{ settings.key.refused_at|when }}. Nothing is looked up until you replace it.
         {% elseif settings.enabled %}
@@ -78,6 +80,12 @@
             <input id="f-rcap" name="monthly_request_cap" type="text" inputmode="numeric" maxlength="9" autocomplete="off" value="{{ form.monthly_request_cap }}" aria-describedby="h-rcap{{ errors.monthly_request_cap is defined ? ' e-rcap' : '' }}"{% if errors.monthly_request_cap is defined %} aria-invalid="true"{% endif %}>
             <p class="muted mt-1 text-xs" id="h-rcap">The most img.logo.dev requests Mailkern makes in a month in the CDN test mode; each domain is one request. Empty is up to what logo.dev allows.</p>
             <p class="field-error" id="e-rcap" data-error-for="monthly_request_cap" {{ errors.monthly_request_cap is defined ? '' : 'hidden' }}>{{ errors.monthly_request_cap ?? '' }}</p>
+          </div>
+          <div class="field" data-field="never_look_up">
+            <label for="f-never">Never look up</label>
+            <textarea id="f-never" name="never_look_up" rows="5" maxlength="130000" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="h-never{{ errors.never_look_up is defined ? ' e-never' : '' }}"{% if errors.never_look_up is defined %} aria-invalid="true"{% endif %}>{{ form.never_look_up }}</textarea>
+            <p class="muted mt-1 text-xs" id="h-never">Domains never sent to logo.dev, one a line, at most 500, such as a client or a partner you would rather not name to anyone. A name also keeps the domain it belongs to from being looked up: mail.example.com keeps example.com. Your own mail domains are never looked up anyway. An icon found before stays.</p>
+            <p class="field-error" id="e-never" data-error-for="never_look_up" {{ errors.never_look_up is defined ? '' : 'hidden' }}>{{ errors.never_look_up ?? '' }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button class="btn-primary" data-save>Save</button>

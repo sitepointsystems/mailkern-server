@@ -60,6 +60,19 @@ use Mailkern\MailServer\DomainIcons\CurlLogoDevAccount;
 use Mailkern\MailServer\DomainIcons\DomainIconService;
 use Mailkern\MailServer\DomainIcons\LogoDevAccount;
 use Mailkern\MailServer\DomainIcons\NoLiveLogoDevAccount;
+use Mailkern\Ai\CurlOpenRouter;
+use Mailkern\Ai\NoLiveOpenRouter;
+use Mailkern\Ai\OpenRouter;
+use Mailkern\Ai\OpenRouterModels;
+use Mailkern\Ai\AiJmap;
+use Mailkern\Ai\AssistService;
+use Mailkern\Ai\MailboxAiService;
+use Mailkern\Ai\TenantAiService;
+use Mailkern\Ai\TenantAiUsagePruneTask;
+use Mailkern\Api\Ai\AssistController;
+use Mailkern\Api\Ai\MailboxAiController;
+use Mailkern\Api\Ai\TenantAiController;
+use Mailkern\Shared\Crypto\TenantSecret;
 use Mailkern\Api\MailServer\MailboxImportController;
 use Mailkern\Api\MailServer\LinkedAccountController;
 use Mailkern\Api\MailServer\MailboxSetupController;
@@ -264,6 +277,7 @@ final class Services
     private ?GoogleOAuthHttp $googleOAuthHttp = null;
     private ?MicrosoftDeviceCode $microsoftDeviceCode = null;
     private ?LogoDevAccount $logoDevAccount = null;
+    private ?OpenRouter $openRouter = null;
     /** @var array{0: int, 1: int, 2: int} checks an hour a tenant, the installation (#1054) and a mailbox over JMAP (#1060) */
     private array $outboundProbeLimits = [OutboundProbes::PER_TENANT, OutboundProbes::PER_INSTALLATION, OutboundProbes::PER_MAILBOX];
     /** false: not read from the settings yet. */
@@ -445,6 +459,12 @@ final class Services
         return new MailDirectory($this->db(), $this->clock);
     }
 
+    /** The mail server's change feed (#1548): what changed, for mk-mail to drop its cached answers within a poll. */
+    public function mailChanges(): \Mailkern\MailServer\MailChanges
+    {
+        return new \Mailkern\MailServer\MailChanges($this->db(), $this->clock);
+    }
+
     public function mailDomainRepository(): MailDomainRepository
     {
         return new MailDomainRepository($this->db(), $this->clock);
@@ -582,7 +602,7 @@ final class Services
     /** A tenant's domain icons from logo.dev (#1425): its opt-in, its sealed logo.dev key and the credit cap, owners only. */
     public function domainIconService(): DomainIconService
     {
-        return new DomainIconService($this->db(), $this->clock, $this->tenantRepository(), $this->encryptor(), $this->audit(), $this->logoDevAccount(), $this->rateLimiter(), $this->logger());
+        return new DomainIconService($this->db(), $this->clock, $this->tenantRepository(), $this->tenantSecret(), $this->audit(), $this->logoDevAccount(), $this->rateLimiter(), $this->logger());
     }
 
     /** logo.dev's account call: live in production, refused in the test environment unless a test puts a fake in place. */
@@ -595,6 +615,37 @@ final class Services
     public function useLogoDevAccount(LogoDevAccount $logoDev): void
     {
         $this->logoDevAccount = $logoDev;
+        $this->api = null;
+    }
+
+    /** A tenant's AI assist setting (#1465, plan #1433 S1): its sealed OpenRouter key, the model, the cap; owners only. */
+    public function tenantAiService(): TenantAiService
+    {
+        return new TenantAiService($this->db(), $this->clock, $this->tenantRepository(), $this->tenantSecret(), $this->audit(), $this->openRouter(), new OpenRouterModels($this->openRouter(), $this->redisProvider(), $this->logger()), $this->rateLimiter());
+    }
+
+    /** AI assist's calls to OpenRouter (#1466, plan #1433 S2): the one service that opens a tenant's OpenRouter key. */
+    public function assistService(): AssistService
+    {
+        return new AssistService($this->db(), $this->clock, $this->tenantSecret(), $this->audit(), $this->openRouter(), new OpenRouterModels($this->openRouter(), $this->redisProvider(), $this->logger()), $this->rateLimiter(), $this->logger(), $this->mailboxAiService());
+    }
+
+    /** A mailbox user's own AI assist setting (#1467, plan #1433 S3): the off switch, the statement read, the language. */
+    public function mailboxAiService(): MailboxAiService
+    {
+        return new MailboxAiService($this->db(), $this->tenantRepository(), $this->audit());
+    }
+
+    /** OpenRouter's key check and model list: live in production, refused in the test environment unless a test puts a fake in place. */
+    public function openRouter(): OpenRouter
+    {
+        return $this->openRouter ??= $this->isTest() ? new NoLiveOpenRouter() : new CurlOpenRouter();
+    }
+
+    /** For tests: ask this (a fake) instead of OpenRouter. */
+    public function useOpenRouter(OpenRouter $openRouter): void
+    {
+        $this->openRouter = $openRouter;
         $this->api = null;
     }
 
@@ -862,6 +913,12 @@ final class Services
      * MAILSERVER_SERVICE_TOKEN as heldMail; null while either is not set, and the calendar and contact calls then
      * answer 503.
      */
+    /** What the mailboxes hold, from mk-mail (#945): no figures while mailboxData is not set. */
+    public function mailboxUsage(): \Mailkern\MailServer\MailboxUsage
+    {
+        return new \Mailkern\MailServer\MailboxUsage($this->db(), $this->mailboxData());
+    }
+
     public function mailboxData(): ?MailboxData
     {
         if ($this->mailboxData !== null) {
@@ -999,6 +1056,8 @@ final class Services
             $this->config->int('MAILSERVER_INTERNAL_PORT', InternalApi::DEFAULT_PORT),
             new LinkedAccountPull($this->db(), new LinkedAccountRepository($this->db()), $this->linkedAccountService(), $this->audit(), $this->linkedAccountTokens(), $this->logger(), $this->rateLimiter(), $this->clock),
             $this->domainIconService(),
+            new AiJmap($this->db(), $this->assistService(), $this->mailboxAiService()),
+            $this->mailChanges(),
         );
     }
 
@@ -1186,6 +1245,12 @@ final class Services
     public function encryptor(): Encryptor
     {
         return new Encryptor($this->secrets()->key('encryption'));
+    }
+
+    /** A tenant's own keys of other services, sealed per area, tenant and purpose (#1465): logo.dev's and OpenRouter's. */
+    public function tenantSecret(): TenantSecret
+    {
+        return new TenantSecret($this->encryptor());
     }
 
     /**
@@ -1416,11 +1481,14 @@ final class Services
             (new SesConnectionController($this->sesConnectionService()))->handlers(),
             (new DomainController($this->domainService()))->handlers(),
             (new MailDomainController($this->mailDomainService()))->handlers(),
-            (new MailboxController($this->mailboxService()))->handlers(),
+            (new MailboxController($this->mailboxService(), $this->mailboxUsage()))->handlers(),
             (new MailboxAppPasswordController($this->mailboxAppPasswordService()))->handlers(),
             (new MailboxImportController($this->mailboxImportService()))->handlers(),
             (new ImportSettingsController($this->importSettingsService()))->handlers(),
             (new DomainIconController($this->domainIconService(), $this->clock))->handlers(),
+            (new TenantAiController($this->tenantAiService(), $this->clock))->handlers(),
+            (new AssistController($this->assistService()))->handlers(),
+            (new MailboxAiController($this->mailboxAiService()))->handlers(),
             (new LinkedAccountController($this->linkedAccountService()))->handlers(),
             (new SharedMailboxController($this->sharedMailboxService()))->handlers(),
             (new MailboxSetupController($this->setupProfiles(), $this->clientPorts()))->handlers(),
@@ -1524,6 +1592,9 @@ final class Services
         $scheduler->add(new OutboxDispatchTask($this->outbox(), $this->outboxDispatcher()));
         $scheduler->add(new WebhookRetryTask($this->webhookService()));
         $scheduler->add(new RetentionPurgeTask($this->queue()));
+        $scheduler->add(new TenantAiUsagePruneTask($this->db()));
+        $scheduler->add(new \Mailkern\MailServer\MailChangesPruneTask($this->mailChanges()));
+        $scheduler->add(new \Mailkern\Messages\MessageDomainBackfillTask($this->db(), $this->encryptor(), $this->lookupHasher(), $this->logger()));
         return $scheduler;
     }
 

@@ -86,15 +86,18 @@ final class SenderRuleQuarantineApiTest extends AppTestCase
     {
         $tenant = $this->tenant('Acme');
         $other = $this->tenant('Other');
+        // #873: members and viewers read the quarantine; releasing and deleting stay the owners'
         foreach ([Scope::QUARANTINE_READ, Scope::QUARANTINE_WRITE, Scope::QUARANTINE_DELETE] as $scope) {
-            self::assertNotContains($scope, Role::scopes(Role::MEMBER));
-            self::assertNotContains($scope, Role::scopes(Role::VIEWER));
+            $read = $scope === Scope::QUARANTINE_READ;
+            self::assertSame($read, in_array($scope, Role::scopes(Role::MEMBER), true), $scope);
+            self::assertSame($read, in_array($scope, Role::scopes(Role::VIEWER), true), $scope);
             self::assertContains($scope, Role::scopes(Role::OWNER));
         }
         self::assertTrue(Scope::isDelete(Scope::QUARANTINE_DELETE));
         $path = "/v1/tenants/{$tenant->publicId}/quarantine";
         $member = $this->signIn($this->member($tenant, 'member'));
-        self::assertSame(403, $this->httpAs($member, 'GET', $path)->status);
+        self::assertSame(200, $this->httpAs($member, 'GET', $path)->status, 'a member reads the quarantine (#873)');
+        self::assertSame(403, $this->http('GET', $path, $this->key($tenant, [Scope::SPAM_READ], 'No quarantine')['secret'])->status);
         self::assertSame(200, $this->httpAs($member, 'GET', "/v1/tenants/{$tenant->publicId}/sender-rules")->status);
         self::assertSame(403, $this->httpAs($member, 'POST', "/v1/tenants/{$tenant->publicId}/sender-rules", ['sender' => 'a.example', 'action' => 'block'])->status);
         $theirs = $this->key($other, [Scope::QUARANTINE_READ], 'Theirs')['secret'];
@@ -213,9 +216,9 @@ final class SenderRuleQuarantineApiTest extends AppTestCase
         self::assertSame([['headers', ['tenant' => $store['mail_store_id'], 'mailbox' => $store['store_id'], 'blob' => str_repeat('cd', 16)]]], $this->mail->calls);
         self::assertSame('held', $this->db->value('SELECT state FROM mail_quarantine'), 'reading changes nothing');
 
-        // who may read it
-        $member = $this->signIn($this->member($tenant, 'member'));
-        self::assertSame(403, $this->httpAs($member, 'GET', $path)->status);
+        // who may read it: not a key without quarantine:read (members and viewers hold it since #873)
+        $noScope = $this->key($tenant, [Scope::SPAM_READ], 'No quarantine')['secret'];
+        self::assertSame(403, $this->http('GET', $path, $noScope)->status);
         $theirs = $this->key($this->tenant('Other'), [Scope::QUARANTINE_READ], 'Theirs')['secret'];
         self::assertSame(404, $this->http('GET', $path, $theirs)->status);
         self::assertSame(404, $this->http('GET', "/v1/tenants/{$tenant->publicId}/quarantine/hld_00000000000000000000000000/headers", $key['secret'])->status);

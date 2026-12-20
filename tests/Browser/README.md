@@ -54,7 +54,9 @@ php bin/proof shell-proof.mjs 3 /tmp/mk-proof-shell        # the shell (work ite
 php bin/proof dashboard-proof.mjs 3 /tmp/mk-proof-dash        # the tenant dashboard (work item #738): busy owner, viewer, empty tenant, Check now, dark; the run is in docs/screenshots/2026-12-11-tenant-dashboard/
 php bin/proof platform-dashboard-proof.mjs 4 /tmp/mk-proof-platform  # the platform dashboard (work item #739): worth a look, tenants, messages, limits, health, feedback lag, dark; the run is in docs/screenshots/2026-12-11-platform-dashboard/
 php bin/proof visual-pass-proof.mjs 3 /tmp/mk-proof-visual   # the visual pass (work item #740) at 1440, 768 and 390 wide: type scale, cards, table rows, status dots, empty states with their next step, dialog motion and reduce motion, dark, the sidebar folding away and remembering it; the run is in docs/screenshots/2026-12-11-visual-pass/
+php bin/proof sign-in-proof.mjs 1 /tmp/mk-proof-sign-in   # the sign-in in the webmail's look (work item #1447) at 1440 and 390 wide, light and dark: empty, signed out, expired, signing in, wrong password, too many attempts, a keyboard-only sign-in, no CSP report; the run is in docs/screenshots/2026-12-19-sign-in/
 php bin/proof profile-picture-proof.mjs 1 /tmp/mk-proof-picture  # the profile picture (work item #737) at 1440, 768 and 390 wide: preview, save, header, menu, refusal, remove; the run is in docs/screenshots/2026-12-10-profile-picture/
+php bin/proof logo-proof.mjs 1 /tmp/mk-proof-logo   # the logo and favicon (work item #1440): the mark's colours in the light and dark theme (system and chosen), the sidebar header's height, /favicon.svg and a drawn tab strip; the run is in docs/screenshots/2026-12-17-logo/
 ```
 
 The arguments are the script in `tests/Browser`, the rows per list for the seed, and an out folder; the screenshots and the script's `report-….json` land in `<out>/shots`. The last line is the verdict, `MAILKERN-PROOF: status=passed|failed …`, and the exit code is 0 only when every check passed.
@@ -65,6 +67,18 @@ The arguments are the script in `tests/Browser`, the rows per list for the seed,
 - when the proof ends, fails or is interrupted with Ctrl+C, it removes both containers, the project's network, its volumes and the image built for it;
 - a proof that runs longer than 20 minutes is stopped;
 - at its start it removes what crashed proofs left: only projects named `mailkern-proof-…` whose containers are all older than 30 minutes, and their volumes. A proof's web server never ends by itself, so here age alone decides; the 20-minute limit keeps a live proof from ever looking like a leftover. Nothing without the prefix is touched, and nothing is pruned.
+
+## The architecture pictures
+
+`architecture-proof.mjs` (work item #1434) needs no app, so it does not run through `bin/proof`. Headless Chrome opens `docs/architecture.svg` and `docs/architecture-dark.svg`, checks that each parses, that every box's text lies inside its box and that the "coming" boxes are dashed, and writes each as a PNG at twice its size. After a change to the SVG, run it and copy the two PNGs into `docs/`:
+
+```sh
+MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD/docs:/docs:ro" -v "$PWD/tests/Browser:/home/pptruser/proof:ro" \
+  -v "$PWD/var/architecture:/out" ghcr.io/puppeteer/puppeteer:latest node /home/pptruser/proof/architecture-proof.mjs /docs /out
+cp var/architecture/architecture.png var/architecture/architecture-dark.png docs/
+```
+
+The run for the pull request is in `docs/screenshots/2026-12-19-architecture/`.
 
 ## Add member for someone without an account
 

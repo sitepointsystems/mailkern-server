@@ -105,6 +105,10 @@ final class ToolCatalog
                 }
             }
         }
+        if (str_starts_with($op->id, 'ai.')) {
+            // AI assist's audit line names the door the call came through (#1466)
+            $headers[\Mailkern\Api\Ai\AssistController::DOOR_HEADER] = 'mcp';
+        }
         return $this->api->call($actor, $op->id, $params, $query, $body, $headers);
     }
 

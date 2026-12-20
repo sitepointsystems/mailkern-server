@@ -40,6 +40,14 @@ func TestAccountPageSignIn(t *testing.T) {
 	if css := ws.do(t, http.MethodGet, "/jmap/account/style.css", "", "", nil); css.status != http.StatusOK || css.header.Get("Content-Type") != "text/css; charset=utf-8" {
 		t.Fatalf("%d", css.status)
 	}
+	// The page links the Mailkern icon tile, served from the page's own path with the tile's exact bytes (#1440).
+	if !strings.Contains(string(r.body), `<link rel="icon" type="image/svg+xml" href="/jmap/account/favicon.svg">`) {
+		t.Fatal("the page does not link the favicon")
+	}
+	const tile = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#0b0c0f"/><g transform="translate(8.3 17.9) scale(0.96)"><polygon points="8,36 22,50 22,80 8,80" fill="#ffffff"/><polygon points="36,44 64,16 64,80 50,80 50,50 36,64" fill="#ffffff"/><polygon points="64,60 74,50 104,80 84,80" fill="#ffffff"/><polygon points="8,16 36,44 36,64 8,36" fill="#8b7bff"/><polygon points="64,40 88,16 108,16 64,60" fill="#8b7bff"/></g></svg>` + "\n"
+	if icon := ws.do(t, http.MethodGet, "/jmap/account/favicon.svg", "", "", nil); icon.status != http.StatusOK || icon.header.Get("Content-Type") != "image/svg+xml" || string(icon.body) != tile {
+		t.Fatalf("favicon: %d %q", icon.status, icon.header.Get("Content-Type"))
+	}
 	if r := ws.do(t, http.MethodGet, "/jmap/account", "", "", map[string]string{"X-Forwarded-Proto": "http"}); r.status != http.StatusForbidden {
 		t.Fatalf("plain http: %d", r.status)
 	}

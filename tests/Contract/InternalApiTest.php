@@ -499,6 +499,7 @@ final class InternalApiTest extends AppTestCase
             'directory.json' => ['internalDirectory', 200],
             'principals.json' => ['internalPrincipals', 200],
             'retention.json' => ['internalRetention', 200],
+            'changes.json' => ['internalChanges', 200],
         ];
         foreach ($cases as $file => [$op, $status]) {
             self::assertFileExists("$dir/$file");

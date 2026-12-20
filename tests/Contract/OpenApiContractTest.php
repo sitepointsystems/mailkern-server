@@ -52,9 +52,11 @@ final class OpenApiContractTest extends AppTestCase
                 self::assertContains($op->access, ['tenant', 'key'], "$op->id: only tenant and key operations take a scope");
             }
             if ($op->access === 'key') {
-                // Only the SMTP intake's two operations: the SMTP password is an API key (slice 11).
-                self::assertContains($op->id, ['smtp.auth', 'smtp.submit'], 'the only key operations');
-                self::assertSame('smtp:send', $op->scope, $op->id);
+                // The SMTP intake's two operations (the SMTP password is an API key, slice 11) and AI assist's five
+                // (#1466: their rate limit and audit line are per API key).
+                $ai = ['ai.translate', 'ai.rewrite', 'ai.summarize', 'ai.draft_reply', 'ai.suggest_subject'];
+                self::assertContains($op->id, ['smtp.auth', 'smtp.submit', ...$ai], 'the only key operations');
+                self::assertSame(in_array($op->id, $ai, true) ? 'ai:use' : 'smtp:send', $op->scope, $op->id);
             }
             if ($op->access === 'tenant') {
                 self::assertNotNull($op->scope, "$op->id: a tenant operation names the scope a key needs");
@@ -178,6 +180,7 @@ final class OpenApiContractTest extends AppTestCase
                     'import_settings.update' => ['microsoft_365' => null],
                     'import_settings.test_app' => ['microsoft_365' => ['client_id' => '11111111-2222-3333-4444-555555555555']],
                     'domain_icons.update' => ['enabled' => true],
+                    'tenant_ai.update' => ['zero_retention' => false],
                     'linked_accounts.create', 'linked_accounts.check' => ['address' => 'refused@example.net', 'preset' => 'gmail', 'password' => 'refused-password'],
                     'linked_accounts.update' => ['display_name' => 'Refused'],
                     'todos.create', 'todos.update' => ['title' => 'Refused'],

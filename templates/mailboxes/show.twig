@@ -33,6 +33,8 @@
       <p class="muted mt-1 text-xs">Password changed {{ mailbox.password_changed_at|when }}.</p>
       <p class="mt-2" data-app-password-count><a class="underline" href="{{ at }}/app-passwords">{{ app_password_count == 0 ? 'No app passwords' : (app_password_count == 1 ? '1 app password' : app_password_count ~ ' app passwords') }}</a></p>
       <p class="mt-1" data-setup-link><a class="underline" href="{{ at }}/setup">Set up on a phone or computer</a></p>
+      {# #1467: the user's own AI assist switch, read only (their choice, set in their mail client); shown once the tenant has AI assist #}
+      {% if ai and ai.tenant_ai_available %}<p class="mt-1" data-mailbox-ai="{{ ai.enabled ? 'on' : 'off' }}">AI assist: {% if ai.enabled %}on{% if ai.notice_seen_at is null %} <span class="muted text-xs">(not used yet)</span>{% endif %}{% else %}turned off by the user{% if ai.updated_at %} {{ ai.updated_at|when }}{% endif %}{% endif %}</p>{% endif %}
       {% if import_href %}<p class="mt-1" data-import-link><a class="underline" href="{{ import_href }}">Import mail</a></p>{% endif %}
       {% if calendar_href or contacts_href or notes_href %}<p class="mt-1" data-pim-links>{% if calendar_href %}<a class="underline" href="{{ calendar_href }}" data-calendar-link>Calendar</a>{% endif %}{% if calendar_href and (contacts_href or notes_href) %} · {% endif %}{% if contacts_href %}<a class="underline" href="{{ contacts_href }}" data-contacts-link>Contacts</a>{% endif %}{% if contacts_href and notes_href %} · {% endif %}{% if notes_href %}<a class="underline" href="{{ notes_href }}" data-notes-link>Notes</a>{% endif %}</p>{% endif %}
     </div>

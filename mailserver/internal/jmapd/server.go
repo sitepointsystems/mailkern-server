@@ -158,6 +158,9 @@ type Server struct {
 	unsub unsubscribing
 	// iconTenants: whether each tenant holds domain icons, for the capability (domainicons.go, #1481)
 	iconTenants iconTenants
+	// ai and aiCaps: SetAI (ai.go, #1467); nil without AI assist, and the capability per mailbox as last asked.
+	ai     AI
+	aiCaps aiCaps
 }
 
 // reservedPaths are the paths this listener serves itself, which no extension may mount (Mount).
@@ -490,6 +493,9 @@ func (s *Server) sessionState(acc Account) string {
 	if s.domainIconsOffered(acc) {
 		list = append(list, CapDomainIcons)
 	}
+	if v, ok := s.aiCapability(context.Background(), acc); ok {
+		list = append(list, map[string]any{CapAI: v})
+	}
 	caps, _ := json.Marshal(list)
 	sum := sha256.Sum256([]byte("mailkern jmap session v2\x00" + accountID(acc.Mailbox) + "\x00" + acc.Address + "\x00" + string(caps)))
 	return hex.EncodeToString(sum[:8])
@@ -524,6 +530,10 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, acc Account) {
 	// the domain icons (domainicons.go, #1481): while the tenant holds any
 	if s.domainIconsOffered(acc) {
 		caps[CapDomainIcons], accountCaps[CapDomainIcons], primary[CapDomainIcons] = map[string]any{}, map[string]any{}, id
+	}
+	// AI assist (ai.go, #1467): the mailbox's own session, while its tenant has a key
+	if v, ok := s.aiCapability(r.Context(), acc); ok {
+		caps[CapAI], accountCaps[CapAI], primary[CapAI] = map[string]any{}, v, id
 	}
 	accounts := map[string]accountInfo{id: {Name: acc.Address, IsPersonal: true, AccountCapabilities: accountCaps}}
 	if s.sharing != nil {

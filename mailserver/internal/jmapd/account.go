@@ -6,6 +6,7 @@ package jmapd
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"errors"
 	"html/template"
 	"mime"
@@ -20,7 +21,12 @@ import (
 // session's CSRF token. The page is never cached and may not be framed; its content security policy allows only its
 // own stylesheet and forms that post to itself.
 
-const accountCSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+// accountFavicon is favicon.svg, the owner's final icon tile as it is (a copy of src/Ui/favicon.svg).
+//
+//go:embed favicon.svg
+var accountFavicon []byte
+
+const accountCSP ="default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 type accountView struct {
 	SignedIn     bool
@@ -51,6 +57,7 @@ var accountTemplate = template.Must(template.New("account").Funcs(template.FuncM
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Mailbox account</title>
+<link rel="icon" type="image/svg+xml" href="/jmap/account/favicon.svg">
 <link rel="stylesheet" href="/jmap/account/style.css">
 </head>
 <body>
@@ -159,6 +166,14 @@ func (s *Server) accountRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write([]byte(accountCSS))
+	})
+	// The Mailkern icon tile (#1440), the same bytes as the app's /favicon.svg, on the mail host for this page.
+	mux.HandleFunc("GET /jmap/account/favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public, max-age=31536000")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'")
+		_, _ = w.Write(accountFavicon)
 	})
 	mux.HandleFunc("POST /jmap/account/login", s.accountLogin)
 	mux.HandleFunc("POST /jmap/account/logout", s.accountForm(s.accountLogout))

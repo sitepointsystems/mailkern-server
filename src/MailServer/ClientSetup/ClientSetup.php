@@ -10,6 +10,7 @@ use Mailkern\Http\Router;
 use Mailkern\Kernel\Failure;
 use Mailkern\MailServer\MailDirectory;
 use Mailkern\Shared\Email;
+use Mailkern\Ui\Favicon;
 
 /**
  * Mail client set-up from the address alone (work item #515; the report "what each client looks up", 2026-12-06):
@@ -210,9 +211,11 @@ final class ClientSetup
     private static function page(int $status, string $title, string $body): Response
     {
         $t = htmlspecialchars($title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $icon = Favicon::LINK;
         $html = <<<HTML
             <!doctype html>
             <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+            $icon
             <title>$t</title>
             <style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;color:#111}h1{font-size:1.3rem}.button{display:inline-block;background:#1d4ed8;color:#fff;padding:.7rem 1.2rem;border-radius:.5rem;text-decoration:none;font-weight:600}.small{font-size:.875rem;color:#555}.notice{font-size:.875rem;background:#fef3c7;border:1px solid #f59e0b;border-radius:.5rem;padding:.6rem .8rem}</style>
             </head><body><h1>$t</h1>
@@ -226,7 +229,7 @@ final class ClientSetup
             'X-Content-Type-Options' => 'nosniff',
             'X-Robots-Tag' => 'noindex',
             'Referrer-Policy' => 'no-referrer',
-            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         ]);
     }
 

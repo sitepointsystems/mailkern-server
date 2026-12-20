@@ -134,7 +134,7 @@ final class AddMemberAccountTest extends AppTestCase
     public function testAnApiKeyWithMembersWriteMayCreateAccountsButNotBeyondItsRole(): void
     {
         $tenant = $this->tenant();
-        $key = $this->key($tenant, [Scope::API_KEYS_READ, Scope::AUDIT_READ, Scope::MEMBERS_READ, Scope::MEMBERS_WRITE, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::MESSAGES_READ, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ]);
+        $key = $this->key($tenant, [Scope::API_KEYS_READ, Scope::AUDIT_READ, Scope::MEMBERS_READ, Scope::MEMBERS_WRITE, Scope::SES_CONNECTIONS_READ, Scope::DOMAINS_READ, Scope::SUPPRESSIONS_READ, Scope::MESSAGES_READ, Scope::WEBHOOKS_READ, Scope::USAGE_READ, Scope::TENANTS_READ, Scope::MAIL_DOMAINS_READ, Scope::MAILBOXES_READ, Scope::SPAM_READ, Scope::MAIL_TRACES_READ, Scope::QUARANTINE_READ]);
         $added = $this->services->membershipService()->add($key['actor'], $tenant->publicId, ['email' => 'viewer@example.com', 'name' => 'Vee', 'role' => 'viewer']);
         self::assertNotNull($added->initialPassword);
         $this->assertRefused(fn () => $this->services->membershipService()->add($key['actor'], $tenant->publicId, ['email' => 'owner2@example.com', 'name' => 'Oh', 'role' => 'owner']), 403, 'role_escalation');

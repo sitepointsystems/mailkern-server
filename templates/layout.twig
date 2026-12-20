@@ -12,10 +12,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title|default('Mailkern') }} · Mailkern</title>
   <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/assets/app.css">
   <script src="/assets/app.js" defer></script>
 </head>
 <body class="min-h-screen">
+{# A page with a look of its own (the sign-in, work item #1447) replaces the whole shell. #}
+{% block body %}
 {% if view_as is defined and view_as %}
   {# A platform operator viewing as this user (work item #334): on every page, with the way back. #}
   <div class="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-warn-border bg-warn-bg px-4 py-2 text-sm text-warn-fg md:px-6" role="status" data-view-as-banner>
@@ -198,5 +201,6 @@
 {% endif %}
 <div id="modal-root"></div>
 {% block modals %}{% endblock %}
+{% endblock %}
 </body>
 </html>

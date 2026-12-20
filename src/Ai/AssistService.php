@@ -1,0 +1,357 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+namespace Mailkern\Ai;
+
+use Mailkern\Audit\AuditLog;
+use Mailkern\Db\Connection;
+use Mailkern\Kernel\Clock;
+use Mailkern\Kernel\Failure;
+use Mailkern\Kernel\Logger;
+use Mailkern\Shared\Crypto\CryptoException;
+use Mailkern\Shared\Crypto\TenantSecret;
+use Mailkern\Shared\RateLimit\RateLimiter;
+use Mailkern\Tenancy\Actor;
+use Mailkern\Tenancy\Scope;
+
+/**
+ * AI assist (#1466, plan #1433 S2): the one place that calls OpenRouter's chat completions, and the one place that
+ * opens a tenant's OpenRouter key. The /v1 API and MCP reach it through AssistController; JMAP (S3) through the
+ * internal API. No job, cron, rule, import or push handler calls it (an architecture test checks the callers).
+ *
+ * Before a call, in this order (3.3):
+ * 1. the tenant has a key: otherwise ai_not_available (409); for a mailbox (JMAP, #1467) its user has not turned AI off
+ *    (ai_not_available) and has read the statement (notice_required, 409), both in MailboxAiService;
+ * 2. the caller is under 30 actions an hour and 200 a day (per API key, or per mailbox over JMAP): otherwise rate_limit
+ *    (429, Retry-After);
+ * 3. the text is within the operation's size: otherwise too_large (422 under /text);
+ * 4. this month's spend plus the call's worst case (the input at characters ÷ 3 tokens plus max_tokens, at the model's
+ *    prices) stays within the cap: otherwise cap_reached (409).
+ * Then one request goes to OpenRouter with the tenant's model, provider.data_collection "deny", provider.zdr when the
+ * tenant keeps zero-retention providers only, max_tokens, and no user field. Nothing is retried: a retry costs the
+ * tenant money, so the user retries.
+ *
+ * After it, the real cost (usage.cost, or the tokens at the model's prices) is added to the month's counter in the same
+ * transaction as the audit line. The audit line holds the door, the model, the prompt version, the characters in and
+ * out, the cost and the outcome: never the text, an address, a subject or a message id. OpenRouter's errors map to
+ * the types of 3.3, each with its sentence; a refused key, used-up credits or a model no longer offered marks the
+ * tenant's status, which the AI assist page shows.
+ *
+ * No text goes into a log, Redis, an exception's message or the audit.
+ */
+final class AssistService
+{
+    public const int PER_HOUR = 30;
+    public const int PER_DAY = 200;
+    public const array DOORS = ['api', 'mcp', 'jmap'];
+
+    public function __construct(
+        private readonly Connection $db,
+        private readonly Clock $clock,
+        private readonly TenantSecret $secrets,
+        private readonly AuditLog $audit,
+        private readonly OpenRouter $openRouter,
+        private readonly OpenRouterModels $models,
+        private readonly RateLimiter $limiter,
+        private readonly Logger $log,
+        private readonly MailboxAiService $mailboxes,
+    ) {
+    }
+
+    /**
+     * Runs one operation for an API key (the doors api and mcp: the /v1 API and MCP), or for the mailbox that signed
+     * in to JMAP (the door jmap, #1467: through AiJmap and the internal API). $input is the request body, or the JMAP
+     * method's arguments as AiJmap names them.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed> the answer: operation, model, text (or subjects), detected_language for translate,
+     *         chars_in, chars_out, cost_usd
+     */
+    public function run(Actor $actor, string $door, string $operation, #[\SensitiveParameter] array $input): array
+    {
+        if (!in_array($operation, AssistPrompts::OPERATIONS, true) || !in_array($door, self::DOORS, true)) {
+            throw new \InvalidArgumentException('No such operation or door.');
+        }
+        $mailbox = $door === 'jmap';
+        if ($actor->tenantId === null || $actor->tenantPublicId === null || ($mailbox ? !$actor->isMailbox() : !$actor->isApiKey())) {
+            if ($mailbox) {
+                throw new \InvalidArgumentException('Over JMAP, AI assist runs for the mailbox that signed in.');
+            }
+            throw Failure::forbidden('api_key_required', 'AI assist over the API is used with an API key of the tenant.');
+        }
+        if (!$mailbox && !$actor->hasScope(Scope::AI_USE, $actor->tenantId)) {
+            throw Failure::forbidden('missing_scope', 'This API key lacks the scope ' . Scope::AI_USE . '.');
+        }
+        $tenantId = $actor->tenantId;
+        $tenant = $actor->tenantPublicId;
+        $row = $this->db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$tenantId]);
+        $settings = TenantAiSettings::fromRow($row);
+        if (!$settings->keySet || !is_string($row['key_sealed'] ?? null)) {
+            throw Failure::conflict('ai_not_available','AI assist is not set up for your organisation: an owner can add an OpenRouter key on the AI assist page.');
+        }
+        if ($mailbox) {
+            // #1467: the user's own switch and the statement come before anything is counted or sent
+            $own = $this->mailboxes->forMailbox((int) $actor->id);
+            if (!$own['enabled']) {
+                throw Failure::conflict('ai_not_available', 'You turned AI assist off. You can turn it on again under Settings, AI assist.');
+            }
+            if ($own['notice_seen_at'] === null) {
+                throw Failure::conflict('notice_required', 'Read what AI assist sends where, and choose Continue, before the first use.');
+            }
+        }
+        $this->limit($mailbox ? "ai:mailbox:{$actor->id}" : "ai:key:{$actor->id}");
+        $checked = self::input($operation, $input);
+        $charsIn = mb_strlen($checked['text']) + mb_strlen($checked['instruction'] ?? '');
+        $maxTokens = AssistPrompts::maxTokens($operation, $charsIn);
+
+        $model = $this->model($tenantId, $settings->model);
+        $worst = self::micro((int) ceil($charsIn / 3) * $model['prompt_usd_per_million'] + $maxTokens * $model['completion_usd_per_million']);
+        $spent = (int) ($this->db->value('SELECT spent_micro_usd FROM tenant_ai_usage WHERE tenant_id = ? AND month = ?', [$tenantId, $this->month()]) ?? 0);
+        if ($spent + $worst > $settings->capMicroUsd) {
+            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, 'cap_reached');
+            throw Failure::conflict('cap_reached','Your organisation\'s AI budget for this month is used up. It renews on 1 ' . $this->nextMonthName() . '.');
+        }
+
+        try {
+            $key = $this->secrets->open(TenantAiService::AREA, $tenant, TenantAiService::PURPOSE, $row['key_sealed']);
+        } catch (CryptoException) {
+            $this->log->warning('OpenRouter key does not open', ['tenant' => $tenant]);
+            throw Failure::conflict('ai_not_available','Your organisation\'s OpenRouter key cannot be used: an owner can set it again on the AI assist page.');
+        }
+        $provider = ['data_collection' => 'deny'];
+        if ($settings->zeroRetention) {
+            $provider['zdr'] = true;
+        }
+        $request = [
+            'model' => $settings->model,
+            'messages' => AssistPrompts::messages($operation, $checked),
+            'max_tokens' => $maxTokens,
+            'provider' => $provider,
+            'usage' => ['include' => true],
+        ];
+        try {
+            $answer = $this->openRouter->chat($key, $settings->region, $request);
+        } catch (\RuntimeException) {
+            $answer = null;
+        }
+        unset($key, $request);
+        $failure = $this->failure($answer, $settings->model);
+        if ($failure !== null) {
+            $marks = ['provider_key' => TenantAiSettings::ERROR_KEY, 'provider_credits' => TenantAiSettings::ERROR_CREDITS, 'model_unavailable' => TenantAiSettings::ERROR_MODEL];
+            if (isset($marks[$failure->errorCode])) {
+                $this->mark($tenantId, $marks[$failure->errorCode]);
+            }
+            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, $failure->errorCode);
+            throw $failure;
+        }
+        /** @var array{status: int, body: array<string, mixed>, retry_after: ?int} $answer */
+        $content = $answer['body']['choices'][0]['message']['content'];
+        $result = AssistPrompts::answer($operation, $content);
+        $charsOut = mb_strlen($result['text'] ?? implode("\n", $result['subjects'] ?? []));
+        $cost = $this->cost($answer['body']['usage'] ?? null, $model);
+        $this->db->transaction(function () use ($actor, $tenantId, $tenant, $door, $operation, $settings, $charsIn, $charsOut, $cost): void {
+            $this->db->execute(
+                'INSERT INTO tenant_ai_usage (tenant_id, month, spent_micro_usd, actions) VALUES (?, ?, ?, 1)'
+                . ' ON DUPLICATE KEY UPDATE spent_micro_usd = spent_micro_usd + VALUES(spent_micro_usd), actions = actions + 1',
+                [$tenantId, $this->month(), $cost],
+            );
+            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, $charsOut, $cost, 'ok');
+        });
+        return ['object' => 'ai_result', 'operation' => $operation, 'model' => $settings->model] + $result + [
+            'chars_in' => $charsIn,
+            'chars_out' => $charsOut,
+            'cost_usd' => TenantAiSettings::usd($cost),
+        ];
+    }
+
+    /**
+     * The fields of an operation, checked: the text (trimmed, required, within the size), and the language, the style
+     * or the instruction where the operation takes one. A 422 names every field that is wrong; it never quotes the text.
+     *
+     * @param array<string, mixed> $input
+     * @return array{text: string, target_language?: string, style?: string, instruction?: string}
+     */
+    private static function input(string $operation, array $input): array
+    {
+        $out = [];
+        $errors = [];
+        $text = $input['text'] ?? null;
+        $max = AssistPrompts::MAX_CHARS[$operation];
+        if (!is_string($text) || trim($text) === '') {
+            $errors[] = ['pointer' => '/text', 'code' => 'required', 'message' => 'Send the text to work on.'];
+        } elseif (!mb_check_encoding($text, 'UTF-8')) {
+            $errors[] = ['pointer' => '/text', 'code' => 'format', 'message' => 'The text is not valid UTF-8.'];
+        } elseif (mb_strlen($text) > $max) {
+            $errors[] = ['pointer' => '/text', 'code' => 'too_large', 'message' => 'The text is longer than this action takes: at most ' . number_format($max, 0, '.', ',') . ' characters.'];
+        } else {
+            $out['text'] = trim($text);
+        }
+        if ($operation === AssistPrompts::TRANSLATE) {
+            $language = $input['target_language'] ?? null;
+            if (is_string($language) && preg_match(AssistPrompts::LANGUAGE, $language) === 1) {
+                $out['target_language'] = $language;
+            } else {
+                $errors[] = ['pointer' => '/target_language', 'code' => 'format', 'message' => 'Name the language to translate into as a BCP 47 tag, such as en, de or pt-BR.'];
+            }
+        }
+        if ($operation === AssistPrompts::REWRITE) {
+            $style = $input['style'] ?? null;
+            if (is_string($style) && in_array($style, AssistPrompts::STYLES, true)) {
+                $out['style'] = $style;
+            } else {
+                $errors[] = ['pointer' => '/style', 'code' => 'enum', 'message' => 'The style is shorter, friendlier, formal or fix (spelling and grammar only).'];
+            }
+        }
+        if ($operation === AssistPrompts::DRAFT_REPLY) {
+            $instruction = $input['instruction'] ?? null;
+            if (!is_string($instruction) || trim($instruction) === '') {
+                $errors[] = ['pointer' => '/instruction', 'code' => 'required', 'message' => 'Say what the reply should say, such as "say yes, Thursday 10:00 works".'];
+            } elseif (!mb_check_encoding($instruction, 'UTF-8') || mb_strlen($instruction) > AssistPrompts::MAX_INSTRUCTION_CHARS) {
+                $errors[] = ['pointer' => '/instruction', 'code' => 'too_large', 'message' => 'The instruction is at most ' . number_format(AssistPrompts::MAX_INSTRUCTION_CHARS, 0, '.', ',') . ' characters.'];
+            } else {
+                $out['instruction'] = trim($instruction);
+            }
+        }
+        if ($errors !== []) {
+            throw Failure::validation($errors);
+        }
+        /** @var array{text: string, target_language?: string, style?: string, instruction?: string} */
+        return $out;
+    }
+
+    /** 30 an hour and 200 a day; over either, rate_limit with the seconds until the window turns. */
+    private function limit(string $who): void
+    {
+        try {
+            [$hourOk, , $hourReset] = $this->limiter->hit("$who:h", self::PER_HOUR, 3600);
+            [$dayOk, , $dayReset] = $this->limiter->hit("$who:d", self::PER_DAY, 86400);
+        } catch (\Throwable) {
+            throw Failure::unavailable('provider_unavailable','The AI service did not answer. Try again.');
+        }
+        if (!$hourOk || !$dayOk) {
+            $after = !$hourOk ? $hourReset : $dayReset;
+            throw Failure::tooManyRequests('You have used AI assist as often as it may be used for now (' . self::PER_HOUR . ' an hour, ' . self::PER_DAY . ' a day). Try again later.', $after, 'rate_limit');
+        }
+    }
+
+    /**
+     * The tenant's model with its prices; a model OpenRouter no longer lists marks the status and is refused before a
+     * request is sent.
+     *
+     * @return array{id: string, prompt_usd_per_million: float, completion_usd_per_million: float}
+     */
+    private function model(int $tenantId, string $slug): array
+    {
+        try {
+            $model = $this->models->find($slug);
+        } catch (\RuntimeException) {
+            throw Failure::unavailable('provider_unavailable','The AI service did not answer. Try again.');
+        }
+        if ($model === null) {
+            $this->mark($tenantId, TenantAiSettings::ERROR_MODEL);
+            throw self::modelGone($slug);
+        }
+        return $model;
+    }
+
+    /**
+     * OpenRouter's answer as one of 3.3's errors, or null when it is a usable answer.
+     *
+     * @param array{status: int, body: array<string, mixed>, retry_after: ?int}|null $answer
+     */
+    private function failure(?array $answer, string $model): ?Failure
+    {
+        $unavailable = Failure::unavailable('provider_unavailable','The AI service did not answer. Try again.');
+        if ($answer === null) {
+            return $unavailable;
+        }
+        $status = $answer['status'];
+        $body = $answer['body'];
+        $message = is_string($body['error']['message'] ?? null) ? $body['error']['message'] : '';
+        if ($status === 200 && !isset($body['error']) && !isset($body['choices'][0]['error'])) {
+            $content = $body['choices'][0]['message']['content'] ?? null;
+            return is_string($content) && trim($content) !== '' ? null : $unavailable;
+        }
+        if ($status === 200) {
+            // an error inside a 200: OpenRouter's code, if any, is the status the provider gave
+            $inner = $body['error'] ?? $body['choices'][0]['error'];
+            $status = is_array($inner) && is_int($inner['code'] ?? null) ? $inner['code'] : 502;
+            $message = is_array($inner) && is_string($inner['message'] ?? null) ? $inner['message'] : '';
+            if ($status === 200) {
+                return $unavailable;
+            }
+        }
+        $namesModel = $message !== '' && (str_contains($message, $model) || preg_match('/\bmodel\b/i', $message) === 1);
+        return match (true) {
+            $status === 402 => Failure::unavailable('provider_credits', 'Your organisation\'s OpenRouter credits are used up. An admin can add credits at OpenRouter.'),
+            $status === 401 => Failure::unavailable('provider_key', 'OpenRouter refused your organisation\'s key. An admin can replace it in the settings.'),
+            $status === 403 => Failure::unavailable('provider_refused', 'OpenRouter refused this request (a limit or a rule on your organisation\'s account).'),
+            $status === 429 => Failure::tooManyRequests('The AI service is busy. Try again in a minute.', $answer['retry_after'] ?? 60, 'rate_limit'),
+            $status === 503 => Failure::unavailable('no_provider', "No provider of $model meets your organisation's privacy setting. An admin can pick another model."),
+            ($status === 404 || $status === 400) && $namesModel => self::modelGone($model),
+            default => $unavailable,
+        };
+    }
+
+    private static function modelGone(string $model): Failure
+    {
+        return Failure::unavailable('model_unavailable', "The model $model is no longer offered. An admin can pick another.");
+    }
+
+    /**
+     * What the call cost, in micro-dollars: OpenRouter's usage.cost when it gives one, else the tokens at the prices.
+     *
+     * @param array{id: string, prompt_usd_per_million: float, completion_usd_per_million: float} $model
+     */
+    private function cost(mixed $usage, array $model): int
+    {
+        if (!is_array($usage)) {
+            return 0;
+        }
+        $cost = $usage['cost'] ?? null;
+        if ((is_int($cost) || is_float($cost)) && $cost >= 0 && $cost < 1000) {
+            return (int) round($cost * 1_000_000);
+        }
+        $in = is_int($usage['prompt_tokens'] ?? null) ? max(0, $usage['prompt_tokens']) : 0;
+        $out = is_int($usage['completion_tokens'] ?? null) ? max(0, $usage['completion_tokens']) : 0;
+        return (int) round($in * $model['prompt_usd_per_million'] + $out * $model['completion_usd_per_million']);
+    }
+
+    /** Tokens times US dollars per million tokens, as micro-dollars, rounded up. */
+    private static function micro(float $tokensTimesUsdPerMillion): int
+    {
+        return (int) ceil($tokensTimesUsdPerMillion);
+    }
+
+    private function mark(int $tenantId, string $error): void
+    {
+        $this->db->execute('UPDATE tenant_ai_settings SET last_error = ?, last_error_at = ? WHERE tenant_id = ?', [$error, $this->db->now(), $tenantId]);
+    }
+
+    private function record(Actor $actor, int $tenantId, string $tenant, string $door, string $operation, string $model, int $charsIn, int $charsOut, int $costMicro, string $outcome): void
+    {
+        $this->audit->record($actor, $tenantId, 'ai.' . $operation, 'tenant', $tenant, [
+            'door' => $door,
+            'model' => $model,
+            'prompt_version' => AssistPrompts::VERSION,
+            'chars_in' => $charsIn,
+            'chars_out' => $charsOut,
+            'cost_micro_usd' => $costMicro,
+            'outcome' => $outcome,
+        ]);
+    }
+
+    private function month(): string
+    {
+        return $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m');
+    }
+
+    private function nextMonthName(): string
+    {
+        return $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->modify('first day of next month')->format('F');
+    }
+}

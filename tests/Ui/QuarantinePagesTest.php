@@ -182,17 +182,43 @@ final class QuarantinePagesTest extends AppTestCase
         self::assertSame(3, $this->dom($this->browser($owner, 'GET', $base, query: ['mailbox' => 'nonsense']))->query('//tr[@data-row]')->length);
     }
 
-    public function testMembersAndOtherTenants(): void
+    /**
+     * #873: members and viewers read the list and one held message, and see no release, allow or delete; a posted
+     * form or an API call to release or delete is refused, and the mail server is never asked to do either.
+     */
+    public function testMembersAndViewersReadOnlyAndOtherTenants(): void
     {
-        [$tenant, [$first]] = $this->seed();
+        [$tenant, [$first, $second]] = $this->seed();
         $base = "/tenants/{$tenant->publicId}/quarantine";
-        $member = $this->signIn($this->member($tenant, 'member', 'member@example.com'));
-        $page = $this->browser($member, 'GET', $base);
-        self::assertSame(403, $page->status);
-        self::assertStringContainsString('owners', $page->body);
-        $this->browser($member, 'POST', "$base/$first/release");
-        self::assertSame('held', $this->db->value('SELECT state FROM mail_quarantine WHERE public_id = ?', [$first]));
-        self::assertSame([], $this->mail->calls);
+        $api = "/v1/tenants/{$tenant->publicId}/quarantine";
+        foreach (['member', 'viewer'] as $role) {
+            $session = $this->signIn($this->member($tenant, $role, "$role@example.com"));
+            $page = $this->browser($session, 'GET', $base);
+            self::assertSame(200, $page->status, $role);
+            $list = $this->dom($page);
+            self::assertSame([$second, $first], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($list->query('//tr/@data-row') ?: [])), $role);
+            self::assertSame(['pest@sender.example'], $this->texts($list, "//tr[@data-row=\"$first\"]//*[@data-sender]/a[@data-show]"), $role);
+            self::assertSame(0, $list->query('//form[@data-release] | //form[@data-release-allow] | //*[@data-kebab-for] | //*[@data-action="delete"]')->length, "$role: no actions in the list");
+
+            $this->mail->answers[] = ['status' => 200, 'body' => [
+                'subject' => 'Your invoice', 'from' => [['email' => 'pest@sender.example']], 'reply_to' => [], 'to' => [['email' => 'one@mail.example.com']],
+                'cc' => [], 'more_recipients' => 0, 'date' => '2026-12-07T09:00:00Z', 'message_id' => 'm1@sender.example', 'cut' => false,
+            ]];
+            $show = $this->browser($session, 'GET', "$base/$first");
+            self::assertSame(200, $show->status, $role);
+            $one = $this->dom($show);
+            self::assertSame(['Your invoice'], $this->texts($one, '//*[@data-subject]'), $role);
+            self::assertSame(0, $one->query('//*[@data-actions] | //*[@data-kebab-for] | //*[@data-action="delete"]')->length, "$role: no actions on the page");
+
+            // the forms by URL and the API: refused, nothing changes
+            $this->browser($session, 'POST', "$base/$first/release", ['allow_sender' => '1']);
+            $this->browser($session, 'POST', "$base/$second/delete");
+            self::assertSame(403, $this->httpAs($session, 'POST', "$api/$first/release", ['allow_sender' => false])->status, $role);
+            self::assertSame(403, $this->httpAs($session, 'DELETE', "$api/$second")->status, $role);
+            self::assertSame(['held', 'held'], array_map('strval', $this->db->column('SELECT state FROM mail_quarantine ORDER BY id')), $role);
+            self::assertSame(0, (int) $this->db->value("SELECT COUNT(*) FROM mail_sender_rules WHERE action = 'allow'"), $role);
+        }
+        self::assertSame(['headers', 'headers'], array_column($this->mail->calls, 0), 'only the header was read: no release, no delete');
 
         $other = $this->tenant('Other');
         $outsider = $this->signIn($this->member($other, 'owner', 'outsider@example.com'));

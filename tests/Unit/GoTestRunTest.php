@@ -191,6 +191,98 @@ final class GoTestRunTest extends TestCase
         self::assertSame(['go', 'test', '-list', '^Fuzz', './...'], array_slice(GoTestRun::listFuzzCommand($compose, 'p'), -5));
     }
 
+    /** @return iterable<string, array{0: int}> */
+    public static function targetCounts(): iterable
+    {
+        foreach ([0, 1, 5, 6, 127, 180, 181, 400] as $n) {
+            yield "$n targets" => [$n];
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('targetCounts')]
+    public function testTheSplitHoldsEveryTargetOnceInAtMostThirtySixJobs(int $count): void
+    {
+        $targets = [];
+        for ($i = 0; $i < $count; $i++) {
+            $targets[] = ['package' => './p' . ($i % 7), 'target' => 'FuzzT' . $i];
+        }
+        $jobs = GoTestRun::splitFuzzTargets($targets);
+        self::assertLessThanOrEqual(36, count($jobs));
+        self::assertSame($count === 0 ? 0 : min(36, (int) ceil($count / 5)), count($jobs));
+        $all = [];
+        foreach ($jobs as $job) {
+            self::assertNotSame([], $job);
+            foreach ($job as $t) {
+                $all[] = $t['package'] . ' ' . $t['target'];
+            }
+        }
+        $want = array_map(static fn (array $t): string => $t['package'] . ' ' . $t['target'], $targets);
+        sort($all);
+        sort($want);
+        self::assertSame($want, $all);
+        self::assertSame($jobs, GoTestRun::splitFuzzTargets(array_reverse($targets)), 'the same list always gives the same split');
+        if ($count > 0) {
+            $sizes = array_map('count', $jobs);
+            self::assertLessThanOrEqual(1, max($sizes) - min($sizes));
+        }
+    }
+
+    public function testAManyTargetRunPassesTargetsOnlyThroughTheEnvironment(): void
+    {
+        $targets = [['package' => './internal/a', 'target' => 'FuzzOne'], ['package' => '.', 'target' => 'FuzzTwo']];
+        $command = GoTestRun::fuzzManyCommand(['docker', 'compose'], 'mailkern-test-0123abcd', $targets, 30, '/out-dir');
+        $joined = implode(' ', $command);
+        self::assertStringContainsString('--env FUZZ_TARGETS=./internal/a:FuzzOne .:FuzzTwo --env FUZZ_SECONDS=30 --env FUZZ_LIMIT=150', $joined);
+        self::assertStringContainsString('--volume /out-dir:/out', $joined);
+        self::assertSame(['tests-go', 'sh', '-c'], array_slice($command, -4, 3));
+        $script = end($command);
+        self::assertStringNotContainsString('FuzzOne', $script);
+        self::assertStringNotContainsString('internal/a', $script);
+        self::assertSame(1, substr_count($script, 'cp -r /src /tmp/module'), 'one module copy for the whole job');
+        self::assertStringContainsString('go test -run "^$" -fuzz "^${target}$" -fuzztime "${FUZZ_SECONDS}s" "$pkg"', $script);
+        self::assertStringContainsString('timeout "$FUZZ_LIMIT"', $script);
+        self::assertStringContainsString('"/out/${dir}/${target}/"', $script, 'the failing input is filed by package and target');
+        self::assertStringNotContainsString('set -e', $script, 'a failing target does not stop the others');
+    }
+
+    /** @return iterable<string, array{0: list<array{package: string, target: string}>, 1: int}> */
+    public static function badManyArguments(): iterable
+    {
+        yield 'no target' => [[], 30];
+        yield 'a path out of the module' => [[['package' => '../etc', 'target' => 'FuzzX']], 30];
+        yield 'a shell character in the package' => [[['package' => './x;rm', 'target' => 'FuzzX']], 30];
+        yield 'a space in the target' => [[['package' => './x', 'target' => 'FuzzX FuzzY']], 30];
+        yield 'one bad among good' => [[['package' => './x', 'target' => 'FuzzX'], ['package' => './x', 'target' => 'TestX']], 30];
+        yield 'no time' => [[['package' => './x', 'target' => 'FuzzX']], 0];
+    }
+
+    /** @param list<array{package: string, target: string}> $targets */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badManyArguments')]
+    public function testManyTargetArgumentsAreChecked(array $targets, int $seconds): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        GoTestRun::fuzzManyCommand(['docker', 'compose'], 'p', $targets, $seconds, '/out');
+    }
+
+    public function testEveryTargetNeedsExactlyOneResultLine(): void
+    {
+        $targets = [['package' => './a', 'target' => 'FuzzX'], ['package' => './b', 'target' => 'FuzzX'], ['package' => './b', 'target' => 'FuzzY']];
+        $p = GoTestRun::FUZZ_RESULT_PREFIX;
+        $good = "noise\n{$p}./a FuzzX pass\n{$p}./b FuzzX fail\n{$p}./b FuzzY pass\n";
+        self::assertSame(['problems' => [], 'failed' => ['./b FuzzX'], 'ran' => 3], GoTestRun::fuzzManyResults($good, $targets));
+
+        $missing = GoTestRun::fuzzManyResults("{$p}./a FuzzX pass\n{$p}./b FuzzX pass\n", $targets);
+        self::assertSame(['missing-result: ./b FuzzY'], $missing['problems']);
+
+        $doubled = GoTestRun::fuzzManyResults($good . "{$p}./a FuzzX pass\n", $targets);
+        self::assertSame(['doubled-result: ./a FuzzX'], $doubled['problems']);
+
+        $unknown = GoTestRun::fuzzManyResults($good . "{$p}./c FuzzZ pass\n", $targets);
+        self::assertSame(['unknown-result: ./c FuzzZ'], $unknown['problems']);
+
+        self::assertSame(['missing-result: ./a FuzzX', 'missing-result: ./b FuzzX', 'missing-result: ./b FuzzY'], GoTestRun::fuzzManyResults('', $targets)['problems']);
+    }
+
     /** @return iterable<string, array{0: string, 1: string, 2: int}> */
     public static function badFuzzArguments(): iterable
     {

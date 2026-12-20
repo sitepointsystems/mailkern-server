@@ -15,9 +15,15 @@ import (
 	"strings"
 )
 
-// The domain icons from logo.dev (#1480; package domainicons). Each tenant has its own icons/ directory, never
-// shared with another tenant: the lookups' state (state.json) and one PNG per domain that has an icon, named by
-// IconKey, so no domain name reaches the file system. The JMAP capability (#1481) reads them with ReadIcon.
+// The domain icons from logo.dev (#1480; package domainicons). There is one icon store per logo.dev account (#1498):
+//   - a tenant with its own key has its own icons/ directory, never read or written for another tenant
+//     (TenantIcons);
+//   - the platform operator's key has the shared one, <root>/icons/shared, for every tenant that runs on it
+//     (SharedIcons).
+//
+// Each holds the lookups' state (state.json) and one PNG per domain that has an icon, named by IconKey, so no domain
+// name reaches the file system. The JMAP capability (#1481) reads them, and only for the domains the asking tenant
+// itself references (package domainicons, Served).
 
 // MaxIconBytes is the largest icon file kept.
 const MaxIconBytes = 1 << 20
@@ -29,40 +35,71 @@ func IconKey(domain string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// ReadIconState reads a tenant's lookup state, at most max bytes. A tenant without one gives an error that is
+// IconStore is one icon store: a tenant's own or the shared one.
+type IconStore struct {
+	s      *Store
+	tenant string // the tenant's store id; "" for the shared store
+	shared bool
+}
+
+// TenantIcons is the icon store of a tenant's own logo.dev key: tenants/<tenant>/icons.
+func (s *Store) TenantIcons(tenant string) IconStore { return IconStore{s: s, tenant: tenant} }
+
+// SharedIcons is the icon store of the platform operator's logo.dev key: icons/shared.
+func (s *Store) SharedIcons() IconStore { return IconStore{s: s, shared: true} }
+
+// Shared reports whether this is the shared store.
+func (o IconStore) Shared() bool { return o.shared }
+
+func (o IconStore) loc(kind Kind, blob string) Loc {
+	if o.shared {
+		switch kind {
+		case KindIcons:
+			kind = KindSharedIcons
+		case KindIconState:
+			kind = KindSharedIconState
+		case KindIcon:
+			kind = KindSharedIcon
+		}
+		return Loc{Kind: kind, Blob: blob}
+	}
+	return Loc{Kind: kind, Mailbox: Mailbox{Tenant: o.tenant}, Blob: blob}
+}
+
+// ReadState reads the store's lookup state, at most max bytes. A store without one gives an error that is
 // fs.ErrNotExist; a link or other non-regular file in its place is refused.
-func (s *Store) ReadIconState(tenant string, max int64) ([]byte, error) {
-	return s.readTenantFile(Loc{Kind: KindIconState, Mailbox: Mailbox{Tenant: tenant}}, max)
+func (o IconStore) ReadState(max int64) ([]byte, error) {
+	return o.s.readIconFile(o.loc(KindIconState, ""), max)
 }
 
-// WriteIconState replaces a tenant's lookup state atomically (written in tmp/, fsynced, renamed).
-func (s *Store) WriteIconState(tenant string, data []byte) error {
-	return s.writeTenantFile(Loc{Kind: KindIconState, Mailbox: Mailbox{Tenant: tenant}}, data)
+// WriteState replaces the store's lookup state atomically (written in tmp/, fsynced, renamed).
+func (o IconStore) WriteState(data []byte) error {
+	return o.s.writeIconFile(o.loc(KindIconState, ""), data)
 }
 
-// ReadIcon reads the icon of a domain of a tenant, a PNG of at most MaxIconBytes. One that is not there gives an
-// error that is fs.ErrNotExist.
-func (s *Store) ReadIcon(tenant, domain string) ([]byte, error) {
-	return s.readTenantFile(Loc{Kind: KindIcon, Mailbox: Mailbox{Tenant: tenant}, Blob: IconKey(domain)}, MaxIconBytes)
+// Read reads the icon of a domain, a PNG of at most MaxIconBytes. One that is not there gives an error that is
+// fs.ErrNotExist.
+func (o IconStore) Read(domain string) ([]byte, error) {
+	return o.ReadByKey(IconKey(domain))
 }
 
-// ReadIconByKey reads a tenant's icon by its IconKey, the form the JMAP blob id carries (#1481). A key not in that
-// form, or an icon that is not there, gives an error; the latter is fs.ErrNotExist.
-func (s *Store) ReadIconByKey(tenant, key string) ([]byte, error) {
-	return s.readTenantFile(Loc{Kind: KindIcon, Mailbox: Mailbox{Tenant: tenant}, Blob: key}, MaxIconBytes)
+// ReadByKey reads an icon by its IconKey, the form the JMAP blob id carries (#1481). A key not in that form, or an
+// icon that is not there, gives an error; the latter is fs.ErrNotExist.
+func (o IconStore) ReadByKey(key string) ([]byte, error) {
+	return o.s.readIconFile(o.loc(KindIcon, key), MaxIconBytes)
 }
 
-// HasIcon reports whether a tenant holds an icon for the domain: a regular file at its place. Anything else there
-// (a link, a directory) is an error, never an icon.
-func (s *Store) HasIcon(tenant, domain string) (bool, error) {
-	p, err := Path(s.root, Loc{Kind: KindIcon, Mailbox: Mailbox{Tenant: tenant}, Blob: IconKey(domain)})
+// Has reports whether the store holds an icon for the domain: a regular file at its place. Anything else there (a
+// link, a directory) is an error, never an icon.
+func (o IconStore) Has(domain string) (bool, error) {
+	p, err := Path(o.s.root, o.loc(KindIcon, IconKey(domain)))
 	if err != nil {
 		return false, err
 	}
-	if err := s.realDirs(filepath.Dir(p)); err != nil {
+	if err := o.s.realDirs(filepath.Dir(p)); err != nil {
 		return false, err
 	}
-	info, err := s.fs.Lstat(p)
+	info, err := o.s.fs.Lstat(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return false, nil
@@ -74,16 +111,16 @@ func (s *Store) HasIcon(tenant, domain string) (bool, error) {
 	return true, nil
 }
 
-// HasIcons reports whether a tenant holds any icon at all: a regular <IconKey>.png in its icons/ directory.
-func (s *Store) HasIcons(tenant string) (bool, error) {
-	dir, err := Path(s.root, Loc{Kind: KindIcons, Mailbox: Mailbox{Tenant: tenant}})
+// Any reports whether the store holds any icon at all: a regular <IconKey>.png in its directory.
+func (o IconStore) Any() (bool, error) {
+	dir, err := Path(o.s.root, o.loc(KindIcons, ""))
 	if err != nil {
 		return false, err
 	}
-	if err := s.realDirs(dir); err != nil {
+	if err := o.s.realDirs(dir); err != nil {
 		return false, err
 	}
-	entries, err := s.fs.ReadDir(dir)
+	entries, err := o.s.fs.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -99,30 +136,64 @@ func (s *Store) HasIcons(tenant string) (bool, error) {
 	return false, nil
 }
 
-// WriteIcon replaces the icon of a domain of a tenant atomically. The caller has checked that it is a PNG.
-func (s *Store) WriteIcon(tenant, domain string, png []byte) error {
+// Write replaces the icon of a domain atomically. The caller has checked that it is a PNG.
+func (o IconStore) Write(domain string, png []byte) error {
 	if len(png) == 0 || len(png) > MaxIconBytes {
 		return errors.New("store: an icon must be 1 byte to 1 MiB")
 	}
-	return s.writeTenantFile(Loc{Kind: KindIcon, Mailbox: Mailbox{Tenant: tenant}, Blob: IconKey(domain)}, png)
+	return o.s.writeIconFile(o.loc(KindIcon, IconKey(domain)), png)
 }
 
-// RemoveIcon removes the icon of a domain of a tenant; one that is not there is no error.
-func (s *Store) RemoveIcon(tenant, domain string) error {
-	p, err := Path(s.root, Loc{Kind: KindIcon, Mailbox: Mailbox{Tenant: tenant}, Blob: IconKey(domain)})
+// Remove removes the icon of a domain; one that is not there is no error.
+func (o IconStore) Remove(domain string) error {
+	p, err := Path(o.s.root, o.loc(KindIcon, IconKey(domain)))
 	if err != nil {
 		return err
 	}
-	if err := s.realDirs(filepath.Dir(p)); err != nil {
+	if err := o.s.realDirs(filepath.Dir(p)); err != nil {
 		return err
 	}
-	if err := s.fs.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := o.s.fs.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("store: %w", err)
 	}
 	return nil
 }
 
-func (s *Store) readTenantFile(l Loc, max int64) ([]byte, error) {
+// The tenant's own store, by the tenant's store id (the form from before #1498).
+
+// ReadIconState reads a tenant's lookup state (TenantIcons(tenant).ReadState).
+func (s *Store) ReadIconState(tenant string, max int64) ([]byte, error) {
+	return s.TenantIcons(tenant).ReadState(max)
+}
+
+// WriteIconState replaces a tenant's lookup state (TenantIcons(tenant).WriteState).
+func (s *Store) WriteIconState(tenant string, data []byte) error {
+	return s.TenantIcons(tenant).WriteState(data)
+}
+
+// ReadIcon reads a domain's icon in a tenant's own store.
+func (s *Store) ReadIcon(tenant, domain string) ([]byte, error) { return s.TenantIcons(tenant).Read(domain) }
+
+// ReadIconByKey reads an icon by its IconKey in a tenant's own store.
+func (s *Store) ReadIconByKey(tenant, key string) ([]byte, error) {
+	return s.TenantIcons(tenant).ReadByKey(key)
+}
+
+// HasIcon reports whether a tenant's own store holds an icon for the domain.
+func (s *Store) HasIcon(tenant, domain string) (bool, error) { return s.TenantIcons(tenant).Has(domain) }
+
+// HasIcons reports whether a tenant's own store holds any icon at all.
+func (s *Store) HasIcons(tenant string) (bool, error) { return s.TenantIcons(tenant).Any() }
+
+// WriteIcon replaces a domain's icon in a tenant's own store.
+func (s *Store) WriteIcon(tenant, domain string, png []byte) error {
+	return s.TenantIcons(tenant).Write(domain, png)
+}
+
+// RemoveIcon removes a domain's icon from a tenant's own store.
+func (s *Store) RemoveIcon(tenant, domain string) error { return s.TenantIcons(tenant).Remove(domain) }
+
+func (s *Store) readIconFile(l Loc, max int64) ([]byte, error) {
 	p, err := Path(s.root, l)
 	if err != nil {
 		return nil, err
@@ -144,7 +215,7 @@ func (s *Store) readTenantFile(l Loc, max int64) ([]byte, error) {
 	return data, nil
 }
 
-func (s *Store) writeTenantFile(l Loc, data []byte) error {
+func (s *Store) writeIconFile(l Loc, data []byte) error {
 	p, err := Path(s.root, l)
 	if err != nil {
 		return err

@@ -12,6 +12,7 @@ use Mailkern\Http\Response;
 use Mailkern\Http\Router;
 use Mailkern\Kernel\Clock;
 use Mailkern\Shared\RateLimit\RateLimiter;
+use Mailkern\Ui\Favicon;
 
 /**
  * GET /oauth/google/callback on the Mailkern host (work item #1036): where Google sends the person back after a
@@ -77,12 +78,12 @@ final class GoogleOAuthCallback
     private static function page(string $title, string $said, int $status): Response
     {
         $html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            . '<meta name="robots" content="noindex"><title>' . self::e($title) . ' · Mailkern</title></head>'
+            . '<meta name="robots" content="noindex">' . Favicon::LINK . '<title>' . self::e($title) . ' · Mailkern</title></head>'
             . '<body><main><h1>' . self::e($title) . '</h1><p>' . self::e($said) . '</p></main></body></html>';
         return Response::html($html, $status)
             ->withHeader('Referrer-Policy', 'no-referrer')
             ->withHeader('Cache-Control', 'no-store')
-            ->withHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+            ->withHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     }
 
     private static function e(string $s): string
