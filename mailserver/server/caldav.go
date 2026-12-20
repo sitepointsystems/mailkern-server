@@ -265,6 +265,11 @@ func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, icons *d
 		used = st
 	}
 	mux.Handle(usage.Path, usage.Handler(used, token, log)) // what the mailboxes hold, for their quota use (#945)
+	var tenantUsed usage.TenantStore
+	if st != nil {
+		tenantUsed = st
+	}
+	mux.Handle(usage.TenantPath, usage.TenantHandler(tenantUsed, token, log)) // a tenant's total, for its cap (#1550)
 	var rm domainicons.Remover // a nil *Runner would be a non-nil interface
 	if icons != nil {
 		rm = icons
