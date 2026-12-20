@@ -187,6 +187,7 @@ mk-mail checks each port 25 client's reverse DNS and, when lists are set, asks D
 - **The resolver:** without `MK_MAIL_DNSBL_RESOLVER` the lists are asked through the container's resolver, like SPF and DKIM. A list that refuses public resolvers answers `127.255.255.254`. mk-mail then counts the answer as an error, not a listing, and shows an `alarm` for the zone on `/healthz` `dnsbl`. Point `MK_MAIL_DNSBL_RESOLVER=<ip:port>` at a recursive resolver of your own to fix it.
 - **The counters:** `/healthz` `dnsbl` shows each zone's `queries_today` (UTC), which is the volume a list's terms speak of. `dnscheck.skipped` counts the lookups skipped because 200 were already in flight; a rising count means the DNS is slow.
 - **Undo:** empty `MK_MAIL_DNSBL` (or set a list to `log`) and redeploy mk-mail. A setting that is not valid stops mk-mail at start, and its log says which one.
+- **Not passed yet:** the production compose file does not pass `MK_MAIL_RDNS_POLICY`, `MK_MAIL_DNSBL` or `MK_MAIL_DNSBL_RESOLVER` to mk-mail yet. Until it does, the defaults hold: reverse DNS scores, and no list is asked.
 
 ## Run the mail server where the standard ports are taken
 
