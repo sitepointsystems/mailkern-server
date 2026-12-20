@@ -132,6 +132,11 @@
             <ul class="muted ml-4 list-disc">{% for p in mb.sending_paused|slice(0, 3) %}<li><a href="{{ p.href }}" class="break-all">{{ p.address }}</a>{% if p.reason %}: {{ p.reason }}{% endif %}</li>{% endfor %}{% if mb.sending_paused|length > 3 %}<li>and {{ mb.sending_paused|length - 3 }} more</li>{% endif %}</ul>
           {% endif %}
         {% endif %}
+        {# #1550: all the tenant's mail against its storage cap #}
+        {% if mb.storage ?? null %}
+          {% set s = mb.storage %}
+          <p class="mt-2 text-sm" data-mailbox-storage="{{ s.percent }}">{{ m.dot(s.percent >= 100 ? 'bad' : (s.percent >= 90 ? 'warn' : 'ok')) }} Storage: <a href="{{ s.href }}">{% if s.cap_bytes is not null %}{{ s.bytes|bytes }} of {{ s.cap_bytes|bytes }}{% else %}{{ s.messages|number_format }} of {{ s.cap_messages|number_format }} messages{% endif %} used</a>, {{ s.percent }} % of the cap.</p>
+        {% endif %}
         {# #945: the fullest mailbox against its quota, where the mail server told what they hold #}
         {% if mb.fullest %}
           {% set f = mb.fullest %}

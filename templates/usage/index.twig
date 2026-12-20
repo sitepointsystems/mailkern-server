@@ -29,6 +29,28 @@
     </div></div>
   {% endif %}
 
+  {% if parent and report.storage ?? null %}
+    {# #1550: all the mail in the tenant's mailboxes against its storage cap, from the mail server's count #}
+    {% set s = report.storage %}
+    <div class="card mb-4" data-storage><div class="card-body">
+      <h2 class="mb-2 text-base font-semibold">Mail storage</h2>
+      <p class="text-lg" data-storage-used>{{ s.bytes|bytes }}{% if s.cap_bytes is not null %} <span class="text-base text-ink-500">of {{ s.cap_bytes|bytes }}</span>{% endif %}
+        <span class="text-base text-ink-500">· {{ s.messages|number_format }} {{ s.messages == 1 ? 'message' : 'messages' }}{% if s.cap_messages is not null %} of {{ s.cap_messages|number_format }}{% endif %}</span></p>
+      {% if s.percent is not null %}
+        <span class="meter mt-2 block" role="progressbar" aria-label="Mail storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ s.percent }}" data-storage-bar="{{ s.percent }}"><span class="{{ s.percent >= 100 ? 'bg-bad-fg' : (s.percent >= 90 ? 'bg-warn-fg' : '') }}" style="width: {{ s.percent }}%"></span></span>
+        <p class="muted mt-1 text-xs" data-storage-percent>{{ s.percent }} % of the cap{{ s.cap_bytes is not null and s.cap_messages is not null ? ', the fuller of bytes and messages' : '' }}.</p>
+        {% if s.percent >= 100 %}
+          <p class="alert-error mt-3 text-sm" role="status" data-storage-full>Mail storage is full: new mail waits until room is made or the cap is raised. Sending servers are told to try again later.</p>
+        {% elseif s.percent >= 90 %}
+          <p class="alert-info mt-3 text-sm" role="status" data-storage-high>Mail storage is {{ s.percent }} % full. At the cap new mail waits; delete mail, or ask for a larger cap.</p>
+        {% endif %}
+      {% else %}
+        <p class="muted mt-1 text-xs" data-storage-no-cap>No storage cap: each mailbox's own quota still applies.</p>
+      {% endif %}
+      {% if not s.counted %}<p class="muted mt-1 text-xs" data-storage-counting>The mail server is still counting after a start: the figures may be low, and the cap is not enforced until the count is done.</p>{% endif %}
+    </div></div>
+  {% endif %}
+
   <form method="get" action="{{ action }}" class="mb-4 flex flex-wrap items-end gap-2" data-range>
     <div><label for="f-from" class="text-xs">From</label><input id="f-from" type="date" name="from" value="{{ report.from }}"></div>
     <div><label for="f-to" class="text-xs">To</label><input id="f-to" type="date" name="to" value="{{ report.to }}"></div>

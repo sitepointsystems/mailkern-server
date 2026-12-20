@@ -66,8 +66,14 @@ final class TenantDashboard
         $domains = self::all($ctx, 'domains.list', $tenant, self::HEALTH_READ);
         $connections = self::all($ctx, 'ses_connections.list', $tenant, self::HEALTH_READ);
         $mailboxes = self::mailboxes($ctx, $tenant, $base, $mailDomains);
+        $sending = self::sending($ctx, $tenant, $base, $parent['usage'] ?? null);
+        if ($mailboxes !== null) {
+            // #1550: "X of Y used" beside the fullest mailbox, where the tenant has a storage cap
+            $storage = $sending['storage'] ?? null;
+            $mailboxes['storage'] = is_array($storage) && $storage['percent'] !== null ? $storage + ['href' => "$base/usage"] : null;
+        }
         return [
-            'sending' => self::sending($ctx, $tenant, $base, $parent['usage'] ?? null),
+            'sending' => $sending,
             'health' => self::health($ctx, $tenant, $base, $domains, $mailDomains, $connections),
             'mailboxes' => $mailboxes,
             'quarantine' => self::quarantine($ctx, $tenant, $base),
@@ -127,6 +133,8 @@ final class TenantDashboard
             'shares' => $shares,
             'held_href' => "$base/messages?message_state=queued",
             'href' => "$base/usage",
+            // #1550: the tenant's mail storage against its cap, for the Mailboxes tile
+            'storage' => is_array($result->body['storage'] ?? null) ? $result->body['storage'] : null,
         ];
     }
 

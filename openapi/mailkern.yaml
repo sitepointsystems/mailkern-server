@@ -497,6 +497,22 @@ paths:
 
   /v1/tenants/{tenant}/mail-defaults:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: tenants.mail_defaults_get
+      summary: Read the default quota of the tenant's new mailboxes and its mail storage cap
+      description: |
+        #1550: the tenant as tenants.mail_defaults_update answers it, for the people who set the default
+        (tenants.get is for operators). mail_default_quota is the default; limits.mail_storage_bytes and
+        mail_storage_messages are the cap, which operators set, and a parent sets for its child tenants.
+      tags: [Tenants]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:read
+      x-mcp-tool: tenants_mail_defaults_get
+      responses:
+        "200": { description: The tenant, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: tenants.mail_defaults_update
       summary: Set the default quota of the tenant's new mailboxes
