@@ -1,5 +1,5 @@
-/* Started from HeySender (resources/css/app.css at commit 8e7b90f): the same brand ramp, components and dark
-   theme. Mailkern adds the kebab menu, the shell, and (work item #740) a calmer look: a type scale, card pages
+/* Started from HeySender (resources/css/app.css at commit 8e7b90f): the same components and dark theme. The
+   brand ramp is Mailkern's own (#1444): the website's violet-blue accent, where HeySender keeps its blue. Mailkern adds the kebab menu, the shell, and (work item #740) a calmer look: a type scale, card pages
    with one spacing rhythm, a refreshed ink palette, tables that breathe, status dots, empty states and a quiet
    motion that "reduce motion" switches off. tests/Architecture/ThemeTest.php checks the contrast of every text
    colour on every surface in both themes, and that the two dark blocks agree. */
@@ -13,20 +13,21 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --color-brand-50: #eef6ff;
-  --color-brand-100: #d9eaff;
-  --color-brand-200: #bcdbff;
-  --color-brand-300: #8ec4ff;
-  --color-brand-400: #59a3ff;
-  --color-brand-500: #327dff;
-  --color-brand-600: #1c5cf5;
-  --color-brand-700: #1547e1;
-  --color-brand-800: #183bb6;
-  --color-brand-900: #1a368f;
-  /* The ramp is the brand and does not move; its two ends do, because they are used as
+  --color-brand-50: #f3f1ff;
+  --color-brand-100: #e8e4ff;
+  --color-brand-200: #d3ccff;
+  --color-brand-300: #a597ff;
+  --color-brand-400: #8b7bff;
+  --color-brand-500: #6f5cf7;
+  --color-brand-600: #5b45f0;
+  --color-brand-700: #4a35d8;
+  --color-brand-800: #3b2ab0;
+  --color-brand-900: #2f2488;
+  /* The ramp is Mailkern's brand, taken from the website's accent (#8b7bff on dark = 400, #5b45f0 on light = 600,
+     #1444). In dark mode its two ends move, because they are used as
      foreground and as pale tints, and both invert their meaning on a dark surface:
      50 and 100 are only ever backgrounds, 700 and 800 only ever text. Verified, not assumed. */
-  --color-brand-hover: #1547e1;
+  --color-brand-hover: #4a35d8;
   /* The ink scale (#740): a touch cooler and calmer than Tailwind's slate, with the muted text (500) darker so it
      stays above 4.5:1 on every surface it sits on, page, card and hover alike. */
   --color-ink-900: #0f172a;
@@ -52,9 +53,9 @@
   --color-bad-bg: #fee2e2;
   --color-bad-fg: #991b1b;
   --color-bad-border: #fecaca;
-  --color-info-bg: #d9eaff;
-  --color-info-fg: #183bb6;
-  --color-info-border: #bcdbff;
+  --color-info-bg: #e8e4ff;
+  --color-info-fg: #3b2ab0;
+  --color-info-border: #d3ccff;
 }
 
 /* The dark palette, written once. The ink scale is the whole design, so inverting it here turns every
@@ -81,14 +82,14 @@
   --dark-bad-bg: #3d1417;
   --dark-bad-fg: #fca5a5;
   --dark-bad-border: #6b1d21;
-  --dark-info-bg: #13244d;
-  --dark-info-fg: #9ec5ff;
-  --dark-info-border: #1e3a7a;
-  --dark-brand-50: #13244d;
-  --dark-brand-100: #1a2e5e;
-  --dark-brand-700: #9ec5ff;
-  --dark-brand-800: #bcd9ff;
-  --dark-brand-hover: #327dff;
+  --dark-info-bg: #1c1840;
+  --dark-info-fg: #b3a8ff;
+  --dark-info-border: #332a78;
+  --dark-brand-50: #1c1840;
+  --dark-brand-100: #26205a;
+  --dark-brand-700: #b3a8ff;
+  --dark-brand-800: #cdc5ff;
+  --dark-brand-hover: #6f5cf7;
 }
 
 /* Which wordmark shows. The dark file is hidden by default so the light one is what a browser paints
