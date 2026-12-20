@@ -721,7 +721,7 @@ func (s *session) data(arg string) {
 		d.Abort()
 		r, count = Reply{451, "4.3.0", "Local error; try again later"}, CountDeliveryRefused
 	}
-	traceResult(env.events, r)
+	traceResultWhy(env.events, r, env.refusedWhy)
 	if r.Code != 250 {
 		r = withTrace(r, env.TraceID)
 	}

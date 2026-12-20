@@ -1,5 +1,8 @@
 <?php
 
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
 declare(strict_types=1);
 
 namespace Mailkern\Tests\Contract;
@@ -136,6 +139,30 @@ final class QuarantineCapTest extends AppTestCase
         self::assertSame(QuarantineService::EXPIRE_BATCH, $this->services->quarantineService()->trim($tenant));
         self::assertSame(49, $this->services->quarantineService()->trim($tenant), 'down to the cap: one copy of 1 MiB stays');
         self::assertSame(1, (int) $this->db->value("SELECT COUNT(*) FROM mail_quarantine WHERE state = 'held'"));
+    }
+
+    /** K5: the read-only count before the deploy names tenants over their cap and by how much, never an address. */
+    public function testTheUsageReportCountsAndChangesNothing(): void
+    {
+        $small = $this->tenant('Small');
+        $smallBox = $this->mailbox($small, 'small.example');
+        $small = $this->services->tenantService()->update($this->operatorActor(), $small->publicId, $small->version, ['limits' => ['quarantine_bytes' => 1 << 20]]);
+        $roomy = $this->tenant('Roomy');
+        $roomyBox = $this->mailbox($roomy, 'roomy.example');
+        $this->held($small, $smallBox, 'tr_ABCDEFGHIJKLMNOPQRSTUVWXAA.1', str_repeat('1a', 16), 800_000);
+        $this->held($small, $smallBox, 'tr_ABCDEFGHIJKLMNOPQRSTUVWXAB.1', str_repeat('2a', 16), 800_000);
+        $this->held($roomy, $roomyBox, 'tr_ABCDEFGHIJKLMNOPQRSTUVWXAC.1', str_repeat('3a', 16), 800_000);
+
+        $report = $this->services->quarantineService()->usageReport();
+        self::assertSame(['tenants' => 2, 'over' => 1, 'over_bytes' => 1_600_000 - (1 << 20),
+            'rows' => [['tenant' => $small->publicId, 'bytes' => 1_600_000, 'messages' => 2, 'cap_bytes' => 1 << 20, 'over_bytes' => 1_600_000 - (1 << 20)]]], $report);
+        $text = implode('', QuarantineService::usageReportLines($report));
+        self::assertStringContainsString("Over their quarantine cap: 1,", $text);
+        self::assertStringContainsString($small->publicId, $text);
+        self::assertStringNotContainsString('@', $text, 'no address');
+        self::assertStringNotContainsString('.example', $text, 'no domain');
+        self::assertSame([], $this->mail->calls, 'mk-mail is not asked');
+        self::assertSame(3, (int) $this->db->value("SELECT COUNT(*) FROM mail_quarantine WHERE state = 'held'"), 'nothing changed');
     }
 
     /** A live mailbox inbox@<domain> of the tenant; returns its public id. */

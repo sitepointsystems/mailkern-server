@@ -369,6 +369,49 @@ final class QuarantineService
     }
 
     /**
+     * The read-only count before the cap's deploy (#1549, K5; bin/mailkern mail:quarantine-usage): every tenant that
+     * holds anything, how much against its cap, and the tenants over it, biggest excess first. Tenant public ids and
+     * numbers only, never an address or a name. Nothing is changed.
+     *
+     * @return array{tenants: int, over: int, over_bytes: int, rows: list<array{tenant: string, bytes: int, messages: int, cap_bytes: int, over_bytes: int}>}
+     */
+    public function usageReport(): array
+    {
+        $held = $this->db->rows("SELECT tenant_id, COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS messages FROM mail_quarantine WHERE state = 'held' GROUP BY tenant_id ORDER BY tenant_id");
+        $rows = [];
+        $overBytes = 0;
+        foreach ($held as $h) {
+            $tenant = $this->tenants->byId((int) $h['tenant_id']);
+            if ($tenant === null) {
+                continue;
+            }
+            $cap = $tenant->quarantineCapBytes() ?? $this->capDefault;
+            $over = max(0, (int) $h['bytes'] - $cap);
+            $overBytes += $over;
+            $rows[] = ['tenant' => $tenant->publicId, 'bytes' => (int) $h['bytes'], 'messages' => (int) $h['messages'], 'cap_bytes' => $cap, 'over_bytes' => $over];
+        }
+        $overRows = array_values(array_filter($rows, static fn (array $r): bool => $r['over_bytes'] > 0));
+        usort($overRows, static fn (array $a, array $b): int => [$b['over_bytes'], $a['tenant']] <=> [$a['over_bytes'], $b['tenant']]);
+        return ['tenants' => count($rows), 'over' => count($overRows), 'over_bytes' => $overBytes, 'rows' => $overRows];
+    }
+
+    /**
+     * usageReport() as the lines bin/mailkern mail:quarantine-usage prints.
+     *
+     * @param array{tenants: int, over: int, over_bytes: int, rows: list<array{tenant: string, bytes: int, messages: int, cap_bytes: int, over_bytes: int}>} $report
+     * @return list<string>
+     */
+    public static function usageReportLines(array $report): array
+    {
+        $lines = ["Tenants holding quarantined mail: {$report['tenants']}.\n",
+            "Over their quarantine cap: {$report['over']}, together {$report['over_bytes']} bytes over.\n"];
+        foreach ($report['rows'] as $r) {
+            $lines[] = "  {$r['tenant']}: {$r['bytes']} bytes in {$r['messages']} messages, cap {$r['cap_bytes']}, over by {$r['over_bytes']}.\n";
+        }
+        return $lines;
+    }
+
+    /**
      * The tenant's usage as the API answers it (#1549): for quarantine.list's `usage`.
      *
      * @return array{bytes: int, messages: int, cap_bytes: int}

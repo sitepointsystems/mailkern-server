@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package delivery
 
 import (

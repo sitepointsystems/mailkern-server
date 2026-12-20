@@ -36,12 +36,19 @@ declare(strict_types=1);
  *       on stdout: {"erased": [{"tenant_store_id": "...", "mailbox_store_id": "..." | null}, ...]}. Store ids only,
  *       no address or name. For a restore of a whole lost server, where mk-mail's own tombstones are lost too:
  *       mk-admin restore -erased FILE then never brings that mail back.
+ *
+ *   php bin/mailkern mail:quarantine-usage
+ *       The read-only count before the quarantine cap's deploy (work item #1549): how many tenants hold anything in
+ *       quarantine, which are over their cap (their own quarantine_bytes, else MAILSERVER_QUARANTINE_CAP_BYTES) and by
+ *       how much. Tenant ids and numbers only, never an address. Changes nothing: after the deploy the hourly run
+ *       evicts at most 200 copies per tenant a run.
  */
 
 use Mailkern\Kernel\Failure;
 use Mailkern\Kernel\SecretFile;
 use Mailkern\Kernel\Services;
 use Mailkern\MailServer\DemoSetup;
+use Mailkern\MailServer\QuarantineService;
 use Mailkern\Tenancy\Actor;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -50,7 +57,8 @@ $command = $argv[1] ?? '';
 $usage = "usage: php bin/mailkern user:create-operator EMAIL \"NAME\" [--secret-file PATH]\n"
     . "       php bin/mailkern mail:demo-setup DOMAIN [\"TENANT NAME\"] [MAILBOX ...] [--secret-file PATH]\n"
     . "       php bin/mailkern demo:control-plane-seed\n"
-    . "       php bin/mailkern mail:erased-store-ids\n";
+    . "       php bin/mailkern mail:erased-store-ids\n"
+    . "       php bin/mailkern mail:quarantine-usage\n";
 
 // --secret-file PATH or --secret-file=PATH, once, on the two commands that make a password.
 $secretPath = null;
@@ -67,7 +75,7 @@ for ($i = 0; $i < count($argv); $i++) {
     $args[] = $arg;
 }
 $argv = $args;
-if ($bad || (!($command === 'user:create-operator' && count($argv) === 4) && !($command === 'mail:demo-setup' && count($argv) >= 3) && !($command === 'demo:control-plane-seed' && count($argv) === 2) && !($command === 'mail:erased-store-ids' && count($argv) === 2))) {
+if ($bad || (!($command === 'user:create-operator' && count($argv) === 4) && !($command === 'mail:demo-setup' && count($argv) >= 3) && !($command === 'demo:control-plane-seed' && count($argv) === 2) && !($command === 'mail:erased-store-ids' && count($argv) === 2) && !($command === 'mail:quarantine-usage' && count($argv) === 2))) {
     fwrite(STDERR, $usage);
     exit(2);
 }
@@ -79,6 +87,10 @@ try {
     $services = Services::fromEnvironment();
     if ($command === 'mail:erased-store-ids') {
         echo json_encode(['erased' => $services->mailStoreErasures()->erasedStoreIds()], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
+        exit(0);
+    }
+    if ($command === 'mail:quarantine-usage') {
+        echo implode('', QuarantineService::usageReportLines($services->quarantineService()->usageReport()));
         exit(0);
     }
     if ($command === 'demo:control-plane-seed') {

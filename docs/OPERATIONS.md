@@ -167,6 +167,14 @@ From section 6 of the design (the 502 trap):
 5. Where the mail host serves the web client: `php bin/webmail-check https://mail.mailkern.example` exits 0 ("Serve the web client").
 6. The next scheduled backup line in `/var/log/mailkern-mail-backup.log` shows every tenant.
 
+## The quarantine cap (work item #1549)
+
+Each tenant's quarantine is capped (the tenant's `limits.quarantine_bytes`, else `MAILSERVER_QUARANTINE_CAP_BYTES`, default 1 GiB; docs/MAILSERVER.md section 4). Above the cap the control plane evicts the oldest held copies, at most 200 per tenant a run.
+
+- **Before the deploy that brings the cap**, count what it will do: `php bin/mailkern mail:quarantine-usage` in the web container. It is read only and prints how many tenants hold quarantined mail, which are over their cap (by tenant id) and by how many bytes, never an address.
+- A tenant far over goes down over hours, 200 copies a run, never all at once. To keep one tenant's held mail, an operator raises its cap on the tenant's limits form first.
+- mk-mail's backstop needs no step: it counts the held files itself. Above 1.5 times the cap, a spam copy goes into Junk and a virus copy is refused at the end of DATA.
+
 ## Health and alarms
 
 The web app's own `/healthz` answers everyone with the status alone: `{"status":"ok"}` with 200, or `{"status":"unavailable"}` with 503 when the database, a migration or Redis is not right. That is all an uptime check or a deploy script needs. The checks behind it (the database `schema_version`, pending migrations, timings and the reason a dependency failed) are shown only on the internal port (`MAILSERVER_INTERNAL_PORT`, 8081, when `MAILSERVER_SERVICE_TOKEN` is set) and to an operator signed in to the admin UI, who can open `https://<app host>/healthz` in the same browser (work item #709). The schema version tells an outsider which release runs, so it is no longer public.

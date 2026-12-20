@@ -83,12 +83,19 @@ func (s *session) traceRcpt(r Reply) {
 }
 
 // traceResult records how a message ended: accepted with 250, rejected otherwise.
-func traceResult(t *trace.Trace, r Reply) {
+func traceResult(t *trace.Trace, r Reply) { traceResultWhy(t, r, "") }
+
+// traceResultWhy is traceResult with why a refusal was given, when the reply alone does not say it.
+func traceResultWhy(t *trace.Trace, r Reply, why string) {
 	name := trace.Rejected
 	if r.Code == 250 {
 		name = trace.Accepted
 	}
-	t.Add(name, "", "", replyData(r))
+	data := replyData(r)
+	if why != "" && r.Code != 250 {
+		data["why"] = why
+	}
+	t.Add(name, "", "", data)
 }
 
 func traceDKIM(t *trace.Trace, o *DKIMOutcome) {

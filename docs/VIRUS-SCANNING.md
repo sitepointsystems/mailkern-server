@@ -67,6 +67,8 @@ What each outcome does there:
 - Each copy's outcome is the stricter of the virus outcome and the spam outcome: reject, then quarantine, then tag, then accept.
 - The shared `virus_verdict` event says `mixed_policies` when the recipients' tenants differ, and names no tenant's settings, as `spam_verdict` does.
 
+**A full quarantine (#1549).** Each tenant's quarantine has a cap (section 4 of `MAILSERVER.md`). When a copy would be held for a virus while its tenant's held total is past the backstop (1.5 times the cap, mk-mail's own count), the whole message is refused at the end of DATA with the reject answer above, `550 5.7.1 Message refused: it contains a virus (<name>) (trace tr_…)`. A virus copy is never filed into Junk instead, as a spam copy past the backstop is. The trace has `virus_verdict` and then `rejected` with `why: "quarantine_full"`; the counter `virus_quarantine_full` counts it. Below the backstop, the cap is kept by evicting the oldest held copies, a virus copy like any other.
+
 ### 2.2 Submission (outbound), before the hand-over
 
 A mailbox that sends a virus is usually a compromised mailbox or an infected PC. Scanning outbound mail protects the recipients and the tenant's sending reputation at SES.

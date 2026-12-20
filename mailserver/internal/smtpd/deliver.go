@@ -48,6 +48,9 @@ type Envelope struct {
 	Virus *VirusOutcome
 
 	events *trace.Trace // the message's trace (SetTrace, M1.12); nil records nothing
+	// refusedWhy is why the verdict gate refused the message, when the reply alone does not say it (#1549:
+	// quarantine_full); the rejected event carries it as why
+	refusedWhy string
 }
 
 // Deliverer takes accepted messages. The session calls Open after DATA is accepted and before it answers 354;

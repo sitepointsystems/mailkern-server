@@ -182,6 +182,59 @@ func TestSeveralRecipientsWithTheirOwnVirusPolicies(t *testing.T) {
 	}
 }
 
+// fullRecipients are virusRecipients whose tenants' quarantines are past the backstop, by local part (#1549).
+type fullRecipients struct {
+	virusRecipients
+	full map[string]bool
+}
+
+func (f *fullRecipients) QuarantineFull(_ context.Context, r Path) bool { return f.full[r.Local] }
+
+// #1549 (K4): a copy that would be held for a virus while its tenant's quarantine is past the backstop refuses the
+// message, as the reject action answers, and the trace says why; a tenant with room holds it as before.
+func TestAVirusCopyIsRefusedWhenTheQuarantineIsFull(t *testing.T) {
+	for name, c := range map[string]struct {
+		full map[string]bool
+		code int
+	}{
+		"full":                   {map[string]bool{"known": true}, 550},
+		"another tenant is full": {map[string]bool{"other": true}, 250},
+		"room":                   {nil, 250},
+	} {
+		t.Run(name, func(t *testing.T) {
+			del := &fakeDeliverer{readable: true}
+			srv, _ := newTestServer(t, nil, &fullRecipients{virusRecipients: virusRecipients{policies: map[string]scan.Policy{"known": holds}}, full: c.full}, del)
+			if err := srv.SetSpam(spam.DefaultThresholds); err != nil {
+				t.Fatal(err)
+			}
+			srv.SetScan(scan.Fixed(foundVirus))
+			m := &trace.Memory{}
+			srv.SetTrace(m)
+			sendData(t, srv, hamMsg, c.code)
+			_, committed, _ := del.counts()
+			counts := srv.Counters()
+			var rejected string
+			for _, e := range m.Events(traceid.Message(connectionOf(t, m), 1)) {
+				if e.Name == trace.Rejected {
+					rejected = data(t, e)
+				}
+			}
+			if c.code == 550 {
+				if committed != 0 || counts[CountVirusQuarantineFull] != 1 || !strings.Contains(rejected, `"why":"quarantine_full"`) || !strings.Contains(rejected, `"status":"5.7.1"`) {
+					t.Fatalf("committed %d, counts %v, rejected %s", committed, counts, rejected)
+				}
+				return
+			}
+			if committed != 1 || counts[CountVirusQuarantineFull] != 0 || rejected != "" {
+				t.Fatalf("committed %d, counts %v, rejected %s", committed, counts, rejected)
+			}
+			if o := del.envs[0].Virus; o == nil || !slices.Equal(o.Recipients, []scan.Decision{scan.DecideQuarantine}) {
+				t.Fatalf("%+v", o)
+			}
+		})
+	}
+}
+
 func TestNothingIsScannedWhenNoTenantWantsIt(t *testing.T) {
 	srv, del, sc, m := virusServer(t, foundVirus, map[string]scan.Policy{"known": scansOff, "other": scansOff})
 	sendTo(t, srv, hamMsg, 250)
