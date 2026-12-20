@@ -104,6 +104,7 @@ type Service struct {
 
 	now     func() time.Time
 	setting func(mb store.Mailbox, name string) ([]byte, error) // reads one of a mailbox's settings
+	retry   time.Duration                                       // ReportFormats' wait before it asks again
 
 	mu      sync.Mutex
 	loaded  map[string]time.Time     // tenants read, and when
@@ -120,7 +121,7 @@ func New(st *store.Store, dir Directory, log *slog.Logger) (*Service, error) {
 		return nil, errors.New("acl: a store, a directory and a log are required")
 	}
 	setting := func(mb store.Mailbox, name string) ([]byte, error) { return st.ReadSetting(mb, name) }
-	return &Service{st: st, dir: dir, log: log, now: time.Now, setting: setting, loaded: map[string]time.Time{},
+	return &Service{st: st, dir: dir, log: log, now: time.Now, setting: setting, retry: RescanEvery, loaded: map[string]time.Time{},
 		loading: map[string]chan struct{}{}, docs: map[store.Mailbox]grants{}, damaged: map[store.Mailbox]bool{},
 		granted: map[store.Mailbox]map[store.Mailbox]bool{}}, nil
 }
@@ -266,24 +267,36 @@ func (s *Service) read(mb store.Mailbox, principals []Principal) (grants, error)
 // of the tenant that has it now. A list without the owner itself is no answer (the control plane cannot be reached):
 // ErrUnavailable, and nothing is dropped. An address with no mailbox, or with a shared one, is dropped and counted.
 func (s *Service) fromAddresses(owner store.Mailbox, old map[string]map[string]Rights, principals []Principal) (grants, error) {
+	if !slices.ContainsFunc(principals, func(p Principal) bool { return p.Mailbox == owner }) {
+		return nil, ErrUnavailable
+	}
+	g, dropped := byMailbox(owner, old, grantees(owner.Tenant, principals))
+	if dropped > 0 {
+		s.log.Info("a mailbox's rights of the old format to addresses with no mailbox are dropped", "tenant", owner.Tenant, "mailbox", owner.ID, "dropped", dropped)
+	}
+	return g, nil
+}
+
+// grantees are the mailboxes of a tenant that may be given rights, by address: every listed mailbox that can log in.
+// The owner itself is among them; byMailbox leaves it out.
+func grantees(tenant string, principals []Principal) map[string]store.Mailbox {
 	byAddress := map[string]store.Mailbox{}
-	answered := false
 	for _, p := range principals {
-		if p.Mailbox == owner {
-			answered = true
-		}
-		if p.Mailbox.Tenant == owner.Tenant && !p.Shared && p.Mailbox != owner {
+		if p.Mailbox.Tenant == tenant && !p.Shared {
 			byAddress[strings.ToLower(p.Address)] = p.Mailbox
 		}
 	}
-	if !answered {
-		return nil, ErrUnavailable
-	}
+	return byAddress
+}
+
+// byMailbox turns an owner's grants of the old format into grants by mailbox through byAddress (grantees), and
+// counts the grants dropped: to an address with no mailbox that can log in, or to the owner itself.
+func byMailbox(owner store.Mailbox, old map[string]map[string]Rights, byAddress map[string]store.Mailbox) (grants, int) {
 	g, dropped := grants{}, 0
 	for folder, m := range old {
 		for addr, r := range m {
 			mb, ok := byAddress[addr]
-			if !ok {
+			if !ok || mb == owner {
 				dropped++
 				continue
 			}
@@ -293,10 +306,7 @@ func (s *Service) fromAddresses(owner store.Mailbox, old map[string]map[string]R
 			g[folder][mb.ID] = r
 		}
 	}
-	if dropped > 0 {
-		s.log.Info("a mailbox's rights of the old format to addresses with no mailbox are dropped", "tenant", owner.Tenant, "mailbox", owner.ID, "dropped", dropped)
-	}
-	return g, nil
+	return g, dropped
 }
 
 // decode reads one grants document of the given version: its folder ids, grantees, rights and limits. grantee checks
