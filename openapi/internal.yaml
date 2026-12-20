@@ -859,6 +859,67 @@ paths:
         '413': { $ref: '#/components/responses/Problem' }
         '415': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/calendar-copy-rules/jmap:
+    post:
+      operationId: internalCalendarCopyRulesCall
+      summary: A calendar copy rules method of a mailbox's own JMAP session
+      description: |
+        Work item #1144, slice S2. mk-mail hands on one call of `CalendarCopyRule/get` (`ids`, null for all) or
+        `CalendarCopyRule/set` (`create`, `update`, `destroy`) by the mailbox that signed in (its address and store ids,
+        which must name the same live mailbox of kind user, active, in an active tenant, with JMAP on; anything else
+        is 403 `may_not_use_calendars`). mk-mail has checked the accountId and leaves it out. A rule over JMAP is
+        `{id, calendarA, calendarB, direction, detail, allDay, state, lastRun, created, updated}`, with the API's
+        values. The answer is the method's response or its method error; a refused change is a SetError in the
+        response (invalidProperties with the properties, notFound, alreadyExists, overQuota, forbidden,
+        serverUnavailable). The mailbox reaches its own rules only.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mailbox, method, arguments]
+              properties:
+                mailbox:
+                  type: object
+                  additionalProperties: false
+                  required: [address, store]
+                  properties:
+                    address: { type: string, minLength: 3, maxLength: 254 }
+                    store:
+                      type: object
+                      additionalProperties: false
+                      required: [tenant, mailbox]
+                      properties:
+                        tenant: { type: string, minLength: 36, maxLength: 36 }
+                        mailbox: { type: string, minLength: 36, maxLength: 36 }
+                method: { type: string, enum: [CalendarCopyRule/get, CalendarCopyRule/set] }
+                arguments: { type: object }
+      responses:
+        '200':
+          description: The method's answer, or its method error.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  response: { type: object }
+                  error:
+                    type: object
+                    required: [type]
+                    properties:
+                      type: { type: string }
+                      description: { type: string }
+                      properties: { type: array, items: { type: string } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /internal/v1/linked-accounts/pull:
     get:
       operationId: internalLinkedAccountsPull

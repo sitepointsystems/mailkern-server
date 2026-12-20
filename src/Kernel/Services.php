@@ -971,6 +971,11 @@ final class Services
         return new CalendarService(new MailboxDataAccess($this->db(), $this->tenantRepository(), $this->mailboxData()), $this->audit(), $this->clock);
     }
 
+    public function calendarCopyRuleService(): \Mailkern\MailServer\CalendarCopyRuleService
+    {
+        return new \Mailkern\MailServer\CalendarCopyRuleService($this->db(), new MailboxDataAccess($this->db(), $this->tenantRepository(), $this->mailboxData()), $this->audit(), $this->clock);
+    }
+
     public function contactService(): ContactService
     {
         return new ContactService(new MailboxDataAccess($this->db(), $this->tenantRepository(), $this->mailboxData()));
@@ -1058,6 +1063,7 @@ final class Services
             $this->domainIconService(),
             new AiJmap($this->db(), $this->assistService(), $this->mailboxAiService()),
             $this->mailChanges(),
+            new \Mailkern\MailServer\CalendarCopyRuleJmap($this->calendarCopyRuleService()),
         );
     }
 
@@ -1499,6 +1505,7 @@ final class Services
             (new QuarantineController($this->quarantineService()))->handlers(),
             (new QuarantineDigestController($this->quarantineDigestService()))->handlers(),
             (new CalendarController($this->calendarService(), $this->contactService(), $this->pimImportService()))->handlers(),
+            (new \Mailkern\Api\MailServer\CalendarCopyRuleController($this->calendarCopyRuleService()))->handlers(),
             (new NoteController($this->noteService()))->handlers(),
             (new DiscoveryController($this->discoveryService()))->handlers(),
             (new TodoController($this->todoService()))->handlers(),
@@ -1594,6 +1601,7 @@ final class Services
         $scheduler->add(new RetentionPurgeTask($this->queue()));
         $scheduler->add(new TenantAiUsagePruneTask($this->db()));
         $scheduler->add(new \Mailkern\MailServer\MailChangesPruneTask($this->mailChanges()));
+        $scheduler->add(new \Mailkern\MailServer\CalendarCopyRuleRunTask($this->calendarCopyRuleService()));
         $scheduler->add(new \Mailkern\Messages\MessageDomainBackfillTask($this->db(), $this->encryptor(), $this->lookupHasher(), $this->logger()));
         return $scheduler;
     }

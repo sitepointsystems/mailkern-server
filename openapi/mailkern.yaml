@@ -2826,6 +2826,112 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
 
+  /v1/tenants/{tenant}/mailboxes/{mailbox}/calendar-copy-rules:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }]
+    get:
+      operationId: calendar_copy_rules.list
+      summary: List the mailbox's copy rules between its calendars, oldest first
+      description: |
+        #1144 S2. A copy rule copies the events of one calendar of the mailbox into another, so the busy time of one
+        shows in the other (for a booking tool that reads only one of them). Nothing is copied unless a rule says so.
+        Each rule names what its last run did (last_run, null before the first). At most 20 a mailbox. calendars:read
+        is the owners'.
+      tags: [Calendars]
+      x-mailkern-access: tenant
+      x-mailkern-scope: calendars:read
+      x-mcp-tool: calendar_copy_rules_list
+      responses:
+        "200": { description: The rules, content: { application/json: { schema: { $ref: "#/components/schemas/CalendarCopyRuleList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: calendar_copy_rules.create
+      summary: Make a copy rule between two calendars of the mailbox
+      description: |
+        #1144 S2. calendar_a and calendar_b are two different calendars of this mailbox that hold events (ids from
+        calendars.list): a calendar the mailbox does not have, such as another mailbox's, is 422 not_found. direction
+        is a_to_b (the default), b_to_a or both. detail is busy (the default: a copy is "Busy" with the times, nothing
+        else) or whole (the title, place, description and video link; never attendees). An event marked private is
+        copied busy only whatever the detail. all_day (default true) copies all-day events marked busy. A copy is an
+        event of its own, never sent to anyone, and is never copied again, so a rule both ways cannot loop.
+
+        An active rule runs at once and then every 5 minutes; the answer has the first run's counts in last_run (its
+        error when the mail server could not run it now; the next round tries again). state paused makes it without
+        running it. One rule per pair of calendars, either way round (409 already_exists); 409 limit_reached at 20,
+        409 mailbox_deleted, 409 shared_mailbox. A rule never changes a calendar's own availability setting. Audited
+        as mailbox.calendar_copy_rule_created with the two calendars' names and the direction, never an event.
+      tags: [Calendars]
+      x-mailkern-access: tenant
+      x-mailkern-scope: calendars:write
+      x-mcp-tool: calendar_copy_rules_create
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CalendarCopyRuleCreate" } } } }
+      responses:
+        "201": { description: The rule, content: { application/json: { schema: { $ref: "#/components/schemas/CalendarCopyRule" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/mailboxes/{mailbox}/calendar-copy-rules/{rule}:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }, { $ref: "#/components/parameters/CalendarCopyRuleId" }]
+    get:
+      operationId: calendar_copy_rules.get
+      summary: Get a copy rule, with what its last run did
+      tags: [Calendars]
+      x-mailkern-access: tenant
+      x-mailkern-scope: calendars:read
+      x-mcp-tool: calendar_copy_rules_get
+      responses:
+        "200": { description: The rule, content: { application/json: { schema: { $ref: "#/components/schemas/CalendarCopyRule" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: calendar_copy_rules.update
+      summary: Change a copy rule's direction, detail or all-day choice, or pause or resume it
+      description: |
+        The calendars of a rule do not change (422 not_changeable): another pair is another rule. state paused stops
+        the runs and leaves the copies as they are; active resumes it. A change of an active rule runs it at once: a
+        direction no longer copied has its copies removed, and a new detail rewrites the copies. Audited as
+        mailbox.calendar_copy_rule_updated, _paused or _resumed, with the two calendars' names and the direction.
+      tags: [Calendars]
+      x-mailkern-access: tenant
+      x-mailkern-scope: calendars:write
+      x-mcp-tool: calendar_copy_rules_update
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CalendarCopyRuleUpdate" } } } }
+      responses:
+        "200": { description: The rule, content: { application/json: { schema: { $ref: "#/components/schemas/CalendarCopyRule" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: calendar_copy_rules.delete
+      summary: Remove a copy rule and the copies it made
+      description: |
+        The mail server removes the rule's copies first; the originals stay as they are. 503 when it cannot do that now,
+        and the rule is then kept. Audited as mailbox.calendar_copy_rule_removed with the number of copies removed.
+      tags: [Calendars]
+      x-mailkern-access: tenant
+      x-mailkern-scope: calendars:write
+      x-mcp-tool: calendar_copy_rules_delete
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
   /v1/tenants/{tenant}/mailboxes/{mailbox}/calendars:
     parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }]
     get:
@@ -4914,6 +5020,7 @@ components:
     MailDomainId: { name: mail_domain, in: path, required: true, schema: { type: string }, description: "Mail domain id (mdm_…)" }
     MailboxId: { name: mailbox, in: path, required: true, schema: { type: string }, description: "Mailbox id (mbx_…)" }
     CalendarId: { name: calendar, in: path, required: true, schema: { type: string }, description: "Calendar id (calendars_list)" }
+    CalendarCopyRuleId: { name: rule, in: path, required: true, schema: { type: string }, description: "Copy rule id (ccr_…)" }
     CalendarEventId: { name: event, in: path, required: true, schema: { type: string }, description: "Event id (calendar_events_list, calendar_invitations_list)" }
     AddressBookId: { name: book, in: path, required: true, schema: { type: string }, description: "Address book id (address_books_list)" }
     ContactId: { name: contact, in: path, required: true, schema: { type: string }, description: "Contact id (contacts_list)" }
@@ -6038,6 +6145,62 @@ components:
         components: { type: array, items: { type: string, enum: [VEVENT, VTODO, VJOURNAL] }, description: "What it takes: events, to-dos, journal entries" }
         events: { type: integer, minimum: 0, description: "The objects it holds (events and to-dos)" }
         created_at: { type: [string, "null"], format: date-time }
+    CalendarCopyRule:
+      type: object
+      additionalProperties: false
+      required: [object, id, mailbox_id, calendar_a, calendar_b, direction, detail, all_day, state, last_run, version, created_at, updated_at]
+      properties:
+        object: { type: string, enum: [calendar_copy_rule] }
+        id: { type: string }
+        mailbox_id: { type: string }
+        calendar_a: { type: string, description: "A calendar's id (calendars.list)" }
+        calendar_b: { type: string }
+        direction: { type: string, enum: [a_to_b, b_to_a, both] }
+        detail: { type: string, enum: [busy, whole] }
+        all_day: { type: boolean, description: "Whether all-day events marked busy are copied" }
+        state: { type: string, enum: [active, paused] }
+        last_run:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [at, error, created, updated, removed, unchanged, skipped]
+          description: "What the last run did, or null before the first; error is its reason when it could not run"
+          properties:
+            at: { type: [string, "null"], format: date-time }
+            error: { type: [string, "null"] }
+            created: { type: [integer, "null"] }
+            updated: { type: [integer, "null"] }
+            removed: { type: [integer, "null"] }
+            unchanged: { type: [integer, "null"] }
+            skipped: { type: [integer, "null"] }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CalendarCopyRuleList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/CalendarCopyRule" } }
+        next_cursor: { type: "null", description: "Always null: a mailbox has at most 20 rules" }
+    CalendarCopyRuleCreate:
+      type: object
+      additionalProperties: false
+      required: [calendar_a, calendar_b]
+      properties:
+        calendar_a: { type: string, description: "A calendar's id (calendars.list)" }
+        calendar_b: { type: string, description: "Another calendar of the same mailbox" }
+        direction: { type: string, enum: [a_to_b, b_to_a, both], default: a_to_b }
+        detail: { type: string, enum: [busy, whole], default: busy }
+        all_day: { type: boolean, default: true }
+        state: { type: string, enum: [active, paused], default: active }
+    CalendarCopyRuleUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        direction: { type: string, enum: [a_to_b, b_to_a, both] }
+        detail: { type: string, enum: [busy, whole] }
+        all_day: { type: boolean }
+        state: { type: string, enum: [active, paused] }
     CalendarList:
       type: object
       additionalProperties: false

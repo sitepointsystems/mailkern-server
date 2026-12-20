@@ -17,6 +17,8 @@ interface MailboxData
         'contacts/books', 'contacts/list', 'contacts/get',
         // the import of a calendar or contacts file (M8.6, #471): the file base64 encoded, at most 10 MiB
         'calendars/import', 'contacts/import',
+        // the copy rules between two calendars (#1144 S2): run one rule now, or remove a rule's copies
+        'calendars/copy-rules/run', 'calendars/copy-rules/remove',
         'notes/list', 'notes/get',
         // the todos and their comments (#1081; docs/TODOS.md, "The internal calls")
         'todos/list', 'todos/get', 'todos/create', 'todos/update', 'todos/complete', 'todos/reopen', 'todos/delete', 'todos/tags',

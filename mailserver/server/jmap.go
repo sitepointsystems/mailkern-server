@@ -284,6 +284,25 @@ func (c controlPlaneAI) Call(ctx context.Context, acc jmapd.Account, method stri
 	return jmapd.LinkedAnswer{Response: a.Response}, nil
 }
 
+// controlPlaneCopyRules is the calendar copy rules over a mailbox's own JMAP session (#1144 S2): the control plane's
+// /internal/v1/calendar-copy-rules call, in jmapd's terms.
+type controlPlaneCopyRules struct{ client *controlplane.Client }
+
+func (c controlPlaneCopyRules) Call(ctx context.Context, acc jmapd.Account, method string, args json.RawMessage) (jmapd.LinkedAnswer, error) {
+	a, err := c.client.CopyRulesCall(ctx, acc.Address, acc.Mailbox, method, args)
+	var refused *controlplane.Refused
+	switch {
+	case errors.As(err, &refused):
+		return jmapd.LinkedAnswer{}, &jmapd.Refused{Reason: refused.Code}
+	case err != nil:
+		return jmapd.LinkedAnswer{}, err
+	case a.Error != nil:
+		e := a.Error
+		return jmapd.LinkedAnswer{Error: &jmapd.LinkedError{Type: e.Type, Description: e.Description, Properties: e.Properties, RetryAfter: e.RetryAfter}}, nil
+	}
+	return jmapd.LinkedAnswer{Response: a.Response}, nil
+}
+
 // jmapSubmitter sends JMAP's EmailSubmissions down the SMTP submission path (M4.4): an smtpd submission server
 // that never listens, with SMTP's recipients and spool and the outbound path, so a message sent over JMAP is
 // handled exactly as one sent on 587.

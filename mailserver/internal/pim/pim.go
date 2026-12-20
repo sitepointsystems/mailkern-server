@@ -8,6 +8,7 @@
 //	/internal/v1/calendars/event        one event
 //	/internal/v1/calendars/invitations  the invitations that wait for the mailbox's answer
 //	/internal/v1/calendars/answer       answer one: accepted, tentative or declined (the organizer gets the reply)
+//	/internal/v1/calendars/copy-rules/run, .../remove  run a copy rule, or remove its copies (#1144 S2; copyrules.go)
 //	/internal/v1/contacts/books         the mailbox's address books
 //	/internal/v1/contacts/list          one address book's contacts, searched and paged
 //	/internal/v1/contacts/get           one contact
@@ -91,6 +92,8 @@ type Request struct {
 	Query       string `json:"query,omitempty"`
 	Offset      int    `json:"offset,omitempty"`
 	Note        string `json:"note,omitempty"`
+	// Rule is the rule of a copy rules call (copyrules.go).
+	Rule *RuleArg `json:"rule,omitempty"`
 }
 
 func (r Request) mailbox() store.Mailbox { return store.Mailbox{Tenant: r.Tenant, ID: r.Mailbox} }
@@ -111,6 +114,9 @@ func Handler(cal Calendars, con Contacts, notes Notes, token string, log *slog.L
 		"/internal/v1/calendars/event":       h.event,
 		"/internal/v1/calendars/invitations": h.invitations,
 		"/internal/v1/calendars/answer":      h.answer,
+		// the copy rules between two calendars (#1144 S2; copyrules.go)
+		"/internal/v1/calendars/copy-rules/run":    h.copyRuleRun,
+		"/internal/v1/calendars/copy-rules/remove": h.copyRuleRemove,
 	} {
 		mux.HandleFunc(path, h.guard(f, kindCalendars))
 	}
