@@ -78,6 +78,7 @@ type session struct {
 	ct          *trace.Trace
 	rcptTrace   *trace.Trace
 	rcptAddress string
+	rcptWhy     string // why the RCPT was refused when the reply alone does not say it (#1550: tenant_storage_full)
 
 	// The connect-time checks (#1554, conncheck.go): the reverse DNS and blocklist answers coming, and when they
 	// were started.
@@ -589,6 +590,7 @@ func (s *session) rcpt(arg string) {
 	case RecipientOverQuota:
 		s.reply(Reply{452, "4.2.2", "Mailbox full; try again later"}, CountRecipientOverQuota)
 	case RecipientStorageFull:
+		s.rcptWhy = "tenant_storage_full"
 		s.reply(Reply{452, "4.2.2", "The organisation's mail storage is full; try again later"}, CountTenantStorageFull)
 	default:
 		s.reply(Reply{451, "4.3.0", "Recipient cannot be checked now; try again later"}, CountRecipientTempFail)

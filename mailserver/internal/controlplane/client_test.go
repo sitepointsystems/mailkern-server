@@ -545,6 +545,34 @@ func TestTheQuarantineCapDecodes(t *testing.T) {
 	}
 }
 
+// #1550: the tenant's storage cap in the recipients answer; absent (an older control plane) or 0 is no cap, and a
+// value out of range makes the answer unusable.
+func TestTheTenantStorageCapDecodes(t *testing.T) {
+	base := string(fixture(t, "mailbox.json"))
+	field := `"tenant_storage": {"bytes": 0, "messages": 0}`
+	if !strings.Contains(base, field) {
+		t.Fatal("the fixture has no tenant_storage")
+	}
+	m, err := DecodeMailbox([]byte(strings.Replace(base, field, `"tenant_storage": {"bytes": 52428800, "messages": 1000}`, 1)))
+	if err != nil || m.TenantStorage.Bytes != 50<<20 || m.TenantStorage.Messages != 1000 {
+		t.Fatalf("%+v %v", m.TenantStorage, err)
+	}
+	absent := strings.Replace(base, ",\n  "+field, "", 1)
+	if absent == base {
+		t.Fatal("tenant_storage is not the fixture's last field")
+	}
+	for name, doc := range map[string]string{"zero": base, "absent": absent, "null": strings.Replace(base, field, `"tenant_storage": null`, 1)} {
+		if m, err := DecodeMailbox([]byte(doc)); err != nil || m.TenantStorage.Bytes != 0 || m.TenantStorage.Messages != 0 {
+			t.Fatalf("%s: %+v %v", name, m.TenantStorage, err)
+		}
+	}
+	for _, bad := range []string{`{"bytes": -1, "messages": 0}`, `{"bytes": 1125899906842625, "messages": 0}`, `{"bytes": 0, "messages": 1000000001}`, `{"bytes": "1", "messages": 0}`} {
+		if _, err := DecodeMailbox([]byte(strings.Replace(base, field, `"tenant_storage": `+bad, 1))); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
 // The allow and block lists in the recipients answer (M1.11 part 3): both levels with both lists, each entry an
 // address or a domain in lower case, at most spam.MaxListEntries in all; absent from an older control plane: none.
 func TestTheSenderRulesDecode(t *testing.T) {
@@ -671,7 +699,8 @@ func FuzzDecodeMailbox(f *testing.F) {
 		}
 		if !m.Store.Valid() || m.Quota.Bytes < 0 || m.Quota.Bytes > maxQuotaBytes || m.Quota.Messages < 0 || m.Quota.Messages > maxQuotaMessages ||
 			!strings.Contains(m.Address, "@") || len(m.Address) > maxAddress || m.Spam.Validate() != nil || spam.CheckLists(m.Lists) != nil ||
-			checkAliases(m.Aliases) != nil || !validSent(m.VirusSent) || m.VirusSent.Scan && m.Virus.Action == "" {
+			checkAliases(m.Aliases) != nil || !validSent(m.VirusSent) || m.VirusSent.Scan && m.Virus.Action == "" ||
+			m.TenantStorage.Bytes < 0 || m.TenantStorage.Bytes > maxStorageCapBytes || m.TenantStorage.Messages < 0 || m.TenantStorage.Messages > maxStorageCapMessages {
 			t.Fatalf("%+v", m)
 		}
 		for _, p := range m.Protocols {

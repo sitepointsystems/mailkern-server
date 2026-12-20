@@ -75,11 +75,16 @@ func (s *session) traceAuth(mech, result string, acc Account) {
 // traceRcpt records the reply to the RCPT command being answered, when one is.
 func (s *session) traceRcpt(r Reply) {
 	if s.rcptTrace == nil {
+		s.rcptWhy = ""
 		return
 	}
-	t, address := s.rcptTrace, s.rcptAddress
-	s.rcptTrace, s.rcptAddress = nil, ""
-	t.Add(trace.Rcpt, "", address, replyData(r))
+	t, address, why := s.rcptTrace, s.rcptAddress, s.rcptWhy
+	s.rcptTrace, s.rcptAddress, s.rcptWhy = nil, "", ""
+	data := replyData(r)
+	if why != "" {
+		data["why"] = why
+	}
+	t.Add(trace.Rcpt, "", address, data)
 }
 
 // traceResult records how a message ended: accepted with 250, rejected otherwise.
