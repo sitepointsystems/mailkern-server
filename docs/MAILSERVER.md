@@ -320,10 +320,11 @@ Relational data stays in MariaDB as the house stack requires. The mail index is 
 
 | Event | Data (no message body, ever) |
 |---|---|
-| `connected` | remote IP, port, listener, TLS yes/no, reverse DNS |
+| `connected` | remote IP, port, listener, TLS yes/no (written at accept, before any DNS answer) |
+| `rdns` | port 25 (#1554): the reverse DNS `result` (`pass`, `mismatch`, `none`, `temperror`), `name` (the PTR name that passed, or the first; at most 253 characters), `names_checked` (at most 3), `ms`; written when the lookups end |
 | `tls` | protocol version, cipher, SNI |
-| `helo` | the name, and whether it matched the reverse DNS |
-| `dnsbl` | lists queried, listed or not, lookup time |
+| `helo` | the name, `esmtp`, and on port 25 (#1554) `is_ip_literal`, `fqdn`, `our_name` (our own host or address, from another host) and `matches_rdns` (`true`, `false`, or `null` when unknown) |
+| `dnsbl` | port 25 with lists set (#1554): `zones`, each `{zone, listed, codes, ms, error}`, and `action` (`none`, `log`, `score`, `reject`) |
 | `auth` | mechanism, result, account (submission and the read protocols) |
 | `mail_from` | the envelope sender (hashed and encrypted, see below) |
 | `spf` | result, the domain checked, mechanism matched, the DNS lookups used |
@@ -383,8 +384,8 @@ mail_trace_events
 | # | When | Stage | Can end the session |
 |---|---|---|---|
 | 1 | connect | connection caps (total, per IP, per /24), rate per IP; an early-talker check (a client that sends before our greeting is dropped) | yes: `421` |
-| 2 | connect | reverse DNS and forward-confirmed reverse DNS; DNSBL lookups of the IP against the lists in the platform's settings (none by default: decision D4) | only if a list is configured to reject |
-| 3 | HELO | syntax; a HELO naming our own host or IP from outside scores | no |
+| 2 | connect | reverse DNS and forward-confirmed reverse DNS; DNSBL lookups of the IP against the lists in the platform's settings (none by default: decision D4). Both start at accept beside the session and never delay the greeting (#1554, "Connect-time checks" below) | at RCPT only: `550 5.7.1` when a list set to reject lists the client, `550 5.7.25` under `MK_MAIL_RDNS_POLICY=reject_none` |
+| 3 | HELO | syntax; a HELO naming our own host or IP from another host scores `helo_is_our_name` +2.5, one that is neither a full domain name nor an address literal `helo_not_fqdn` +0.5 | no |
 | 4 | MAIL FROM | SPF for the MAIL FROM domain (or the HELO identity for a null sender), RFC 7208 with its DNS limits | only `-all` fail under a tenant policy that rejects on SPF, which is off by default |
 | 5 | RCPT | local recipient? (control plane, cached); inbound on for the domain?; quota; at most 100 recipients | per recipient: `550 5.1.1`, `452 4.2.2`, `451 4.3.0` |
 | 6 | end of DATA | the strict parse with limits (table below) | yes: `554 5.6.0` on a malformed message beyond tolerance |
@@ -396,6 +397,18 @@ mail_trace_events
 | 12 | end of DATA | the verdict: total score against the tenant's thresholds | yes: `550 5.7.1` when the outcome is reject |
 
 **Virus scanning** is designed in `docs/VIRUS-SCANNING.md` (#938, slice 0 of #685). Mail received on port 25 is scanned (V3, #1098) when `MK_MAIL_SCAN_ADDR` names a scanner. It is a stage between 8 and 9 that streams the message to the scanner (ClamAV's clamd first) and refuses, holds or defers per tenant policy: `virus_scan`, `virus_action` and `virus_unscanned`, next to the spam policy. Mail sent on submission and through `smtpd.Submit` (JMAP, extensions, CalDAV, vacation replies) is scanned before it is handed over (V4, #1099) when the sender's tenant has `virus_outbound` on: an infected message gets `554 5.7.1`, one that could not be scanned `virus_unscanned`'s choice (`docs/VIRUS-SCANNING.md`, "V4 as built").
+
+### Connect-time checks (as built, #1554)
+
+On port 25 only; submission (587, 465) makes no lookup, since its clients log in and many good ones have no reverse DNS.
+
+- **They never stall the listener.** Reverse DNS and the blocklists start at accept in their own goroutines; the greeting goes out at once. The session waits for an answer only where it needs it: at HELO for `matches_rdns`, at RCPT for a reject, at the end of DATA for the scores. It waits at most 3 s from accept for reverse DNS and 4 s for everything; past that the answer is `temperror`, or no listing.
+- **Reverse DNS** (`internal/rdns`): the PTR lookup (2 s), then the A or AAAA lookups of up to 3 PTR names in parallel (1 s). `pass` when one resolves back to the IP, `mismatch` when none does, `none` with no PTR, `temperror` otherwise. `MK_MAIL_RDNS_POLICY`: `score` (the default: `rdns_none` +1.0, `rdns_mismatch` +0.5), `log` (trace and counters only), or `reject_none` (also `550 5.7.25` at RCPT for a client with no PTR; `postmaster@` is still taken). Pass and mismatch are cached 1 hour, none 15 minutes; at most 100,000 IPs.
+- **Blocklists** (`internal/dnsbl`): `MK_MAIL_DNSBL` is `zone=action,...` with the action `log`, `score:<points>` (at most one decimal, up to 20.0) or `reject`; at most 8 zones, empty by default. A setting that is not valid stops the start. IPv4 is asked as reversed octets, IPv6 as the nibbles of its /64. Only an A record in `127.0.0.0/8` is a listing; `127.255.255.252`, `.254` and `.255` are the lists' error codes, an error with an alarm on `/healthz`; any other answer is an error. Each list has 2 s; answers are cached 15 minutes, errors never. `MK_MAIL_DNSBL_RESOLVER=<ip:port>` sends only the list lookups to a resolver of the operator's own.
+- **A list set to reject** refuses at RCPT, per recipient, with `550 5.7.1 Service unavailable; client host listed by <zone>`. `postmaster@` is always taken (RFC 5321 section 4.5.1), and so is a sender the recipient's tenant or mailbox allows (M1.11 part 3). A list set to score adds a `dnsbl_<zone>` hit (dots and hyphens as underscores) to the verdict.
+- **A DNS error or timeout never scores and never refuses.** At most 200 connect-time lookups are in flight per daemon (the lists' own resolver counts against the same 200); past that a lookup is skipped as `temperror` and counted.
+- **`/healthz`** has `dnscheck` (`rdns_policy`, `skipped`, `rdns_cached`) and, with lists set, `dnsbl`: per zone its action, `queries_today` (UTC) and the last error code within a day (`alarm`, `alarm_at`). The SMTP counters have `rdns_<result>`, `refused_rdns_none`, `dnsbl_listed` and `refused_dnsbl`.
+- **The lists' terms** are the operator's to read before a list is turned on (`docs/OPERATIONS.md`, "Blocklists"): Spamhaus asks a commercial service for a paid subscription; SpamCop advises scoring, not rejecting.
 
 ### Rules (M1 starting set, each with a test message in `testdata/`)
 
@@ -1817,7 +1830,7 @@ The hardest parts, in order:
 1. **IMAP edge cases and client quirks.** The RFCs leave room, and each client uses it differently. Known areas: what a sequence set means after an expunge, ordering of untagged responses, IDLE timeouts behind NAT, UTF-7 mailbox names (RFC 3501) versus UTF-8 (RFC 9051), very large folders, and clients that FETCH everything at login. The answer is the manual client checks at M1 and a regression test per quirk found. Expect M1's IMAP to take longer than its 3 or 4 slices.
 2. **Outlook compatibility (M8).** The size of MAPI, the EWS retirement, and the new Outlook's handling of IMAP accounts (section 7, M8; partly unverified). "Replacing Exchange" for Outlook users may not be reachable with our own code in any reasonable time. The owner should know that before M8 is planned.
 3. **Spam quality.** The rule scores are guesses until real mail flows. A Bayesian filter needs training data per tenant. Without DNSBLs (decision D4) the first line of defence is weaker. We will not know the false-positive and false-negative rates until real mailboxes receive real mail. The trace records every rule's score, so tuning is possible, but it is ongoing work, not a slice.
-4. **DNS in production.** SPF, DKIM, DMARC and DNSBLs all depend on DNS answers. The public DNSBLs refuse queries that come through big public resolvers. Running our own recursive resolver is either a system package (a dependency) or a resolver written in Go (several slices). Decision D4.
+4. **DNS in production.** SPF, DKIM, DMARC and DNSBLs all depend on DNS answers. The public DNSBLs refuse queries that come through big public resolvers. Running our own recursive resolver is either a system package (a dependency) or a resolver written in Go (several slices). Decision D4. **As built (#1554):** no list is on by default; `MK_MAIL_DNSBL_RESOLVER` lets the operator point the list lookups at a resolver of their own, and a list's error codes (such as "public resolver") raise an alarm on `/healthz` instead of counting as listings. A slow or broken DNS never costs mail: an error never scores or refuses.
 5. **Deliverability.** It is mostly carried by SES, which is the main reason this design keeps SES for sending. What remains ours: DKIM signatures that survive SES (unverified), correct DMARC alignment, and the tenant's own domain reputation.
 6. **Port 25 and the host** (decision D3). Not knowing whether inbound 25 reaches `ryzen-prod` could stop M1 at deployment.
 7. **The store under load.** One file per message is simple, but folders with hundreds of thousands of messages, body search without a text index, and backups of millions of small files will show their costs. They are measured at M1 with a generated mailbox of 100,000 messages, and the text index is a later slice when the numbers say so. **Measured 2026-12-12** (`docs/SEARCH-INDEX.md`, #937): a text search over 100,000 messages takes about 28 s warm and 61 s cold on the test host, because it parses every message; a word index per mailbox of about 65 MiB per 100,000 messages is designed there. **Closed for search 2026-12-15** (#989, `docs/SEARCH-INDEX.md`, "5.7 as built"): with the word index, a text search over the same 100,000 generated messages takes at most 298 ms warm and 595 ms cold, over JMAP and IMAP, on the same host; the index takes 53.8 MiB on disk and is built in about a minute. A mailbox not indexed yet is still searched by reading its messages. The other costs this risk names, folders of hundreds of thousands of messages and backups of millions of small files, were not measured again.
