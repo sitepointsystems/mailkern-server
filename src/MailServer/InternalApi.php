@@ -129,7 +129,8 @@ final class InternalApi
                 'bytes' => (int) $b->bytes,
                 'errors' => (int) $b->errors,
                 'last_error' => isset($b->last_error) ? (string) $b->last_error : null,
-            ] + (isset($b->archive_messages) ? ['archive_messages' => (int) $b->archive_messages] : [])))),
+            ] + (isset($b->archive_messages) ? ['archive_messages' => (int) $b->archive_messages] : [])
+              + (isset($b->contacts) && $b->contacts instanceof \stdClass ? ['contacts' => ['imported' => (int) $b->contacts->imported, 'left_out' => (int) $b->contacts->left_out]] : [])))),
             'internalImportQueue' => fn (Request $r, array $p): Response => Response::json(200, ['imports' => $this->imports->runnable()]),
             'internalImportToken' => fn (Request $r, array $p): Response => $this->importToken((string) $p['id']),
             'internalWebAppPasswordRevoke' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebAppPasswordRevoke', function (\stdClass $b): Response {

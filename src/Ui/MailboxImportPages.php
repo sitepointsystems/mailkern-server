@@ -78,6 +78,13 @@ final class MailboxImportPages
     /** The checkbox on the Microsoft 365 card (#1117), off unless ticked. */
     public const string ARCHIVE_FIELD = 'include_archive';
 
+    /**
+     * The contacts' tick on the Microsoft 365 card (#1147 S4), on when the page opens: ticked, the import brings
+     * ["mail", "contacts"] and its sign-in asks Contacts.Read too; not ticked, it is an import of the mail alone, sent
+     * as before. The mail's tick is always on: an import that leaves the mail out comes later.
+     */
+    public const string CONTACTS_FIELD = 'include_contacts';
+
     /** The states an import has not ended in (MailboxImport::LIVE). */
     private const array LIVE = ['waiting_for_sign_in', 'queued', 'running', 'paused'];
 
@@ -128,7 +135,7 @@ final class MailboxImportPages
             $current ??= in_array($i['state'], self::LIVE, true) ? $i : null;
         }
         $last = $current === null ? $imports[0] ?? null : null;
-        $form = ['source' => 'microsoft_365', 'host' => '', 'port' => '', 'username' => '', 'include_archive' => false];
+        $form = ['source' => 'microsoft_365', 'host' => '', 'port' => '', 'username' => '', 'include_archive' => false, 'include_contacts' => true];
         $catchUp = null;
         $wanted = (string) ($r->query['catch_up'] ?? '');
         foreach ($current === null && $wanted !== '' ? $imports : [] as $i) {
@@ -175,7 +182,11 @@ final class MailboxImportPages
         if ($source === 'microsoft_365' && $r->formString(self::ARCHIVE_FIELD) === '1') {
             $body['include_archive'] = true; // #1117: only when ticked; an import without it is sent as before
         }
-        $form = ['source' => $source, 'host' => trim($r->formString('host')), 'port' => trim($r->formString('port')), 'username' => trim($r->formString('username')), 'include_archive' => isset($body['include_archive'])];
+        if ($source === 'microsoft_365' && $r->formString(self::CONTACTS_FIELD) === '1') {
+            $body['brings'] = ['mail', 'contacts']; // #1147 S4: only when ticked; the mail alone is sent as before
+        }
+        $form = ['source' => $source, 'host' => trim($r->formString('host')), 'port' => trim($r->formString('port')), 'username' => trim($r->formString('username')),
+            'include_archive' => isset($body['include_archive']), 'include_contacts' => $source !== 'microsoft_365' || isset($body['brings'])];
         if ($source === 'imap') {
             $imap = ['host' => $form['host'], 'username' => $form['username'], 'password' => $r->formString('password')];
             if ($form['port'] !== '') {

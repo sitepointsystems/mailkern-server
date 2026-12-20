@@ -5,7 +5,8 @@
 // read over Microsoft Graph with the Go standard library only.
 //
 // The sign-in is OAuth 2.0 device authorisation (RFC 8628) as a public client, with the delegated permissions
-// Mail.Read and offline_access (and openid and profile, which only say who signed in): BeginSignIn gives the person
+// Mail.Read and offline_access (and openid and profile, which only say who signed in), and Contacts.Read for an
+// import that brings the contacts too (Config.Contacts, #1147): BeginSignIn gives the person
 // who owns the mailbox a short code to enter at Microsoft's address, PollSignIn asks whether they approved and then
 // gives the refresh token, which the control plane seals. An import's run trades that refresh token for access
 // tokens as it goes (Tokens), never writing them anywhere.
@@ -55,6 +56,11 @@ const Scope = "https://graph.microsoft.com/Mail.Read offline_access openid profi
 // an import that read the archive (Config.Archive).
 const ArchiveScope = Scope + " https://graph.microsoft.com/User.Read.All"
 
+// ContactsPermission is the permission that reads the contacts (#1147 S4; delegated, no administrator's consent): asked
+// besides Scope only by a sign-in and an import that bring the contacts too (Config.Contacts). A sign-in that did not
+// ask it gave a refresh token that cannot ask it either, so an import keeps the kinds it was signed in with.
+const ContactsPermission = "https://graph.microsoft.com/Contacts.Read"
+
 // DefaultGraphBeta is Graph's beta address, which only the Online Archive is read at.
 const DefaultGraphBeta = "https://graph.microsoft.com/beta"
 
@@ -99,6 +105,9 @@ type Config struct {
 	// preview): the sign-in and the tokens ask ArchiveScope instead of Scope. Off, nothing is asked of the beta
 	// address, and the import is as it was.
 	Archive bool
+	// Contacts is a sign-in or an import that brings the contacts too (#1147 S4): the sign-in and the tokens ask
+	// ContactsPermission besides. Off, the scope is as it was, and so is a refresh of an import signed in before.
+	Contacts bool
 	// Now is the clock (time.Now when nil); Sleep waits (a timer when nil). Tests set both.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -159,12 +168,16 @@ func (c Config) Check() (Config, error) {
 
 func loopback(host string) bool { return host == "127.0.0.1" || host == "::1" || host == "localhost" }
 
-// scope is what the sign-in and the tokens ask for.
+// scope is what the sign-in and the tokens ask for: Scope, the archive's permission and the contacts' when asked.
 func (c Config) scope() string {
+	s := Scope
 	if c.Archive {
-		return ArchiveScope
+		s = ArchiveScope
 	}
-	return Scope
+	if c.Contacts {
+		s += " " + ContactsPermission
+	}
+	return s
 }
 
 // noRedirect keeps the bearer token on the host it was meant for.

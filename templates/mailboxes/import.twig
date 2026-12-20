@@ -37,9 +37,9 @@
           <ol class="mt-2 list-decimal space-y-1 pl-5">
             <li>Open <a class="underline break-all" href="{{ c.sign_in.verification_uri }}" target="_blank" rel="noopener noreferrer" data-sign-in-uri>{{ c.sign_in.verification_uri }}</a>, on any computer or phone.</li>
             <li>Enter this code: <code id="import-code" class="text-lg font-semibold tracking-widest" data-user-code>{{ c.sign_in.user_code }}</code> <button type="button" class="btn-ghost btn-sm" data-copy="#import-code" aria-label="Copy the code">Copy</button></li>
-            <li>Sign in as the person whose mailbox it is, and approve reading the mail.</li>
+            <li>Sign in as the person whose mailbox it is, and approve reading the mail{% if 'contacts' in (c.brings ?? []) %} and the contacts{% endif %}.</li>
           </ol>
-          <p class="mt-2 text-xs" data-sign-in-expires>The code works until {{ c.sign_in.expires_at|when }}. Mailkern only reads: it asks for Mail.Read, and the sign-in is dropped when the import ends.</p>
+          <p class="mt-2 text-xs" data-sign-in-expires>The code works until {{ c.sign_in.expires_at|when }}. Mailkern only reads: it asks for Mail.Read{% if 'contacts' in (c.brings ?? []) %} and Contacts.Read{% endif %}, and the sign-in is dropped when the import ends.</p>
           {% if c.include_archive %}<p class="mt-2 text-xs" data-sign-in-archive>With the Online Archive it also asks for User.Read.All, which finds the archive. Only an administrator of the organisation can grant that one: if Microsoft says "Need admin approval", ask a Microsoft 365 administrator to grant admin consent for the app, or cancel and start again without the Online Archive.</p>{% endif %}
         </div>
       {% elseif c.state == 'waiting_for_sign_in' %}
@@ -52,7 +52,7 @@
             <p><span class="text-lg font-semibold">{{ p.folders_done|number_format }}</span> <span class="muted">of {{ p.folders_total > 0 ? p.folders_total|number_format : '…' }}</span></p>
             {% if p.folders_total > 0 %}<meter class="mt-1 block w-full" min="0" max="{{ p.folders_total }}" value="{{ min(p.folders_done, p.folders_total) }}" aria-label="Folders: {{ p.folders_done }} of {{ p.folders_total }}">{{ p.folders_done }} of {{ p.folders_total }}</meter>{% endif %}
           </div>
-          <div data-count="messages"><p class="text-sm font-medium">Messages</p><p class="text-lg font-semibold">{{ p.messages|number_format }}</p>{% if c.include_archive %}<p class="muted text-xs" data-count-archive>{{ (p.messages - p.archive_messages)|number_format }} from the mailbox, {{ p.archive_messages|number_format }} from the Online Archive</p>{% endif %}</div>
+          <div data-count="messages"><p class="text-sm font-medium">Messages</p><p class="text-lg font-semibold">{{ p.messages|number_format }}</p>{% if c.include_archive %}<p class="muted text-xs" data-count-archive>{{ (p.messages - p.archive_messages)|number_format }} from the mailbox, {{ p.archive_messages|number_format }} from the Online Archive</p>{% endif %}{% if p.contacts ?? null %}<p class="muted text-xs" data-count-contacts>{{ p.contacts.imported|number_format }} {{ p.contacts.imported == 1 ? 'contact' : 'contacts' }} into the address books{% if p.contacts.left_out > 0 %}, {{ p.contacts.left_out|number_format }} left out{% endif %}</p>{% endif %}</div>
           <div data-count="bytes"><p class="text-sm font-medium">Size</p><p class="text-lg font-semibold">{{ p.bytes|bytes }}</p></div>
           <div data-count="errors"><p class="text-sm font-medium">Errors</p><p class="text-lg font-semibold">{{ p.errors|number_format }}</p></div>
         </div>
@@ -95,6 +95,9 @@
           <dt class="muted">From the mailbox</dt><dd data-report-mailbox-messages>{{ (l.progress.messages - l.progress.archive_messages)|number_format }}</dd>
           <dt class="muted">From the Online Archive</dt><dd data-report-archive-messages>{{ l.progress.archive_messages|number_format }} <span class="muted text-xs">(a Microsoft preview)</span></dd>
         {% endif %}
+        {% if l.progress.contacts ?? null %}
+          <dt class="muted">Contacts</dt><dd data-report-contacts>{{ l.progress.contacts.imported|number_format }} into the address books{% if l.progress.contacts.left_out > 0 %}; {{ l.progress.contacts.left_out|number_format }} could not be converted or {{ l.progress.contacts.left_out == 1 ? 'was' : 'were' }} too large, and {{ l.progress.contacts.left_out == 1 ? 'was' : 'were' }} left out{% endif %}</dd>
+        {% endif %}
         <dt class="muted">Errors</dt><dd data-report-errors>{% if l.progress.errors == 0 %}None{% else %}{{ l.progress.errors|number_format }} {{ l.progress.errors == 1 ? 'message' : 'messages' }} could not be brought over and {{ l.progress.errors == 1 ? 'was' : 'were' }} left out{% endif %}</dd>
         {% if l.last_error %}<dt class="muted">Last error</dt><dd data-last-error>{{ l.last_error }}</dd>{% endif %}
         {% if l.state != 'finished' and l.state_reason %}<dt class="muted">Why it ended</dt><dd data-report-reason>{{ l.reason_text }}</dd>{% endif %}
@@ -105,9 +108,9 @@
           {% if l.source == 'imap' %}
             <a class="btn-primary" href="{{ at }}?catch_up={{ l.id }}#imap" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</a>
           {% else %}
-            <form method="post" action="{{ at }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><input type="hidden" name="source" value="{{ l.source }}">{% if l.include_archive %}<input type="hidden" name="include_archive" value="1">{% endif %}<button class="btn-primary" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</button></form>
+            <form method="post" action="{{ at }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><input type="hidden" name="source" value="{{ l.source }}">{% if l.include_archive %}<input type="hidden" name="include_archive" value="1">{% endif %}{% if 'contacts' in (l.brings ?? []) %}<input type="hidden" name="include_contacts" value="1">{% endif %}<button class="btn-primary" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</button></form>
           {% endif %}
-          <p class="muted mt-1 text-xs">Brings over only what is new since{% if l.include_archive %}, the Online Archive included (to leave it out, start below without it){% endif %}{% if l.source == 'imap' %}: enter the password again, it was dropped when the import ended{% else %}: sign in again with a new code, as the same account{% endif %}.</p>
+          <p class="muted mt-1 text-xs">Brings over only what is new since{% if 'contacts' in (l.brings ?? []) %}, the contacts included{% endif %}{% if l.include_archive %}, the Online Archive included (to leave it out, start below without it){% endif %}{% if l.source == 'imap' %}: enter the password again, it was dropped when the import ended{% else %}: sign in again with a new code, as the same account{% endif %}.</p>
         </div>
       {% endif %}
     </div></div>
@@ -121,6 +124,12 @@
         <form method="post" action="{{ at }}" class="mt-4">
           <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
           <input type="hidden" name="source" value="microsoft_365">
+          <fieldset class="mb-3" data-field data-brings>
+            <legend class="text-sm font-medium">What to bring</legend>
+            <label class="mt-1 flex items-start gap-2 font-normal"><input type="checkbox" checked disabled class="mt-1" data-bring-mail> <span>Mail <span class="muted text-xs">(always)</span></span></label>
+            <label class="mt-1 flex items-start gap-2 font-normal"><input type="checkbox" name="include_contacts" value="1" class="mt-1"{% if form.include_contacts ?? true %} checked{% endif %} data-bring-contacts> <span>Contacts</span></label>
+            <p class="muted mt-1 text-xs">Each contact folder becomes an address book of the same name, with photos; a catch-up updates them and never adds a contact twice. The sign-in then also asks for Contacts.Read, which the Microsoft 365 app needs under Import sources. Untick it to bring the mail alone.</p>
+          </fieldset>
           <div class="mb-3" data-field>
             <label class="flex items-start gap-2 font-normal"><input type="checkbox" name="include_archive" value="1" class="mt-1"{% if form.include_archive ?? false %} checked{% endif %} data-include-archive> <span>Include the Online Archive (Microsoft preview)</span></label>
             <p class="muted mt-1 text-xs">Exchange moves mail older than two years to the Online Archive by default. Microsoft offers the archive only as a preview, and it needs an administrator to grant one more permission (User.Read.All), so it is optional: the main mailbox comes over either way.</p>
@@ -183,7 +192,7 @@
             <td class="whitespace-nowrap max-sm:block">{{ i.created_at|when }}<br><span class="muted text-xs">by {{ i.created_by }}</span></td>
             <td class="max-sm:block"><span class="sm:hidden muted">From </span>{{ source_labels[i.source] ?? i.source }}{% if i.source_account %}<br><span class="muted text-xs break-all">{{ i.source_account }}</span>{% endif %}</td>
             <td class="max-sm:block">{{ ui.badge(i.state, state_labels[i.state] ?? i.state) }}{% if i.state_reason and i.state_reason != 'by_person' %}<br><span class="muted text-xs">{{ i.reason_text }}</span>{% endif %}</td>
-            <td class="whitespace-nowrap max-sm:block"><span class="sm:hidden muted">Messages </span>{{ i.progress.messages|number_format }} <span class="muted text-xs">({{ i.progress.bytes|bytes }})</span>{% if i.include_archive %}<br><span class="muted text-xs" data-row-archive>{{ i.progress.archive_messages|number_format }} from the Online Archive</span>{% endif %}</td>
+            <td class="whitespace-nowrap max-sm:block"><span class="sm:hidden muted">Messages </span>{{ i.progress.messages|number_format }} <span class="muted text-xs">({{ i.progress.bytes|bytes }})</span>{% if i.include_archive %}<br><span class="muted text-xs" data-row-archive>{{ i.progress.archive_messages|number_format }} from the Online Archive</span>{% endif %}{% if i.progress.contacts ?? null %}<br><span class="muted text-xs" data-row-contacts>{{ i.progress.contacts.imported|number_format }} {{ i.progress.contacts.imported == 1 ? 'contact' : 'contacts' }}</span>{% endif %}</td>
             <td class="max-sm:block"><span class="sm:hidden muted">Errors </span>{{ i.progress.errors|number_format }}</td>
             <td class="whitespace-nowrap max-sm:block"><span class="sm:hidden muted">Ended </span>{% if i.ended_at %}{{ i.ended_at|when }}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
           </tr>

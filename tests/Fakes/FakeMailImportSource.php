@@ -45,6 +45,12 @@ final class FakeMailImportSource implements MailImportSource
     /** @var list<bool> whether each poll asked for the Online Archive, as $polled */
     public array $polledArchives = [];
 
+    /** @var array<string, bool> code => whether its sign-in asked for the contacts (#1147) */
+    public array $contacts = [];
+
+    /** @var list<bool> whether each poll asked for the contacts, as $polled */
+    public array $polledContacts = [];
+
     public ?MailImportRefused $refuseToBegin = null;
 
     public int $expiresInSeconds = 900;
@@ -63,7 +69,7 @@ final class FakeMailImportSource implements MailImportSource
         return MailImportSources::MICROSOFT_365;
     }
 
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false): MailImportSignIn
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false): MailImportSignIn
     {
         if ($this->refuseToBegin !== null) {
             throw $this->refuseToBegin;
@@ -71,11 +77,12 @@ final class FakeMailImportSource implements MailImportSource
         $code = sprintf('FAKE-%04d', count($this->handles) + 1);
         $this->apps[$code] = $app;
         $this->archives[$code] = $archive;
+        $this->contacts[$code] = $contacts;
         $this->handles[$code] = 'device-' . bin2hex(random_bytes(16));
         return new MailImportSignIn($code, self::URI, $this->clock->now()->modify("+{$this->expiresInSeconds} seconds"), $this->handles[$code]);
     }
 
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false): ?MailImportGrant
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false): ?MailImportGrant
     {
         $code = array_search($handle, $this->handles, true);
         if ($code === false) {
@@ -84,6 +91,7 @@ final class FakeMailImportSource implements MailImportSource
         $this->polled[] = $code;
         $this->polledApps[] = $app;
         $this->polledArchives[] = $archive;
+        $this->polledContacts[] = $contacts;
         $answer = $this->answers[$code] ?? null;
         if ($answer instanceof \Throwable) {
             throw $answer;

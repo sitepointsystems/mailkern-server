@@ -24,15 +24,16 @@ interface MailImportSource
 
     /**
      * Start a sign-in, with the tenant's own app or, null, the mail server's (#1095). $archive is a sign-in for an
-     * import that reads the Online Archive too (#1117): it asks the permission that finds the archive as well. Throws
+     * import that reads the Online Archive too (#1117): it asks the permission that finds the archive as well.
+     * $contacts is one for an import that brings the contacts too (#1147): it asks Contacts.Read as well. Throws
      * MailImportRefused when the source refuses to start one.
      */
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false): MailImportSignIn;
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false): MailImportSignIn;
 
     /**
-     * Whether the person approved the sign-in started with $handle, $app and $archive: null while they have not yet,
+     * Whether the person approved the sign-in started with $handle, $app, $archive and $contacts: null while they have not yet,
      * the grant when they have. Throws MailImportRefused when they declined, the code expired, an administrator has to
      * consent first (admin_consent_required), or the source refuses it otherwise.
      */
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false): ?MailImportGrant;
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false): ?MailImportGrant;
 }

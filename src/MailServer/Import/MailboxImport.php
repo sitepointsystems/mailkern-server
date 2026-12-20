@@ -12,7 +12,8 @@ use Mailkern\Kernel\Time;
 /**
  * An import of mail into a mailbox as the resource shows it (M8.5): its source, its state, the sign-in code while one
  * is waiting, and its progress, with the Online Archive's messages apart (#1117: archive_messages, of messages). Never the sealed sign-in handle or refresh token: token_held only says whether one is
- * kept.
+ * kept. brings is what it brings (#1147 S4: mail, and contacts), and progress.contacts the contacts' counts, null for
+ * an import that does not bring them.
  */
 final readonly class MailboxImport
 {
@@ -59,12 +60,23 @@ final readonly class MailboxImport
         public bool $includeArchive = false,
         /** #1117: how many of $messagesImported came from the Online Archive. */
         public int $archiveMessagesImported = 0,
+        /** @var list<string> #1147 S4: what the import brings (ImportKinds), the mail always. */
+        public array $brings = [ImportKinds::MAIL],
+        /** @var array<string, array{imported: int, left_out: int}> #1147 S4: the counts of each kind besides the mail. */
+        public array $kindCounts = [],
     ) {
+    }
+
+    /** Whether the import brings $kind (ImportKinds). */
+    public function brings(string $kind): bool
+    {
+        return in_array($kind, $this->brings, true);
     }
 
     /** @param array<string, mixed> $row */
     public static function fromRow(array $row): self
     {
+        $brings = ImportKinds::fromColumn($row['brings'] ?? null);
         return new self(
             (int) $row['id'],
             (string) $row['public_id'],
@@ -93,6 +105,8 @@ final readonly class MailboxImport
             $row['ended_at'] === null ? null : (string) $row['ended_at'],
             (bool) ($row['include_archive'] ?? false),
             (int) ($row['archive_messages_imported'] ?? 0),
+            $brings,
+            ImportKinds::countsFromColumn($row['kind_counts'] ?? null, $brings),
         );
     }
 
@@ -119,6 +133,7 @@ final readonly class MailboxImport
             ] : null,
             'source_account' => $this->sourceAccount,
             'include_archive' => $this->includeArchive,
+            'brings' => $this->brings,
             'token_held' => $this->tokenHeld,
             'progress' => [
                 'folders_total' => $this->foldersTotal,
@@ -127,6 +142,7 @@ final readonly class MailboxImport
                 'archive_messages' => $this->archiveMessagesImported,
                 'bytes' => $this->bytesImported,
                 'errors' => $this->errors,
+                'contacts' => $this->kindCounts[ImportKinds::CONTACTS] ?? null,
             ],
             'last_error' => $this->lastError,
             'version' => $this->version,
