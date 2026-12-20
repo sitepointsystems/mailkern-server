@@ -10,6 +10,7 @@ use Mailkern\Db\Page;
 use Mailkern\Kernel\Clock;
 use Mailkern\Kernel\Ids;
 use Mailkern\Kernel\Json;
+use Mailkern\MailServer\MailChangeRecorder;
 use Mailkern\Tenancy\Actor;
 
 /**
@@ -20,8 +21,15 @@ final class AuditLog
 {
     public const string PREFIX = 'aud';
 
-    public function __construct(private readonly Connection $db, private readonly Clock $clock)
-    {
+    /**
+     * @param ?MailChangeRecorder $mailChanges the mail server's change feed (#1548): told of every action, in its
+     *        transaction, so a change mk-mail caches an answer about is in the feed with it
+     */
+    public function __construct(
+        private readonly Connection $db,
+        private readonly Clock $clock,
+        private readonly ?MailChangeRecorder $mailChanges = null,
+    ) {
     }
 
     /** @param array<string, mixed> $detail */
@@ -41,6 +49,7 @@ final class AuditLog
             'detail' => Json::encode((object) $detail),
             'created_at' => $this->db->now(),
         ]);
+        $this->mailChanges?->changed($tenantId, $action, $targetType, $targetPublicId, $detail);
     }
 
     /**
