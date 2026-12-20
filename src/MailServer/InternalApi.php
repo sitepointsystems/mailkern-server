@@ -77,6 +77,8 @@ final class InternalApi
         private readonly ?AiJmap $ai = null,
         /** The change feed (#1548): what changed, for mk-mail to drop its cached answers. */
         private readonly ?MailChanges $changes = null,
+        /** The copy rules between a mailbox's calendars over its JMAP session (#1144 S2); null where it is not wired. */
+        private readonly ?CalendarCopyRuleJmap $copyRules = null,
     ) {
         if (strlen($token) < self::MIN_TOKEN || preg_match('/^[\x21-\x7e]+$/', $token) !== 1) {
             throw new ConfigException('MAILSERVER_SERVICE_TOKEN must be at least ' . self::MIN_TOKEN . ' printable characters without spaces (generate with: openssl rand -hex 32).');
@@ -145,6 +147,7 @@ final class InternalApi
                 'capability' => $this->ai?->capability($this->jmapMailbox($b->mailbox, 'may_not_use_ai', 'This mailbox may not use AI assist.')),
             ])->withHeader('Cache-Control', 'no-store')),
             'internalAiCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalAiCall', fn (\stdClass $b): Response => $this->aiCall($b), self::MAX_AI_BODY),
+            'internalCalendarCopyRulesCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalCalendarCopyRulesCall', fn (\stdClass $b): Response => $this->copyRulesCall($b)),
             'internalLinkedAccountsPull' => fn (Request $r, array $p): Response => Response::json(200, ['linked_accounts' => $this->linkedPull?->listed() ?? []]),
             'internalLinkedAccountSecret' => fn (Request $r, array $p): Response => $this->linkedSecret((string) $p['id']),
             'internalDomainIconKey' => fn (Request $r, array $p): Response => $this->domainIconKey((string) $p['tenant']),
@@ -285,6 +288,20 @@ final class InternalApi
         $owner = $this->jmapMailbox($b->mailbox, 'may_not_use_ai', 'This mailbox may not use AI assist.');
         $args = json_decode((string) json_encode($b->arguments), true);
         return Response::json(200, $this->ai->call($owner, (string) $b->method, is_array($args) ? $args : []));
+    }
+
+    /**
+     * A copy rules method of a mailbox's own JMAP session (#1144 S2): the mailbox is checked as for linked accounts, then
+     * it is the actor and reaches its own rules only.
+     */
+    private function copyRulesCall(\stdClass $b): Response
+    {
+        if ($this->copyRules === null) {
+            return Problem::response(404, 'unavailable', 'Not available', 'This installation has no calendar copy rules.');
+        }
+        $owner = $this->jmapMailbox($b->mailbox, 'may_not_use_calendars', 'This mailbox may not keep calendar copy rules.');
+        $args = json_decode((string) json_encode($b->arguments), true);
+        return Response::json(200, $this->copyRules->call($owner, (string) $b->method, is_array($args) ? $args : []));
     }
 
     /**

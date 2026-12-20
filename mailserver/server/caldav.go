@@ -189,6 +189,7 @@ var (
 	_ pim.CalendarImporter = (*caldav.Server)(nil)
 	_ pim.ContactImporter  = (*carddav.Contacts)(nil)
 	_ pim.Todos            = (*caldav.Server)(nil) // the todos too (#1080)
+	_ pim.CopyRules        = (*caldav.Server)(nil) // the copy rules (#1144 S2)
 )
 
 // pimAPI is the internal API for the mailboxes' calendars, contacts and notes (M7.7 and #741, package pim), mounted

@@ -20,9 +20,11 @@ import (
 )
 
 // Copy rules between two calendars of one account (work item #1144, slice S1): the engine that copies the events of
-// one calendar into another, so the busy time of one shows in the other. There is no provider here and nothing that
-// runs a rule by itself yet: the rules are given by the caller (the control plane, JMAP and MCP keep them from slice
-// S2), and SyncCopyRule brings the copies of one rule in line with their originals.
+// one calendar into another, so the busy time of one shows in the other. There is no provider here: the rules are
+// given by the caller (the control plane keeps them since slice S2, and hands each active one to mk-mail's internal
+// call calendars/copy-rules/run after a change and every 5 minutes), and SyncCopyRule brings the copies of one rule in
+// line with their originals. A direction a rule no longer has loses its copies at its next run, and RemoveCopyRule
+// takes every copy of a rule that is removed.
 //
 //   - A rule is between two calendars A and B of one account: one way (A to B or B to A) or both ways, and a detail
 //     level. Busy only (the default) copies an event as "Busy" with its times and nothing else; whole event adds
@@ -307,14 +309,88 @@ func (s *Server) SyncCopyRule(acc Account, r CopyRule) (CopyReport, error) {
 	if r.Direction != CopyAToB {
 		lanes = append(lanes, lane{b, a})
 	}
+	keep := map[string]bool{}
 	for _, l := range lanes {
+		keep[laneKey(r.ID, l.from.ID, l.to.ID)] = true
 		lr, err := s.copyLane(acc, cals, r, l.from, l.to, links, win)
 		rep = rep.add(lr)
 		if err != nil {
 			return rep, err
 		}
 	}
-	return rep, nil
+	// a direction the rule no longer has (it was both ways, or the other way): its copies go (slice S2)
+	n, err := s.dropLanes(mb, cals, links, func(key string, l *copyLane) bool { return l.Rule == r.ID && !keep[key] })
+	rep.Removed += n
+	return rep, err
+}
+
+// RemoveCopyRule removes every copy the rule made, in each direction, and its links (work item #1144, slice S2: a
+// rule removed takes its copies with it). The originals are not touched. A rule that made none removes nothing.
+func (s *Server) RemoveCopyRule(acc Account, ruleID string) (int, error) {
+	if !acc.Mailbox.Valid() {
+		return 0, errors.New("caldav: the account's ids are not valid")
+	}
+	if !store.ValidStoreID(ruleID) {
+		return 0, ErrBadRule
+	}
+	if !s.take(acc.Mailbox) {
+		return 0, ErrBusy
+	}
+	defer s.release(acc.Mailbox)
+	mb := acc.Mailbox
+	defer s.st.lock(mb)()
+	cals, err := s.st.calendars(mb)
+	if err != nil {
+		return 0, err
+	}
+	links, err := s.st.copies(mb)
+	if err != nil {
+		return 0, err
+	}
+	return s.dropLanes(mb, cals, links, func(_ string, l *copyLane) bool { return l.Rule == ruleID })
+}
+
+// dropLanes removes the copies of the lanes that match, from whatever calendar of the account holds them, and their
+// links. The caller holds the account's lock.
+func (s *Server) dropLanes(mb store.Mailbox, cals *calendarList, links *copyMap, match func(string, *copyLane) bool) (int, error) {
+	var keys []string
+	for key, l := range links.Lanes {
+		if match(key, l) {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	slices.Sort(keys)
+	removed := 0
+	for _, c := range cals.Calendars {
+		idx, err := s.st.index(mb, c.ID, s.cfg.MaxObjects)
+		if err != nil {
+			return removed, err
+		}
+		var names []string
+		for name, o := range idx.Objects {
+			for _, key := range keys {
+				if strings.HasPrefix(o.UID, lanePrefix(key)) {
+					names = append(names, name)
+					break
+				}
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		slices.Sort(names)
+		if err := s.commitCopies(mb, c, idx, nil, names); err != nil {
+			return removed, err
+		}
+		removed += len(names)
+	}
+	for _, key := range keys {
+		delete(links.Lanes, key)
+	}
+	return removed, s.st.writeCopies(mb, links)
 }
 
 // copySettings is what of a rule shapes a copy, seen from acc.
