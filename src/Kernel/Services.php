@@ -1083,7 +1083,7 @@ final class Services
 
     public function audit(): AuditLog
     {
-        return new AuditLog($this->db(), $this->clock);
+        return new AuditLog($this->db(), $this->clock, new \Mailkern\MailServer\MailChangeRecorder($this->db(), $this->mailChanges()));
     }
 
     public function confirmTokens(): ConfirmTokens

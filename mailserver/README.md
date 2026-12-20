@@ -445,6 +445,16 @@ People, API keys and MCP manage them as the resources `mail_domains.*` and `mail
 - **The DNS** (`dnsq`): `System` is Go's resolver (`PreferGo`) with the system's settings; `ErrNotFound` (no such name or no answer, a void lookup) is told apart from `ErrTemporary`. At most 100 answers and 64 KiB of TXT per question. `Zone` is a fake zone with a lookup count for the tests.
 - **In `mk-mail`:** on port 25 only, at MAIL FROM. The result is logged (`smtp spf`), counted (`spf_<result>`), kept in the spool envelope (`spf`), and written at delivery as `Authentication-Results` and `Received-SPF`; any `Authentication-Results` under our host name is removed from such mail. Nothing is refused on SPF yet: that is the tenant policy of the verdict slice.
 
+## Reverse DNS and blocklists at connect (`internal/rdns`, `internal/dnsbl`, #1554)
+
+`docs/MAILSERVER.md` section 4, stages 2 and 3, and "Connect-time checks (as built, #1554)". Port 25 only; submission makes no lookup.
+
+- **Never in the greeting's path:** both start at accept in their own goroutines (`smtpd/conncheck.go`). The session waits for an answer only at HELO, at RCPT (a reject) and at the end of DATA (the scores), and then at most 3 s (reverse DNS) or 4 s (everything) from accept; past that it is `temperror`, which never scores or refuses.
+- **Reverse DNS** (`rdns.Checker`): PTR in 2 s, then A or AAAA of up to 3 names in parallel in 1 s; `pass`, `mismatch`, `none`, `temperror`. Cached 1 hour (pass, mismatch) or 15 minutes (none), at most 100,000 IPs. `MK_MAIL_RDNS_POLICY`: `score` (default; rules `rdns_none` +1.0, `rdns_mismatch` +0.5), `log`, or `reject_none` (`550 5.7.25` at RCPT, postmaster@ still taken). The HELO rules `helo_is_our_name` +2.5 (our host name or address, from another host) and `helo_not_fqdn` +0.5 score whatever the policy.
+- **Blocklists** (`dnsbl.Checker`): `MK_MAIL_DNSBL=zone=log|score:<points>|reject,...`, at most 8, empty by default; `MK_MAIL_DNSBL_RESOLVER=<ip:port>` for a resolver of the operator's own (`dnsq.NewSystemAt`, the standard library's resolver with its own `Dial`). A bad setting stops the daemon. Only `127.0.0.0/8` answers list; `127.255.255.252/.254/.255` are errors with an alarm. Cached 15 minutes, errors never. A reject is `550 5.7.1` at RCPT, except for postmaster@ and a sender the recipient allows; a score is a `dnsbl_<zone>` hit.
+- **The cap:** `dnsq.Limit` keeps at most 200 connect-time lookups in flight (the lists' resolver shares it through `Also`); a lookup past it fails at once with `ErrBusy` and is counted.
+- **Trace and health:** the `rdns` and `dnsbl` events, and the `helo` event's `is_ip_literal`, `fqdn`, `our_name`, `matches_rdns`; `/healthz` `dnscheck` and `dnsbl`; the counters `rdns_<result>`, `refused_rdns_none`, `dnsbl_listed`, `refused_dnsbl`. Fuzz targets `FuzzParseDNSBL` and `FuzzReadAnswer`.
+
 ## DMARC (`internal/dmarc`, M1.10)
 
 `docs/MAILSERVER.md` section 4, stage 8. RFC 9989, the revision of RFC 7489, from the standard library.

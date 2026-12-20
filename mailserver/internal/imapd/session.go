@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -94,6 +95,9 @@ type session struct {
 	throttled    bool      // the session has been slowed down once, and that was logged
 
 	tr *trace.Trace // the connection's trace for the session's own events (junk.go), made on first use
+
+	revoked    atomic.Bool // its login was revoked (revoke.go): the next read says BYE
+	unregister func()      // removes it from the open sessions; nil before login
 }
 
 func newSession(ctx context.Context, srv *Server, conn net.Conn, trace string, remote netip.AddrPort, key netip.Prefix, hasIP bool) *session {
@@ -135,6 +139,12 @@ func (s *session) serve() {
 		} else {
 			_ = s.conn.SetReadDeadline(s.srv.now().Add(s.srv.cfg.IdleTimeout))
 		}
+		if s.revoked.Load() { // revoked while a command ran: the deadline just set would not wake the read
+			s.byeRevoked()
+			_ = s.flush()
+			s.state = stateLogout
+			continue
+		}
 		line, err := r.read()
 		if err == nil || errors.Is(err, errAppendData) {
 			s.throttle()
@@ -167,6 +177,8 @@ func (s *session) readFailed(partial []byte, err error) bool {
 	case s.ctx.Err() != nil:
 		s.srv.counts.add(CountShutdown)
 		s.untagged("BYE Server shutting down")
+	case s.revoked.Load():
+		s.byeRevoked()
 	case errors.As(err, &ne) && ne.Timeout() || errors.Is(err, os.ErrDeadlineExceeded):
 		if s.state == stateNotAuth {
 			s.srv.counts.add(CountLoginTimeout)
@@ -672,6 +684,7 @@ func (s *session) login(tag, user, pass string) {
 	}
 	s.srv.counts.add(CountLoggedIn)
 	s.account, s.handle, s.state, s.accountTaken = acc, h, stateAuth, true
+	s.register(pass)
 	s.srv.log.Info("imap login", s.logAttrs("account", acc.Address, "tenant", acc.Tenant)...)
 	s.tagged(tag, "OK", "[CAPABILITY "+s.capabilities()+"] Logged in")
 }

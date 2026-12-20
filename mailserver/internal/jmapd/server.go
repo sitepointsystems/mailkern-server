@@ -63,6 +63,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/caldav"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/carddav"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/training"
@@ -104,6 +105,7 @@ type Server struct {
 	store       *store.Store
 	log         *slog.Logger
 	logins      *loginCache
+	open        *sessions.Registry // the event-source streams as open sessions (#1548 S5); nil keeps none
 	sources     *failures[netip.Prefix]
 	accounts    *failures[[sha256.Size]byte]
 	names       hmacKey

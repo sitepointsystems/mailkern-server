@@ -161,6 +161,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/delivery"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/directory"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dmarc"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsbl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsq"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/erasure"
@@ -172,10 +173,12 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/imap"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/pop3d"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/quarantine"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/relay"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reportin"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reports"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/retention"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spam"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spf"
@@ -205,6 +208,9 @@ const (
 	envServiceToken     = "MAILSERVER_SERVICE_TOKEN"
 	envReportsInDir     = "MK_MAIL_REPORTS_IN_DIR"
 	envSearchMemory     = "MK_MAIL_SEARCH_MEMORY"
+	envRDNSPolicy       = "MK_MAIL_RDNS_POLICY"
+	envDNSBL            = "MK_MAIL_DNSBL"
+	envDNSBLResolver    = "MK_MAIL_DNSBL_RESOLVER"
 	off                 = "off"
 )
 
@@ -213,6 +219,10 @@ const (
 // system's resolver, through the Go resolver and /etc/resolv.conf. The tests set a fixed zone, so they never ask
 // the internet.
 var receivingDNS dnsq.Resolver = dnsq.NewSystem(0)
+
+// maxConnectLookups is the most connect-time lookups (reverse DNS, #1554) in flight at once; past it a connection's
+// checks are temperror and counted in /healthz dnscheck.skipped.
+const maxConnectLookups = 200
 
 // spoolConfig reads the spool's settings from the environment; Validate holds them to their ceilings.
 func spoolConfig(getenv func(string) string, maxMessageSize int64) (spool.Config, error) {
@@ -564,7 +574,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 
 	var smtpServer *smtpd.Server
 	var smtpLn net.Listener
-	var spoolStatus, deliveryStatus func() any
+	var spoolStatus, deliveryStatus, dnscheckStatus, dnsblStatus func() any
 	var agent *delivery.Agent
 	var mail mailSetup
 	var smtpRecipients smtpd.Recipients // SMTP's, for submission too
@@ -646,6 +656,42 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		srv.SetSPF(spf.Checker{DNS: receivingDNS})
 		srv.SetDKIM(smtpd.DKIMWithDNS{DNS: receivingDNS})
 		srv.SetDMARC(dmarc.Checker{DNS: receivingDNS})
+		// The connect-time checks (#1554): reverse DNS at accept, beside the session, with at most
+		// maxConnectLookups lookups in flight.
+		rdnsPolicy, err := smtpd.ParseRDNSPolicy(getenv(envRDNSPolicy))
+		if err != nil {
+			log.Error("the reverse DNS policy is not valid", "error", err.Error())
+			return 1
+		}
+		connectDNS := dnsq.Limit(receivingDNS, maxConnectLookups)
+		rdnsChecker := rdns.New(connectDNS)
+		srv.SetRDNS(rdnsChecker, rdnsPolicy)
+		dnscheckStatus = func() any {
+			return map[string]any{"rdns_policy": string(rdnsPolicy), "skipped": connectDNS.Skipped(), "rdns_cached": rdnsChecker.Len()}
+		}
+		// The platform's blocklists (MK_MAIL_DNSBL, none by default), asked through their own resolver when
+		// MK_MAIL_DNSBL_RESOLVER names one (a list's terms may ask for a resolver of the operator's own), under the
+		// same cap on lookups in flight.
+		lists, err := dnsbl.Parse(getenv(envDNSBL))
+		if err != nil {
+			log.Error("the blocklist setting is not valid", "setting", envDNSBL, "error", err.Error())
+			return 1
+		}
+		if len(lists) > 0 {
+			listDNS := connectDNS
+			if at := strings.TrimSpace(getenv(envDNSBLResolver)); at != "" {
+				own, err := dnsq.NewSystemAt(at, dnsbl.ZoneBudget)
+				if err != nil {
+					log.Error("the blocklist resolver is not valid", "setting", envDNSBLResolver, "error", err.Error())
+					return 1
+				}
+				listDNS = connectDNS.Also(own)
+			}
+			blChecker := dnsbl.New(lists, listDNS)
+			srv.SetDNSBL(blChecker)
+			dnsblStatus = func() any { return blChecker.Status() }
+			log.Info("blocklists on", "zones", len(lists))
+		}
 		if err := srv.SetSpam(spam.DefaultThresholds); err != nil {
 			log.Error("the spam thresholds are not valid", "error", err.Error())
 			return 1
@@ -936,6 +982,20 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		closeMail()
 		return 1
 	}
+	// The open sessions (#1548 S5): with the control plane, its change feed ends the ones whose login it revoked.
+	var openSessions *sessions.Registry
+	if mail.client != nil {
+		openSessions = sessions.New()
+		for _, l := range imaps {
+			l.server.SetSessions(openSessions)
+		}
+		for _, l := range pops {
+			l.server.SetSessions(openSessions)
+		}
+		if jmap != nil {
+			jmap.server.SetSessions(openSessions)
+		}
+	}
 	v := version.String()
 	addrs := listening{Internal: ln.Addr().String()}
 	if smtpLn != nil {
@@ -1184,10 +1244,38 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	} else {
 		close(scannerDone)
 	}
+	// The control plane's change feed (#1548): every 5 s, the cached answers a change names are dropped, in the
+	// client and in the JMAP and DAV login caches, and the open sessions whose login it revoked end (S5).
+	feedDone := make(chan struct{})
+	var feedStatus func() any
+	if mail.client != nil {
+		hooks := &feedListeners{}
+		if jmap != nil {
+			hooks.add(jmap.server)
+		}
+		if cal != nil {
+			hooks.add(cal.guard)
+		}
+		if card != nil {
+			hooks.add(card.guard)
+		}
+		revoke := newRevoker(openSessions, mail.client, log)
+		feed := controlplane.NewPoller(mail.client, log, hooks, revoke)
+		feedStatus = func() any { return feed.Status() }
+		go func() {
+			defer close(feedDone)
+			revoked := make(chan struct{})
+			go func() { revoke.run(ctx); close(revoked) }()
+			defer func() { <-revoked }()
+			feed.Run(ctx)
+		}()
+	} else {
+		close(feedDone)
+	}
 	if ready != nil {
 		ready <- addrs
 	}
-	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus}
+	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus, DNSCheck: dnscheckStatus, DNSBL: dnsblStatus}
 	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
 	// is left of erasures from before it (#1573); both go on after a restart.
 	eraseDone := make(chan struct{})
@@ -1227,6 +1315,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	<-importsDone
 	<-pullDone
 	<-iconsDone
+	<-feedDone
 	<-eraseDone
 	<-indexerDone
 	<-scannerDone

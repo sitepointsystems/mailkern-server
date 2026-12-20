@@ -109,6 +109,18 @@ func (d *Directory) SenderVirusPolicy(ctx context.Context, address string) (scan
 	return m.VirusSent, true
 }
 
+// SubjectTag is the subject tag of the recipient's tenant (#1555), from the same cached answer as Lookup's, for the
+// delivery of a copy whose verdict is tag; empty when it has none or the recipient cannot be looked up now.
+func (d *Directory) SubjectTag(recipient string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
+	defer cancel()
+	m, err := d.recipient(ctx, strings.ToLower(recipient))
+	if err != nil {
+		return ""
+	}
+	return m.SubjectTag
+}
+
 // SenderLists are the recipient's mailbox's and tenant's allow and block lists (M1.11 part 3), from the same cached
 // answer as Lookup's; false when the recipient cannot be looked up now, and the server then applies none.
 func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, bool) {

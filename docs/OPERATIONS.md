@@ -175,6 +175,20 @@ mk-mail's `/healthz` on its internal port reports the listeners, the spool, the 
 
 The virus scanner, `clamav` (docs/VIRUS-SCANNING.md), is used by mk-mail once `MK_MAIL_SCAN_ADDR` is set (`tcp://clamav:3310`), for mail received on port 25. **From then on mail depends on it:** while clamd is away, mail to every tenant that scans and defers (the default) is answered `451` and waits at its senders. To let mail through without it, empty `MK_MAIL_SCAN_ADDR` and redeploy mk-mail. `docker ps` shows it `healthy` about a minute after a start. When clamd or freshclam ends (a crash, or running out of memory), the container ends with it and Docker starts it again (#1183). Mail is deferred meanwhile, for the half minute to a minute clamd takes to load its signatures, and the container's restart count goes up by one. A count that keeps rising is a scanner that cannot stay up: its log says which daemon ended (`mailkern-start: clamd ended`). When it stays `unhealthy` with both daemons running, clamd is up but not answering: restart the `clamav` container. Its volume, `clamav-db`, holds only signatures, which are fetched again; it needs no backup.
 
+### Reverse DNS and blocklists (#1554)
+
+mk-mail checks each port 25 client's reverse DNS and, when lists are set, asks DNS blocklists about it (`docs/MAILSERVER.md` section 4, "Connect-time checks"). A slow or broken DNS never costs mail: an error never scores or refuses.
+
+- **Reverse DNS** is on by default and only scores. `MK_MAIL_RDNS_POLICY=log` turns the scores off; `reject_none` refuses clients without reverse DNS at RCPT (`550 5.7.25`). Before choosing `reject_none`, look for a while at the mail traces' `rdns` events with the result `none` (the admin UI's trace pages; refused connections are in `mail_connection_events`): some small but legitimate senders have no PTR record.
+- **Blocklists** are off by default. `MK_MAIL_DNSBL` names them, for example `bl.example.org=score:3.0,other.example.net=reject`. Each list's terms must be read before it is turned on:
+  - **Spamhaus** asks commercial mail services for a paid data feed subscription, and its free mirrors refuse queries sent through big public resolvers. Turning it on is a cost, so it is the owner's decision (R3).
+  - **SpamCop** names no fee, and itself advises scoring listed mail, not refusing it. Use `score:`.
+  - **Barracuda**: its terms were not verified; read them first.
+- **The resolver:** without `MK_MAIL_DNSBL_RESOLVER` the lists are asked through the container's resolver, like SPF and DKIM. A list that refuses public resolvers answers `127.255.255.254`. mk-mail then counts the answer as an error, not a listing, and shows an `alarm` for the zone on `/healthz` `dnsbl`. Point `MK_MAIL_DNSBL_RESOLVER=<ip:port>` at a recursive resolver of your own to fix it.
+- **The counters:** `/healthz` `dnsbl` shows each zone's `queries_today` (UTC), which is the volume a list's terms speak of. `dnscheck.skipped` counts the lookups skipped because 200 were already in flight; a rising count means the DNS is slow.
+- **Undo:** empty `MK_MAIL_DNSBL` (or set a list to `log`) and redeploy mk-mail. A setting that is not valid stops mk-mail at start, and its log says which one.
+- **Not passed yet:** the production compose file does not pass `MK_MAIL_RDNS_POLICY`, `MK_MAIL_DNSBL` or `MK_MAIL_DNSBL_RESOLVER` to mk-mail yet. Until it does, the defaults hold: reverse DNS scores, and no list is asked.
+
 ## Run the mail server where the standard ports are taken
 
 For a server where another program already holds ports 25, 465, 587 and 993, such as a staging environment on a host that runs another mail server. Mail apps then reach Mailkern's mail server (`mk-mail`) on other ports of the same address. Production's go-live on the standard ports is a separate step (work item #369).

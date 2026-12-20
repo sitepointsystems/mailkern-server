@@ -557,6 +557,34 @@ func TestTheSenderRulesDecode(t *testing.T) {
 	}
 }
 
+// The tenant's subject tag in the answer (#1555): null or absent is none; one mk-mail could not put in a Subject
+// makes the answer unusable.
+func TestTheSubjectTagDecodes(t *testing.T) {
+	base := string(fixture(t, "mailbox.json"))
+	const field = `"subject_tag": "[SPAM]",`
+	if !strings.Contains(base, field) {
+		t.Fatal("the fixture's subject_tag changed")
+	}
+	if m, err := DecodeMailbox([]byte(base)); err != nil || m.SubjectTag != "[SPAM]" {
+		t.Fatalf("%q %v", m.SubjectTag, err)
+	}
+	for _, none := range []string{`"subject_tag": null,`, ``} {
+		if m, err := DecodeMailbox([]byte(strings.Replace(base, field, none, 1))); err != nil || m.SubjectTag != "" {
+			t.Fatalf("%q: %q %v", none, m.SubjectTag, err)
+		}
+	}
+	for _, bad := range []string{`""`, `" [SPAM]"`, `"[SPAM] "`, `"` + strings.Repeat("x", 33) + `"`, `"[SP\nAM]"`, `"[SPÄM]"`, `5`, `["[SPAM]"]`} {
+		if _, err := DecodeMailbox([]byte(strings.Replace(base, field, `"subject_tag": `+bad+`,`, 1))); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+	for tag, ok := range map[string]bool{"[SPAM]": true, "x": true, strings.Repeat("x", 32): true, "a b": true, "": false, " a": false, "a\t": false} {
+		if spam.ValidSubjectTag(tag) != ok {
+			t.Errorf("%q", tag)
+		}
+	}
+}
+
 // The mailbox's aliases in the answer (M5.2b): at most MaxAliases distinct lower-case addresses; absent or null from
 // an older control plane: none.
 func TestTheAliasesDecode(t *testing.T) {

@@ -3736,6 +3736,11 @@ paths:
         verified sending domain of the tenant, or no report could go out: without one the answer is 409
         `sending_not_set_up` and the switch stays off (work item #709). Turning it off is always allowed.
 
+        subject_tag (#1555), such as `[SPAM]`, is put in front of the Subject of each copy the policy tags (stored in
+        Junk), when it is delivered; null, the default, leaves subjects as they are. A subject that already starts with
+        the tag keeps it once. The tag is added after DKIM was checked, so the signature check of the message is not
+        affected, and the result stays in Authentication-Results. Held, accepted and refused mail is never tagged.
+
         quarantine_digest daily or weekly gives each mailbox, after each whole UTC day or ISO week (Monday to Sunday) in
         which mail for it was held in quarantine, a plain-text digest of the messages from then that are still held:
         when, the From address and envelope sender, the subject (made harmless: no link a mail program would make),
@@ -5911,7 +5916,7 @@ components:
         trace_id: { type: string, description: "The connection's id for its own events, the message's for the rest" }
         seq: { type: integer, minimum: 1, description: "Order within its trace id; the delivery's events are numbered from 1048576, a release from 2097152, a user's Junk or Not-junk action from 4194304" }
         at: { type: string, format: date-time, description: "The mail server's clock, UTC" }
-        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded] }
+        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded, rdns, dnsbl] }
         address: { type: [string, "null"], description: "The one address the event is about; null for the null sender and events about none" }
         data: { type: object, description: "The event's fields as the mail server recorded them (docs/MAILSERVER.md, section 3); no address and no message body" }
     SpamThreshold:
@@ -5919,16 +5924,23 @@ components:
       minimum: 0.1
       maximum: 999.9
       description: "Points, at most one decimal; null when the outcome is off"
+    SpamSubjectTag:
+      type: [string, "null"]
+      minLength: 1
+      maxLength: 32
+      pattern: '^[!-~]([ -~]{0,30}[!-~])?$'
+      description: "Text put in front of the Subject of mail the policy tags as spam, such as [SPAM]: 1 to 32 printable ASCII characters without a space at either end; null (the default) leaves the subject as it is"
     SpamPolicy:
       type: object
       additionalProperties: false
-      required: [object, tenant_id, tag, quarantine, reject, dmarc_reports, quarantine_digest, virus_scan, virus_action, virus_unscanned, virus_outbound, custom, version, updated_at, updated_by]
+      required: [object, tenant_id, tag, quarantine, reject, subject_tag, dmarc_reports, quarantine_digest, virus_scan, virus_action, virus_unscanned, virus_outbound, custom, version, updated_at, updated_by]
       properties:
         object: { type: string, enum: [spam_policy] }
         tenant_id: { type: string }
         tag: { $ref: "#/components/schemas/SpamThreshold" }
         quarantine: { $ref: "#/components/schemas/SpamThreshold" }
         reject: { $ref: "#/components/schemas/SpamThreshold" }
+        subject_tag: { $ref: "#/components/schemas/SpamSubjectTag" }
         dmarc_reports: { type: boolean, description: "Whether the tenant sends DMARC aggregate reports on the mail it received (off by default); see dmarc_reports.list" }
         quarantine_digest: { type: string, enum: ["off", daily, weekly], description: "How often each mailbox gets a digest of its held messages in its Inbox (off by default); see quarantine_digests.list" }
         virus_scan: { type: string, enum: ["on", "off"], description: "Whether received mail is scanned for viruses (on by default), when the server has a scanner" }
@@ -5947,6 +5959,7 @@ components:
         tag: { $ref: "#/components/schemas/SpamThreshold" }
         quarantine: { $ref: "#/components/schemas/SpamThreshold" }
         reject: { $ref: "#/components/schemas/SpamThreshold" }
+        subject_tag: { $ref: "#/components/schemas/SpamSubjectTag" }
         dmarc_reports: { type: boolean, description: "Turn DMARC aggregate reports out on or off" }
         quarantine_digest: { type: string, enum: ["off", daily, weekly], description: "Turn the quarantine digest off, or give it daily or weekly" }
         virus_scan: { type: string, enum: ["on", "off"], description: "Scan received mail for viruses, or not" }

@@ -36,6 +36,13 @@ type Input struct {
 	SPF        string // the SPF result; "" when it was not checked
 	// DMARCChecked: DMARCNone says no author domain had a policy; DMARCQuarantine that one failed under quarantine.
 	DMARCChecked, DMARCNone, DMARCQuarantine bool
+	// The connection's checks (#1554): the reverse DNS result ("none", "mismatch" score; "" when it was not checked
+	// or not scored, and "pass" or "temperror" never do), and the HELO name's.
+	RDNS        string
+	HeloOurName bool // the HELO names our own host or address, from outside
+	HeloNotFQDN bool // the HELO is neither a full domain name nor an address literal
+	// Extra are hits scored outside the rules: the blocklists set to score (#1554), one per list that lists the client.
+	Extra []Hit
 }
 
 // Rule is one test with its score.
@@ -68,6 +75,10 @@ var Rules = []Rule{
 		return s.in.SPF == "fail" && s.in.DMARCChecked && s.in.DMARCNone
 	}},
 	{"dmarc_quarantine", 50, "DMARC failed under the From domain's quarantine policy", func(s *scan) bool { return s.in.DMARCQuarantine }},
+	{"rdns_none", 10, "the client's IP has no reverse DNS", func(s *scan) bool { return s.in.RDNS == "none" }},
+	{"rdns_mismatch", 5, "no reverse DNS name of the client's IP resolves back to it", func(s *scan) bool { return s.in.RDNS == "mismatch" }},
+	{"helo_is_our_name", 25, "a client from outside named our own host or address in HELO", func(s *scan) bool { return s.in.HeloOurName }},
+	{"helo_not_fqdn", 5, "a HELO name that is not a full domain name or an address literal", func(s *scan) bool { return s.in.HeloNotFQDN }},
 }
 
 // Evaluate runs every rule. A read error of the message file is returned; the rules that ran are not.
@@ -84,6 +95,12 @@ func Evaluate(in Input) (Result, error) {
 		if s.err != nil {
 			return Result{}, s.err
 		}
+	}
+	for _, h := range in.Extra {
+		if len(r.Hits) < MaxHits {
+			r.Hits = append(r.Hits, h)
+		}
+		r.Score += h.Score
 	}
 	return r, nil
 }

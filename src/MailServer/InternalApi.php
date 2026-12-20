@@ -97,6 +97,8 @@ final class InternalApi
             // whether a store id is still known, before mk-mail erases anything under it (#1570)
             'internalStoreTenantKnown' => fn (Request $r, array $p): Response => $this->storeIdState((string) $p['store_tenant'], null),
             'internalStoreMailboxKnown' => fn (Request $r, array $p): Response => $this->storeIdState((string) $p['store_tenant'], (string) $p['store_mailbox']),
+            // which open sessions a credentials change ends (#1548 S5)
+            'internalMailboxCredentials' => fn (Request $r, array $p): Response => $this->credentials((string) $p['store_tenant'], (string) $p['store_mailbox']),
             'internalDkimKeys' =>fn (Request $r, array $p): Response => $this->dkimKeys((string) $p['domain']),
             'internalOutbound' => fn (Request $r, array $p): Response => $this->outbound($r),
             'internalReports' => fn (Request $r, array $p): Response => $this->reports($r),
@@ -427,6 +429,28 @@ final class InternalApi
             return Problem::response(404, 'unknown_store', 'Unknown store', 'No tenant has this mail store.');
         }
         return Response::json(200, $found);
+    }
+
+    /**
+     * What a mailbox's logins are now (#1548 S5): when its password last changed, and the selectors (the first group,
+     * kept in clear) of its app passwords. After a mailbox.credentials change mk-mail ends an open session that logged
+     * in before the password changed, or with an app password whose selector is gone. Never a hash; nothing is
+     * logged. 404 unknown_mailbox for a mailbox that is not live in a live tenant.
+     */
+    private function credentials(string $tenant, string $mailbox): Response
+    {
+        $id = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
+        $row = preg_match($id, $tenant) === 1 && preg_match($id, $mailbox) === 1 ? $this->db->row(
+            'SELECT m.id, m.password_changed_at FROM mailboxes m JOIN tenants t ON t.id = m.tenant_id'
+            . " WHERE t.mail_store_id = ? AND m.store_id = ? AND m.kind = 'user' AND m.deleted_at IS NULL AND t.deleted_at IS NULL",
+            [$tenant, $mailbox],
+        ) : null;
+        if ($row === null) {
+            return Problem::response(404, 'unknown_mailbox', 'Unknown mailbox', 'No live mailbox has this store id.');
+        }
+        $selectors = array_map('strval', $this->db->column('SELECT selector FROM mailbox_app_passwords WHERE mailbox_id = ? ORDER BY selector', [(int) $row['id']]));
+        $changed = new \DateTimeImmutable((string) $row['password_changed_at'], new \DateTimeZone('UTC'));
+        return Response::json(200, ['password_changed_at' => $changed->format('Y-m-d\TH:i:s.v\Z'), 'app_passwords' => $selectors])->withHeader('Cache-Control', 'no-store');
     }
 
     /** known or unknown (MailStoreErasures::storeIdKnown): an id any row still has is known. */

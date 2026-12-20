@@ -183,6 +183,35 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StoreIdState' }
+  /internal/v1/stores/{store_tenant}/mailboxes/{store_mailbox}/credentials:
+    get:
+      operationId: internalMailboxCredentials
+      summary: What a mailbox's logins are now
+      description: |
+        Work item #1548, slice S5: after a `mailbox.credentials` change in the feed, mk-mail asks this to know which
+        open sessions to end: one that logged in before `password_changed_at`, or with an app password whose selector
+        (its first group, kept in clear) is no longer in `app_passwords`. Never a hash. 404 `unknown_mailbox` for a
+        mailbox that is not live in a live tenant (mk-mail then ends its sessions). Nothing here is logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, maxLength: 36 } }
+        - { name: store_mailbox, in: path, required: true, schema: { type: string, maxLength: 36 } }
+      responses:
+        '200':
+          description: When the password changed, and the app passwords' selectors.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [password_changed_at, app_passwords]
+                properties:
+                  password_changed_at: { type: string, format: date-time }
+                  app_passwords:
+                    type: array
+                    maxItems: 1000
+                    items: { type: string, pattern: '^[A-HJ-NP-Za-km-z2-9]{4}$' }
+        '404': { $ref: '#/components/responses/Problem' }
   /internal/v1/domains/{domain}:
     get:
       operationId: internalDomain
@@ -1660,8 +1689,17 @@ components:
     Mailbox:
       type: object
       additionalProperties: false
-      required: [address, tenant_id, mailbox_id, store, quota, protocols, state, accepts_mail, spam_policy, virus_policy, sender_rules, aliases]
+      required: [address, tenant_id, mailbox_id, store, quota, protocols, state, accepts_mail, spam_policy, subject_tag, virus_policy, sender_rules, aliases]
       properties:
+        subject_tag:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 32
+          pattern: '^[!-~]([ -~]{0,30}[!-~])?$'
+          description: |
+            #1555: the text mk-mail puts in front of the Subject of a copy whose own verdict is tag, such as [SPAM];
+            null when the tenant does not tag. mk-mail reads an answer without the field (a control plane before it)
+            as none, and refuses one it cannot use.
         aliases:
           type: array
           maxItems: 20

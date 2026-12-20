@@ -39,7 +39,18 @@ final readonly class SpamPolicy
         public string $virusAction = self::VIRUS_DEFAULTS['virus_action'],
         public string $virusUnscanned = self::VIRUS_DEFAULTS['virus_unscanned'],
         public string $virusOutbound = self::VIRUS_DEFAULTS['virus_outbound'],
+        /** The text put in front of the Subject of a copy whose verdict is tag (#1555), such as [SPAM]; null is off. */
+        public ?string $subjectTag = null,
     ) {
+    }
+
+    /** A subject tag (#1555): 1 to 32 printable ASCII characters, without a space at either end; mk-mail checks it again. */
+    public const string SUBJECT_TAG = '/^[\x21-\x7e](?:[\x20-\x7e]{0,30}[\x21-\x7e])?$/';
+
+    /** Whether $tag is a subject tag the policy may hold. */
+    public static function validSubjectTag(mixed $tag): bool
+    {
+        return is_string($tag) && preg_match(self::SUBJECT_TAG, $tag) === 1;
     }
 
     /** The virus policy's settings and what each may be. */
@@ -52,7 +63,7 @@ final readonly class SpamPolicy
     /** Their defaults (D15 to D18), the same as mk-mail's scan.DefaultPolicy and as the columns'. */
     public const array VIRUS_DEFAULTS = ['virus_scan' => 'on', 'virus_action' => 'reject', 'virus_unscanned' => 'defer', 'virus_outbound' => 'on'];
     /** Every field an update may give, as the messages name them. */
-    public const string FIELDS = 'tag, quarantine, reject, dmarc_reports, quarantine_digest, virus_scan, virus_action, virus_unscanned and virus_outbound';
+    public const string FIELDS = 'tag, quarantine, reject, subject_tag, dmarc_reports, quarantine_digest, virus_scan, virus_action, virus_unscanned and virus_outbound';
 
     /** The digest's frequencies (M6.4): off, after each whole UTC day, after each ISO week. */
     public const array DIGESTS = ['off', 'daily', 'weekly'];
@@ -75,7 +86,8 @@ final readonly class SpamPolicy
             (int) $row['version'], isset($row['updated_at']) ? (string) $row['updated_at'] : null, isset($row['updated_by_label']) ? (string) $row['updated_by_label'] : null,
             (bool) ($row['dmarc_reports'] ?? false),
             is_string($row['quarantine_digest'] ?? null) && in_array($row['quarantine_digest'], self::DIGESTS, true) ? $row['quarantine_digest'] : 'off',
-            $virus('virus_scan'), $virus('virus_action'), $virus('virus_unscanned'), $virus('virus_outbound'));
+            $virus('virus_scan'), $virus('virus_action'), $virus('virus_unscanned'), $virus('virus_outbound'),
+            self::validSubjectTag($row['subject_tag'] ?? null) ? (string) $row['subject_tag'] : null);
     }
 
     /**
@@ -83,9 +95,9 @@ final readonly class SpamPolicy
      * decimal, from 0.1 to 999.9, or null for off. One left out keeps its current value ($current, the defaults when
      * none is given); the result, all three, must rise where on. dmarc_reports (M5.6) is true or false, and also
      * keeps its value when left out, as do quarantine_digest (M6.4): off, daily or weekly, and the four virus
-     * settings (VIRUS).
+     * settings (VIRUS), and subject_tag (#1555): null for off, or 1 to 32 printable ASCII characters.
      *
-     * @return array{tag: ?int, quarantine: ?int, reject: ?int, dmarc_reports: bool, quarantine_digest: string, virus_scan: string, virus_action: string, virus_unscanned: string, virus_outbound: string} the thresholds in tenths
+     * @return array{tag: ?int, quarantine: ?int, reject: ?int, subject_tag: ?string, dmarc_reports: bool, quarantine_digest: string, virus_scan: string, virus_action: string, virus_unscanned: string, virus_outbound: string} the thresholds in tenths
      */
     public static function parse(mixed $body, ?self $current = null): array
     {
@@ -95,7 +107,7 @@ final readonly class SpamPolicy
         $current ??= self::defaults();
         $errors = [];
         foreach (array_keys($body) as $key) {
-            if (!in_array($key, self::OUTCOMES, true) && $key !== 'dmarc_reports' && $key !== 'quarantine_digest' && !array_key_exists($key, self::VIRUS)) {
+            if (!in_array($key, self::OUTCOMES, true) && $key !== 'dmarc_reports' && $key !== 'quarantine_digest' && $key !== 'subject_tag' && !array_key_exists($key, self::VIRUS)) {
                 $errors[] = ['pointer' => '/' . (is_string($key) ? $key : ''), 'code' => 'unknown_field', 'message' => 'Only ' . self::FIELDS . ' may be given.'];
             }
         }
@@ -108,6 +120,14 @@ final readonly class SpamPolicy
                 $virus[$key] = $body[$key];
             } else {
                 $errors[] = ['pointer' => "/$key", 'code' => 'enum', 'message' => "$key is $values[0] or $values[1]."];
+            }
+        }
+        $subjectTag = $current->subjectTag;
+        if (array_key_exists('subject_tag', $body)) {
+            if ($body['subject_tag'] === null || self::validSubjectTag($body['subject_tag'])) {
+                $subjectTag = $body['subject_tag'];
+            } else {
+                $errors[] = ['pointer' => '/subject_tag', 'code' => 'format', 'message' => 'subject_tag is null (off) or 1 to 32 printable ASCII characters without a space at either end, such as [SPAM].'];
             }
         }
         $digest = $current->quarantineDigest;
@@ -155,10 +175,11 @@ final readonly class SpamPolicy
         if ($errors !== []) {
             throw Failure::validation($errors);
         }
+        $out['subject_tag'] = $subjectTag;
         $out['dmarc_reports'] = $reports;
         $out['quarantine_digest'] = $digest;
         $out += $virus;
-        /** @var array{tag: ?int, quarantine: ?int, reject: ?int, dmarc_reports: bool, quarantine_digest: string, virus_scan: string, virus_action: string, virus_unscanned: string, virus_outbound: string} $out */
+        /** @var array{tag: ?int, quarantine: ?int, reject: ?int, subject_tag: ?string, dmarc_reports: bool, quarantine_digest: string, virus_scan: string, virus_action: string, virus_unscanned: string, virus_outbound: string} $out */
         return $out;
     }
 
@@ -199,6 +220,7 @@ final readonly class SpamPolicy
             'tag' => self::points($this->tag),
             'quarantine' => self::points($this->quarantine),
             'reject' => self::points($this->reject),
+            'subject_tag' => $this->subjectTag,
             'dmarc_reports' => $this->dmarcReports,
             'quarantine_digest' => $this->quarantineDigest,
             ...$this->virus(),

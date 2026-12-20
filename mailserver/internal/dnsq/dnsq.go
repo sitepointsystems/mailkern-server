@@ -66,6 +66,23 @@ func NewSystem(timeout time.Duration) *System {
 	return &System{r: &net.Resolver{PreferGo: true}, timeout: timeout}
 }
 
+// NewSystemAt is NewSystem asking only the DNS server at server ("ip:port"), over UDP and TCP as the lookup needs
+// (#1554, MK_MAIL_DNSBL_RESOLVER: the blocklists' own resolver). It is the standard library's resolver with its own
+// Dial, so it needs no other module.
+func NewSystemAt(server string, timeout time.Duration) (*System, error) {
+	ap, err := netip.ParseAddrPort(server)
+	if err != nil {
+		return nil, fmt.Errorf("dnsq: the DNS server %q is not an ip:port", server)
+	}
+	s := NewSystem(timeout)
+	addr := ap.String()
+	s.r.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, addr)
+	}
+	return s, nil
+}
+
 func (s *System) TXT(ctx context.Context, name string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()

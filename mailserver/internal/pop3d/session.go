@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
@@ -64,6 +65,9 @@ type session struct {
 	errors    int
 	tries     int // PASS attempts, for the end-of-session log line
 	retrieved int
+
+	revoked    atomic.Bool // its login was revoked (revoke.go): the next read ends it
+	unregister func()      // removes it from the open sessions; nil before login
 }
 
 // deadlineWriter sets the write deadline before every write, so a long RETR may take as long as it needs while
@@ -111,6 +115,11 @@ func (s *session) serve() {
 			deadline = login
 		}
 		_ = s.conn.SetReadDeadline(deadline)
+		if s.revoked.Load() { // revoked while a command ran: the deadline just set would not wake the read
+			s.unlock()
+			s.byeRevoked()
+			break
+		}
 		line, err := readLine(s.br)
 		if err != nil {
 			s.unlock()
@@ -148,6 +157,9 @@ func (s *session) readFailed(err error) {
 	case s.ctx.Err() != nil:
 		s.srv.counts.add(CountShutdown)
 		s.err("[SYS/TEMP] Server shutting down; nothing was deleted")
+	case s.revoked.Load():
+		s.byeRevoked()
+		return
 	case errors.As(err, &ne) && ne.Timeout() || errors.Is(err, os.ErrDeadlineExceeded):
 		if s.state == stateAuthorization {
 			s.srv.counts.add(CountLoginTimeout)
@@ -456,6 +468,7 @@ func (s *session) passCommand(cmd command) {
 	s.srv.counts.add(CountLoggedIn)
 	s.account, s.locked, s.handle, s.inbox, s.state = acc, true, h, h.Inbox(), stateTransaction
 	s.msgs, s.deleted = msgs, make([]bool, len(msgs))
+	s.register(cmd.arg)
 	s.srv.log.Info("pop3 login", s.logAttrs("account", acc.Address, "tenant", acc.Tenant, "messages", len(msgs))...)
 	n, size := s.count()
 	s.ok("Logged in; " + strconv.Itoa(n) + " messages (" + strconv.FormatInt(size, 10) + " octets)")

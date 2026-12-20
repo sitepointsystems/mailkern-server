@@ -160,6 +160,21 @@ func New(cfg Config, check Checker, log *slog.Logger) (*Guard, error) {
 	}, nil
 }
 
+// ForgetMailbox drops the cached logins of a mailbox, so its next request asks again (the change feed, #1548).
+func (g *Guard) ForgetMailbox(m store.Mailbox) {
+	g.cache.forget(func(a Account) bool { return a.Mailbox == m })
+}
+
+// ForgetTenant drops the cached logins of every mailbox of the tenant whose store id this is.
+func (g *Guard) ForgetTenant(tenant string) {
+	g.cache.forget(func(a Account) bool { return a.Mailbox.Tenant == tenant })
+}
+
+// ForgetAll drops every cached login (the change feed's reset).
+func (g *Guard) ForgetAll() {
+	g.cache.forget(func(Account) bool { return true })
+}
+
 func sleepCtx(ctx context.Context, d time.Duration) {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -424,4 +439,15 @@ func (c *loginCache) put(user, pass string, acc Account, now time.Time) {
 		}
 	}
 	c.m[k] = cachedLogin{acc: acc, at: now}
+}
+
+// forget drops the logins whose account matches (the change feed, #1548): the cache is small, so a walk will do.
+func (c *loginCache) forget(match func(Account) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, e := range c.m {
+		if match(e.acc) {
+			delete(c.m, k)
+		}
+	}
 }
