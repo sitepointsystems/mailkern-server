@@ -17,6 +17,13 @@ declare(strict_types=1);
  *       gets a generated password, printed here once and stored only as its hash; an existing mailbox
  *       keeps its password, which is not printed. Change a password in the admin UI, the API or MCP.
  *
+ *   --secret-file PATH (or --secret-file=PATH), on user:create-operator and mail:demo-setup (work item #1434 B0)
+ *       Writes the new passwords to PATH instead of printing them, so no secret lands in a terminal's or an
+ *       agent's transcript. PATH must not exist yet: it is made with mode 0600 before anything else happens, and an
+ *       existing file, folder or link is refused. For the operator it holds the password and a newline; for
+ *       mail:demo-setup one line "ADDRESS PASSWORD" per new mailbox (empty when no mailbox is new). stdout names
+ *       only the path. A run that fails removes the file it made.
+ *
  *   php bin/mailkern demo:control-plane-seed
  *       The control-plane demo (work item #1490): the fictional tenant Brightlane with three .example mail
  *       domains (DNS checked against a made-up zone, never the network), mailboxes, members of each role, a
@@ -26,6 +33,7 @@ declare(strict_types=1);
  */
 
 use Mailkern\Kernel\Failure;
+use Mailkern\Kernel\SecretFile;
 use Mailkern\Kernel\Services;
 use Mailkern\MailServer\DemoSetup;
 use Mailkern\Tenancy\Actor;
@@ -33,15 +41,34 @@ use Mailkern\Tenancy\Actor;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 $command = $argv[1] ?? '';
-$usage = "usage: php bin/mailkern user:create-operator EMAIL \"NAME\"\n"
-    . "       php bin/mailkern mail:demo-setup DOMAIN [\"TENANT NAME\"] [MAILBOX ...]\n"
+$usage = "usage: php bin/mailkern user:create-operator EMAIL \"NAME\" [--secret-file PATH]\n"
+    . "       php bin/mailkern mail:demo-setup DOMAIN [\"TENANT NAME\"] [MAILBOX ...] [--secret-file PATH]\n"
     . "       php bin/mailkern demo:control-plane-seed\n";
-if (!($command === 'user:create-operator' && count($argv) === 4) && !($command === 'mail:demo-setup' && count($argv) >= 3) && !($command === 'demo:control-plane-seed' && count($argv) === 2)) {
+
+// --secret-file PATH or --secret-file=PATH, once, on the two commands that make a password.
+$secretPath = null;
+$args = [];
+$bad = false;
+for ($i = 0; $i < count($argv); $i++) {
+    $arg = $argv[$i];
+    if ($i >= 2 && ($arg === '--secret-file' || str_starts_with($arg, '--secret-file='))) {
+        $value = $arg === '--secret-file' ? ($argv[++$i] ?? '') : substr($arg, strlen('--secret-file='));
+        $bad = $bad || $secretPath !== null || $value === '' || !in_array($command, ['user:create-operator', 'mail:demo-setup'], true);
+        $secretPath = $value;
+        continue;
+    }
+    $args[] = $arg;
+}
+$argv = $args;
+if ($bad || (!($command === 'user:create-operator' && count($argv) === 4) && !($command === 'mail:demo-setup' && count($argv) >= 3) && !($command === 'demo:control-plane-seed' && count($argv) === 2))) {
     fwrite(STDERR, $usage);
     exit(2);
 }
 
+$secretFile = null;
 try {
+    // Made before anything else, so a path that exists or a missing folder is refused before an account exists.
+    $secretFile = $secretPath === null ? null : SecretFile::create($secretPath);
     $services = Services::fromEnvironment();
     if ($command === 'demo:control-plane-seed') {
         $result = $services->controlPlaneDemo()->run();
@@ -60,11 +87,21 @@ try {
         echo ($result['tenant']['created'] ? 'Created' : 'Found') . " tenant {$result['tenant']['name']} ({$result['tenant']['id']}).\n";
         echo ($result['domain']['created'] ? 'Added' : 'Found') . " mail domain {$result['domain']['domain']} ({$result['domain']['id']}).\n";
         foreach ($result['mailboxes'] as $mailbox) {
-            echo $mailbox['password'] === null
-                ? "Found mailbox {$mailbox['address']} ({$mailbox['id']}); its password is unchanged.\n"
-                : "Added mailbox {$mailbox['address']} ({$mailbox['id']}). Password: {$mailbox['password']}\n";
+            if ($mailbox['password'] === null) {
+                echo "Found mailbox {$mailbox['address']} ({$mailbox['id']}); its password is unchanged.\n";
+            } elseif ($secretFile !== null) {
+                $secretFile->write("{$mailbox['address']} {$mailbox['password']}\n");
+                echo "Added mailbox {$mailbox['address']} ({$mailbox['id']}). Its password is in {$secretFile->path}.\n";
+            } else {
+                echo "Added mailbox {$mailbox['address']} ({$mailbox['id']}). Password: {$mailbox['password']}\n";
+            }
         }
-        echo "New passwords are shown only now. Mail clients log in with the address and the password.\n";
+        if ($secretFile !== null) {
+            $secretFile->close();
+            echo "New passwords are in {$secretFile->path} (mode 0600), one \"ADDRESS PASSWORD\" line each, and were not printed.\n";
+        } else {
+            echo "New passwords are shown only now. Mail clients log in with the address and the password.\n";
+        }
         exit(0);
     }
     // No password given: Mailkern makes an initial password, shown here once, to be replaced at first sign-in.
@@ -75,14 +112,23 @@ try {
     ]);
     $user = $created->user;
     echo "Created operator {$user->email} ({$user->publicId}).\n";
-    echo "Initial password: {$created->initialPassword}\n";
-    echo "It is shown only now. At the first sign-in you choose your own password.\n";
+    if ($secretFile !== null) {
+        $secretFile->write($created->initialPassword . "\n");
+        $secretFile->close();
+        echo "The initial password is in {$secretFile->path} (mode 0600) and was not printed.\n";
+    } else {
+        echo "Initial password: {$created->initialPassword}\n";
+        echo "It is shown only now.\n";
+    }
+    echo "At the first sign-in you choose your own password.\n";
     exit(0);
 } catch (Failure $failure) {
+    $secretFile?->discard();
     $details = array_map(static fn (array $e): string => '  ' . ltrim($e['pointer'], '/') . ': ' . $e['message'], $failure->extra['errors'] ?? []);
     fwrite(STDERR, 'mailkern: ' . $failure->detail . "\n" . implode("\n", $details) . ($details === [] ? '' : "\n"));
     exit(1);
 } catch (\Throwable $e) {
+    $secretFile?->discard();
     fwrite(STDERR, 'mailkern: ' . $e::class . ': ' . $e->getMessage() . "\n");
     exit(1);
 }
