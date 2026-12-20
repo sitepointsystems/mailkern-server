@@ -180,6 +180,12 @@ const (
 	KindSharedIcons
 	KindSharedIconState
 	KindSharedIcon
+	// KindErasures is a tenant's erased/ directory (#1546, erase.go): <root>/tenants/<tenant>/erased. Only
+	// Mailbox.Tenant is used. KindErased is one erased mailbox's tombstone in it, erased/<mailbox>.json: the erasure's
+	// id, its dates and counts, no content. It stays when everything else of the mailbox is gone, so the mailbox is
+	// never made again under its id.
+	KindErasures
+	KindErased
 )
 
 // Loc is a place in the store, by ids.
@@ -222,7 +228,7 @@ func Path(root string, l Loc) (string, error) {
 			return "", errBadID
 		}
 		return filepath.Join(root, "icons", "shared", l.Blob+".png"), nil
-	case KindTenant, KindMailboxes, KindQuarantines, KindBayes, KindHolds, KindRemovals, KindIcons, KindIconState, KindIcon:
+	case KindTenant, KindMailboxes, KindQuarantines, KindBayes, KindHolds, KindRemovals, KindErasures, KindIcons, KindIconState, KindIcon:
 		if !ValidStoreID(l.Mailbox.Tenant) {
 			return "", errBadID
 		}
@@ -241,6 +247,8 @@ func Path(root string, l Loc) (string, error) {
 			return filepath.Join(tenant, "holds"), nil
 		case KindRemovals:
 			return filepath.Join(tenant, "removals"), nil
+		case KindErasures:
+			return filepath.Join(tenant, "erased"), nil
 		case KindBayes:
 			return filepath.Join(tenant, "bayes.db"), nil
 		case KindMailboxes:
@@ -260,6 +268,8 @@ func Path(root string, l Loc) (string, error) {
 	switch l.Kind {
 	case KindRemoval:
 		return filepath.Join(root, "tenants", l.Mailbox.Tenant, "removals", l.Mailbox.ID+".json"), nil
+	case KindErased:
+		return filepath.Join(root, "tenants", l.Mailbox.Tenant, "erased", l.Mailbox.ID+".json"), nil
 	case KindHold:
 		return hold, nil
 	case KindHeldCopy, KindHeldNote:
@@ -368,6 +378,9 @@ type Store struct {
 	searchMemory  int64
 	searchDamage  atomic.Int64  // the damaged parts of indexes met so far
 	searchTrouble func(Mailbox) // told of an index that a search found wrong; set by NewIndexer, before any search
+
+	// calendars and contacts are the storages an erase removes a mailbox's accounts from (erase.go)
+	calendars, contacts AccountStorage
 
 	// uses has when a request last used each mailbox: Mailbox to *atomic.Int64 (useOf)
 	uses sync.Map
@@ -592,6 +605,9 @@ func (s *Store) Quarantine(mb Mailbox, blob string, prefix []byte, body io.Reade
 	final, err := Path(s.root, Loc{Kind: KindQuarantined, Mailbox: mb, Blob: blob})
 	if err != nil {
 		return false, err
+	}
+	if s.gone(mb) { // a removed or erased mailbox's quarantine is not made again
+		return false, ErrGone
 	}
 	tmp, _ := Path(s.root, Loc{Kind: KindTmp, Blob: blob})
 	if have, err := s.Quarantined(mb, blob); err != nil || have {

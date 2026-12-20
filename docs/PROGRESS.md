@@ -4,6 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-20
 
+**Erase an erased mailbox from mk-mail's store, S1** (this pull request, work item #1546, slice S1 of its plan; S2 to S7 are items #1569 to #1574).
+- **What it does:** the Go store learns a third kind of removal, an erasure (`Removal.Erase`, `mailserver/internal/store/erase.go`), with no owner and nothing moved. It removes the word index, the mailbox's directory (messages, folders, settings, imports), its uploads, its quarantine, its hold directory, and its calendar and contacts accounts (`CountAccount` and `RemoveAccount` in `caldav` and `carddav`, set with `SetAccountStorages`).
+- **A hold stops it:** a mailbox on litigation hold, or one whose hold area is not empty, is refused with `ErrOnHold`, at the beginning and again before anything is removed.
+- **The tombstone:** `tenants/<tenant>/erased/<mailbox>.json` (`KindErasures`, `KindErased`) keeps the erasure's id, its dates and counts (messages, bytes, folders, quarantine copies, calendar objects, contacts, seconds), never a name, subject or address. It closes the mailbox at every start, so nothing is made under its id again. A second erasure is no error.
+- **Crash-safe:** every step can be done again. A crash at any step of the beginning or the removal, then a start, ends with nothing of the mailbox left.
+- **Also:** `Quarantine` now refuses a removed or erased mailbox (`ErrGone`), as `Deliver` does, and `RebuildSearch` refuses an erased one.
+- **Not yet:** nothing calls it. The internal call, the wiring of the DAV storages into mk-mail and the arrival race are S3 (#1570); the PHP table and job are S4 (#1571).
+
 **Domain icons: Remove icons** (this pull request, work item #1495, decision 5 of the plan #1425; [MAILSERVER.md](MAILSERVER.md), "Remove icons").
 - **What an owner gets:** a *Remove icons* section on the Domain icons page while icons are stored, with a box to tick, and `domain_icons.remove_icons`. Removing also turns the setting off (the owner's answer A to question 2310). The page says it is permanent, and that turning icons on again fetches them anew and spends credits again.
 - **What goes:** in mk-mail, the tenant's lookup state and every icon in its own store; in the shared store of the operator key, only the icons no other tenant references. Nothing of the tenant's own icons is left on disk. A running lookup job is stopped and waited for first, so nothing writes back over it.
