@@ -2,6 +2,14 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-21
+
+**The catch-all in the control plane** (this pull request, work item #1704, slice S2 of the plan #1695; S1, the two headers, is in PR 28).
+- **The setting:** `catch_all_mailbox_id` on a mail domain, off by default: a live mailbox or shared mailbox of the same tenant, in any of its mail domains. It is set at create or with `mail_domains.update`, over MCP, or on the domain's page through a modal. A change is audited and reaches mk-mail through the change feed's `domain.changed`.
+- **The lookup:** `GET /internal/v1/recipients/{address}` tries the mailbox, then the alias, then the domain's catch-all (`via: catch_all`). The address and aliases of a deleted mailbox stay refused until it is erased. A deleted catch-all mailbox catches nothing until it is restored; erasing it turns the catch-all off, and the preview says so.
+- **Not yet (S3, #1705):** two unknown addresses in one mail still give the catch-all mailbox one copy, and the trace does not name the catch-all.
+- **Migration 0067** adds `mail_domains.catch_all_mailbox_id`, with `database/rollbacks/0067_mail_domain_catch_all.sql`. **Deploy mk-mail with S1 first:** an older one refuses the answer's fields.
+
 ## Status, 2026-12-20
 
 **The mail server change feed, S2 to S6** (this pull request, work item #1548, in the bundle #1654; [MAILSERVER.md](MAILSERVER.md), "The change feed (as built)"). S1, the feed itself, was already on develop.

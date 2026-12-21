@@ -383,6 +383,7 @@ final class MailboxService
         if ($memberships > 0) {
             $plan->cascade('mailbox_member', $memberships, 'Its memberships of shared mailboxes; the shared mailboxes stay');
         }
+        $this->domains->addCatchAllTo($plan, $mailbox->id); // #1704
         // What it sent to other domains (M2.3) names it: those records keep its address as a label.
         $this->references->addTo($plan, Actor::MAILBOX, $mailbox->id);
         return $plan;

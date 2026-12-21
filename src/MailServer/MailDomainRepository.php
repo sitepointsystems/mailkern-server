@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Mailkern\MailServer;
 
 use Mailkern\Db\ResourceRepository;
+use Mailkern\Deletion\DeletionPlan;
 
 /** @extends ResourceRepository<MailDomain> */
 final class MailDomainRepository extends ResourceRepository
@@ -33,8 +34,9 @@ final class MailDomainRepository extends ResourceRepository
     {
         return '(SELECT d.*,'
             . ' (SELECT COUNT(*) FROM mailboxes m WHERE m.mail_domain_id = d.id AND m.deleted_at IS NULL) AS live_mailboxes,'
-            . ' (SELECT COUNT(*) FROM mailboxes m WHERE m.mail_domain_id = d.id AND m.deleted_at IS NOT NULL) AS deleted_mailboxes'
-            . ' FROM mail_domains d) AS src';
+            . ' (SELECT COUNT(*) FROM mailboxes m WHERE m.mail_domain_id = d.id AND m.deleted_at IS NOT NULL) AS deleted_mailboxes,'
+            . ' c.public_id AS catch_all_public_id, c.address AS catch_all_address'
+            . ' FROM mail_domains d LEFT JOIN mailboxes c ON c.id = d.catch_all_mailbox_id) AS src';
     }
 
     protected function hydrate(array $row): object
@@ -53,6 +55,29 @@ final class MailDomainRepository extends ResourceRepository
     {
         $row = $this->db->row("SELECT * FROM {$this->source()} WHERE tenant_id = ? AND live_domain = ?", [$tenantId, strtolower($domain)]);
         return $row === null ? null : MailDomain::fromRow($row);
+    }
+
+    /**
+     * The row id of the tenant's live mailbox with this public id, shared ones included, in one of its live mail domains
+     * (#1704, the target of a catch-all), or null. Share-locked, so it is not erased before the domain names it.
+     */
+    public function liveMailboxId(int $tenantId, string $mailboxPublicId): ?int
+    {
+        $id = $this->db->value(
+            'SELECT m.id FROM mailboxes m JOIN mail_domains d ON d.id = m.mail_domain_id'
+            . ' WHERE m.public_id = ? AND m.tenant_id = ? AND m.deleted_at IS NULL AND d.deleted_at IS NULL LOCK IN SHARE MODE',
+            [$mailboxPublicId, $tenantId],
+        );
+        return $id === null ? null : (int) $id;
+    }
+
+    /** What erasing a mailbox does to the domains it is the catch-all of (#1704): their setting goes with it. */
+    public function addCatchAllTo(DeletionPlan $plan, int $mailboxId): void
+    {
+        $domains = array_map('strval', $this->db->column('SELECT domain FROM mail_domains WHERE catch_all_mailbox_id = ? ORDER BY domain', [$mailboxId]));
+        if ($domains !== []) {
+            $plan->cascade('catch_all', count($domains), 'This mailbox is the catch-all of ' . implode(', ', $domains) . '; mail to unknown addresses there is refused from then on');
+        }
     }
 
     /** A domain by its row id, deleted or not, or null. */

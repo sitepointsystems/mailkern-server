@@ -1414,10 +1414,15 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: mail_domains.update
-      summary: Turn inbound mail for a mail domain on or off
+      summary: Turn inbound mail for a mail domain on or off, or set its catch-all
       description: |
         The domain name itself cannot change. With inbound mail off the mail server refuses mail for
-        the domain, and its mailboxes still log in.
+        the domain, and its mailboxes still log in. With a catch-all (`catch_all_mailbox_id`) that
+        mailbox receives mail to every address in the domain that is no mailbox and no alias; without
+        one, the default, such mail is refused. It is this domain's only, not the tenant's other
+        domains'. The address and aliases of a deleted mailbox stay refused until it is erased. While
+        the catch-all mailbox itself is deleted, mail to unknown addresses is refused; restoring it
+        brings the catch-all back, and erasing it turns the catch-all off.
       tags: [Mail domains]
       x-mailkern-access: tenant
       x-mailkern-scope: mail_domains:write
@@ -5931,13 +5936,23 @@ components:
     MailDomain:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, domain, inbound_enabled, mailbox_count, dkim, records, dns_status, checked_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, domain, inbound_enabled, catch_all, mailbox_count, dkim, records, dns_status, checked_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^mdm_[0-9A-Z]{26}$" }
         object: { const: mail_domain }
         tenant_id: { type: string, pattern: "^tnt_[0-9A-Z]{26}$" }
         domain: { type: string, description: "The domain name, lower case; fixed once created" }
         inbound_enabled: { type: boolean, description: "Whether the mail server accepts mail for the domain" }
+        catch_all:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [mailbox_id, address]
+          description: |
+            The mailbox that receives mail to addresses in the domain that are no mailbox and no alias, or null: such mail
+            is refused. A deleted mailbox stays named here while it can be restored; until then such mail is refused.
+          properties:
+            mailbox_id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$", description: "A mailbox or a shared mailbox of the tenant" }
+            address: { type: string, description: "Its own address" }
         mailbox_count: { type: integer, minimum: 0, description: "Mailboxes in the domain that are not deleted" }
         dkim:
           type: array
@@ -6058,11 +6073,13 @@ components:
       properties:
         domain: { type: string, maxLength: 253, description: "The domain to receive mail for, like example.com" }
         inbound_enabled: { type: boolean, default: true }
+        catch_all_mailbox_id: { type: [string, "null"], pattern: "^mbx_[0-9A-Z]{26}$", description: "The mailbox or shared mailbox of this tenant, in any of its mail domains, that receives mail to unknown addresses in the domain; null for none (the default)" }
     MailDomainUpdate:
       type: object
       additionalProperties: false
       properties:
         inbound_enabled: { type: boolean }
+        catch_all_mailbox_id: { type: [string, "null"], pattern: "^mbx_[0-9A-Z]{26}$", description: "The mailbox or shared mailbox of this tenant, in any of its mail domains, that receives mail to unknown addresses in the domain; null turns the catch-all off" }
     Mailbox:
       type: object
       additionalProperties: false

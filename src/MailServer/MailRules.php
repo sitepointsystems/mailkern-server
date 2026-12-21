@@ -13,6 +13,8 @@ use Mailkern\Users\PasswordRule;
  *
  * - domain (create only, fixed afterwards): a lower-case host name of at least two labels (MailDirectory::validDomain).
  * - inbound_enabled: whether mk-mail accepts mail for the domain; off, its mailboxes still log in.
+ * - catch_all_mailbox_id (#1704): the public id of the mailbox that takes mail to unknown addresses in the domain, or
+ *   null for none. The service checks that it is a live mailbox of the tenant.
  * - address (create only, fixed afterwards): local@domain, a dot-atom local part of at most 64 characters, in one of
  *   the tenant's live mail domains (the service checks that), 254 characters in all.
  * - password: 12 to 1024 bytes, write-only; stored as an Argon2id hash.
@@ -43,11 +45,11 @@ final class MailRules
 
     /**
      * @param array<string, mixed> $input
-     * @return array{domain: string, inbound_enabled?: bool}
+     * @return array{domain: string, inbound_enabled?: bool, catch_all_mailbox_id?: ?string}
      */
     public static function forDomainCreate(array $input): array
     {
-        $f = (new Fields($input))->only(['domain', 'inbound_enabled']);
+        $f = (new Fields($input))->only(['domain', 'inbound_enabled', 'catch_all_mailbox_id']);
         if (!$f->has('domain')) {
             $f->error('domain', 'required', 'Domain is required.');
         } elseif (!is_string($input['domain']) || !MailDirectory::validDomain(strtolower(trim($input['domain'])))) {
@@ -56,13 +58,28 @@ final class MailRules
             $f->accept('domain', strtolower(trim($input['domain'])));
         }
         $f->bool('inbound_enabled', 'Inbound mail');
-        /** @var array{domain: string, inbound_enabled?: bool} */
+        self::catchAll($f, $input);
+        /** @var array{domain: string, inbound_enabled?: bool, catch_all_mailbox_id?: ?string} */
         return $f->done();
+    }
+
+    /** @param array<string, mixed> $input */
+    private static function catchAll(Fields $f, array $input): void
+    {
+        if (!$f->has('catch_all_mailbox_id')) {
+            return;
+        }
+        $id = $input['catch_all_mailbox_id'];
+        if ($id !== null && (!is_string($id) || preg_match('/^' . MailDirectory::MAILBOX_PREFIX . '_[0-9A-Z]{26}\z/', $id) !== 1)) {
+            $f->error('catch_all_mailbox_id', 'format', 'The catch-all must be the id of a mailbox (mbx_…), or null for none.');
+            return;
+        }
+        $f->accept('catch_all_mailbox_id', $id);
     }
 
     /**
      * @param array<string, mixed> $input
-     * @return array{inbound_enabled?: bool}
+     * @return array{inbound_enabled?: bool, catch_all_mailbox_id?: ?string}
      */
     public static function forDomainUpdate(array $input): array
     {
@@ -70,8 +87,9 @@ final class MailRules
         if (array_key_exists('domain', $input)) {
             $f->error('domain', 'read_only', 'The domain name cannot be changed. Add the new domain and delete this one.');
         }
-        $f->only(['inbound_enabled', 'domain'])->bool('inbound_enabled', 'Inbound mail');
-        /** @var array{inbound_enabled?: bool} */
+        $f->only(['inbound_enabled', 'catch_all_mailbox_id', 'domain'])->bool('inbound_enabled', 'Inbound mail');
+        self::catchAll($f, $input);
+        /** @var array{inbound_enabled?: bool, catch_all_mailbox_id?: ?string} */
         return $f->done();
     }
 

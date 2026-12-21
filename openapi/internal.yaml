@@ -67,8 +67,10 @@ paths:
       operationId: internalRecipient
       summary: Look up a recipient
       description: |
-        Is the address a mailbox here? 200 with the mailbox. 404 with code `unknown_recipient` when the domain is
-        local but has no such mailbox (SMTP 550 5.1.1), `not_local` when the domain is not ours or does not take
+        Is the address a mailbox here? 200 with the mailbox at it, else the one an alias at it delivers into, else the
+        domain's catch-all (#1704); `via` says which. The address of a deleted mailbox that can still be restored, and
+        its aliases, are not caught. 404 with code `unknown_recipient` when the domain is
+        local but none of these takes the address (SMTP 550 5.1.1), `not_local` when the domain is not ours or does not take
         inbound mail. `accepts_mail` false (a suspended tenant): mk-mail answers 451 so the sender retries.
       x-mailkern-access: service
       parameters:
@@ -1882,8 +1884,8 @@ components:
           maxLength: 254
           pattern: '^[^@\s]+@[^@\s]+$'
           description: |
-            #1695: the mailbox's own address, lower case. The same as `address`, except in an answer about an alias (or,
-            later, a catch-all), where `address` is the one asked for. mk-mail writes it into the `Delivered-To` header of
+            #1695: the mailbox's own address, lower case. The same as `address`, except in an answer about an alias or a
+            catch-all, where `address` is the one asked for. mk-mail writes it into the `Delivered-To` header of
             the stored copy, and the asked address into `X-Original-To`. mk-mail reads an answer without the field (a
             control plane before it) as `address`. Deploy mk-mail first: an older mk-mail refuses the unknown field.
         via:
@@ -1891,7 +1893,7 @@ components:
           enum: [mailbox, alias, catch_all]
           description: |
             #1695: how the answer about `address` was found: the mailbox's own address, one of its aliases, or the mail
-            domain's catch-all (`catch_all` is sent once the catch-all exists; mk-mail already reads it). mk-mail reads an
+            domain's catch-all (#1704). mk-mail reads an
             answer without the field (a control plane before it) as `mailbox`, and refuses any other value.
     Changes:
       type: object

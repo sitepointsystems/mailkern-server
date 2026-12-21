@@ -16,6 +16,8 @@ use Mailkern\Http\Response;
  * (mail_domains.update, behind a modal that says what happens), and how its DNS records stand as a whole, with when
  * they were last checked; Mailkern's scheduled check keeps that fresh.
  *
+ * Work item #1704: the page shows the domain's catch-all, and its menu sets, changes and removes it through a modal.
+ *
  * Work item #602: "Connect your DNS" sends the user to their DNS provider's page through Domain Connect, where they
  * confirm the missing records, and checks them when the provider sends the user back. Shown only when the platform
  * has its signing key.
@@ -54,6 +56,8 @@ final class MailDomainPages
             ['POST', "$base/check", 'check'],
             ['GET', "$base/inbound", 'inboundModal'],
             ['POST', "$base/inbound", 'inbound'],
+            ['GET', "$base/catch-all", 'catchAllModal'],
+            ['POST', "$base/catch-all", 'catchAll'],
             ['GET', "$base/dkim/rotate", 'rotateModal'],
             ['POST', "$base/dkim/rotate", 'rotate'],
             ['POST', "$base/dns-connect", 'connect'],
@@ -133,6 +137,7 @@ final class MailDomainPages
             'can_write' => $ctx->can($def->scopeFor('write'), $params['tenant']) && $result->body['deleted_at'] === null,
             // the list's Delete, on the domain's own page too (QA "looked odd" list)
             'can_delete' => $ctx->can($def->scopeFor('delete'), $params['tenant']) && $result->body['deleted_at'] === null,
+            'catch_all_state' => $this->catchAllState($ctx, $params['tenant'], $result->body['catch_all'] ?? null),
             'dns_connect' => $this->domainConnect,
             'parent' => $this->pages->tenantContext($ctx, $params['tenant'], 'mail_domains'),
             'active_nav' => Pages::tenantNav($ctx, $params['tenant']),
@@ -257,6 +262,100 @@ final class MailDomainPages
                 : 'Inbound mail is off: within five minutes the mail server refuses mail for ' . $result->body['domain'] . '. Its mailboxes still log in.');
         }
         return Response::redirect($this->at($params));
+    }
+
+    /**
+     * The catch-all (#1704): the modal has a select of the tenant's live mailboxes and shared mailboxes, with "none" to
+     * remove it, and carries the version it saw.
+     *
+     * @param array<string, string> $params
+     */
+    public function catchAllModal(Request $r, array $params, UiContext $ctx): Response
+    {
+        $current = $ctx->call('mail_domains.get', $params);
+        $catchAll = $current->ok() ? ($current->body['catch_all'] ?? null) : null;
+        $deleted = $this->catchAllState($ctx, $params['tenant'], $catchAll) === 'deleted';
+        $choices = $current->ok() ? $this->mailboxChoices($ctx, $params['tenant']) : [];
+        $chosen = $catchAll === null || $deleted ? '' : (string) $catchAll['mailbox_id'];
+        if ($chosen !== '' && !in_array($chosen, array_column($choices, 'id'), true)) {
+            array_unshift($choices, ['id' => $chosen, 'label' => (string) $catchAll['address']]); // past MAX_CHOICES: saving never changes it silently
+        }
+        return $this->pages->fragment($ctx, 'modals/mail_domain_action.twig', [
+            'kind' => 'catch-all',
+            'name' => $current->ok() ? (string) $current->body['domain'] : '',
+            'choices' => $choices,
+            'chosen' => $chosen,
+            'deleted' => $deleted ? (string) $catchAll['address'] : null,
+            'version' => $current->ok() ? (int) $current->body['version'] : 0,
+            'error' => $current->ok() ? null : (string) ($current->body['detail'] ?? 'Not found.'),
+            'action' => $this->at($params) . '/catch-all',
+        ]);
+    }
+
+    /** @param array<string, string> $params */
+    public function catchAll(Request $r, array $params, UiContext $ctx): Response
+    {
+        $want = $r->formString('catch_all');
+        if ($want === '') {
+            $this->pages->notify($ctx, 'error', 'Choose the mailbox for the catch-all, or no catch-all.');
+            return Response::redirect($this->at($params));
+        }
+        $version = (int) $r->formString('_version');
+        $result = $ctx->call('mail_domains.update', $params, [], ['catch_all_mailbox_id' => $want === 'none' ? null : $want], ['if-match' => '"v' . $version . '"']);
+        if (!$result->ok()) {
+            $this->pages->notify($ctx, 'error', (string) ($result->body['errors'][0]['message'] ?? $result->body['detail'] ?? 'That did not work.'));
+        } else {
+            $catchAll = $result->body['catch_all'];
+            $this->pages->notify($ctx, 'ok', $catchAll === null
+                ? 'No catch-all: within a minute the mail server refuses mail to unknown addresses in ' . $result->body['domain'] . '.'
+                : 'The catch-all is set: within a minute mail to unknown addresses in ' . $result->body['domain'] . ' goes to ' . $catchAll['address'] . '.');
+        }
+        return Response::redirect($this->at($params));
+    }
+
+    /** The most mailboxes the catch-all's select lists. */
+    private const int MAX_CHOICES = 1000;
+
+    /**
+     * How the catch-all stands: off, on, or deleted (its mailbox is, so it takes nothing until that is restored).
+     *
+     * @param ?array{mailbox_id: string, address: string} $catchAll
+     */
+    private function catchAllState(UiContext $ctx, string $tenant, ?array $catchAll): string
+    {
+        if ($catchAll === null) {
+            return 'off';
+        }
+        $mailbox = $ctx->call('mailboxes.get', ['tenant' => $tenant, 'mailbox' => $catchAll['mailbox_id']]);
+        if (!$mailbox->ok()) {
+            $mailbox = $ctx->call('shared_mailboxes.get', ['tenant' => $tenant, 'shared_mailbox' => $catchAll['mailbox_id']]);
+        }
+        return $mailbox->ok() && $mailbox->body['deleted_at'] !== null ? 'deleted' : 'on';
+    }
+
+    /**
+     * The tenant's live mailboxes and shared mailboxes, by address, at most MAX_CHOICES.
+     *
+     * @return list<array{id: string, label: string}>
+     */
+    private function mailboxChoices(UiContext $ctx, string $tenant): array
+    {
+        $out = [];
+        foreach (['mailboxes.list' => '', 'shared_mailboxes.list' => ' (shared)'] as $operation => $suffix) {
+            $cursor = null;
+            do {
+                $page = $ctx->call($operation, ['tenant' => $tenant], ['limit' => 100] + ($cursor === null ? [] : ['cursor' => $cursor]));
+                if (!$page->ok()) {
+                    break;
+                }
+                foreach ((array) $page->body['data'] as $m) {
+                    $out[] = ['id' => (string) $m['id'], 'label' => (string) $m['address'] . $suffix];
+                }
+                $cursor = $page->body['next_cursor'] ?? null;
+            } while ($cursor !== null && count($out) < self::MAX_CHOICES);
+        }
+        usort($out, static fn (array $a, array $b): int => strcmp($a['label'], $b['label']));
+        return array_slice($out, 0, self::MAX_CHOICES);
     }
 
     /** @param array<string, string> $params */

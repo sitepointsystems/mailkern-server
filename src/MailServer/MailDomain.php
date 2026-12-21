@@ -6,7 +6,7 @@ namespace Mailkern\MailServer;
 
 use Mailkern\Kernel\Time;
 
-/** A domain a tenant receives mail for, with the number of its live mailboxes from the repository's join. */
+/** A domain a tenant receives mail for, with the number of its live mailboxes and its catch-all from the repository's join. */
 final readonly class MailDomain
 {
     public function __construct(
@@ -25,6 +25,12 @@ final readonly class MailDomain
         public string $updatedAt,
         public ?string $deletedAt,
         public ?string $deletedByLabel,
+        /**
+         * The catch-all (#1704): the public id and address of the mailbox that takes mail to unknown addresses in the
+         * domain, or null. A deleted mailbox stays named while it can be restored; it receives nothing meanwhile.
+         */
+        public ?string $catchAllMailboxId = null,
+        public ?string $catchAllAddress = null,
     ) {
     }
 
@@ -47,6 +53,8 @@ final readonly class MailDomain
             (string) $row['updated_at'],
             $row['deleted_at'] === null ? null : (string) $row['deleted_at'],
             $row['deleted_by_label'] === null ? null : (string) $row['deleted_by_label'],
+            isset($row['catch_all_public_id']) ? (string) $row['catch_all_public_id'] : null,
+            isset($row['catch_all_address']) ? (string) $row['catch_all_address'] : null,
         );
     }
 
@@ -64,6 +72,7 @@ final readonly class MailDomain
             'tenant_id' => $tenantPublicId,
             'domain' => $this->domain,
             'inbound_enabled' => $this->inboundEnabled,
+            'catch_all' => $this->catchAllMailboxId === null ? null : ['mailbox_id' => $this->catchAllMailboxId, 'address' => (string) $this->catchAllAddress],
             'mailbox_count' => $this->liveMailboxes,
             'dns_status' => $this->dnsStatus,
             'checked_at' => Time::api($this->checkedAt),
