@@ -21,7 +21,9 @@ use Mailkern\Tenancy\Actor;
  * - capability(): the capability object, or null when the tenant has no key: then mk-mail leaves the capability out of
  *   the session, and the webmail shows no AI. It carries the model, its provider, the statement the user reads first,
  *   the sizes, the styles and a short list of languages, and the user's own setting so a client knows at once whether
- *   to show the buttons (off: no buttons, but Settings keeps the switch).
+ *   to show the buttons (off: no buttons, but Settings keeps the switch). translateSegments and maxSegments (#1671)
+ *   say that Ai/translate takes segments: the text pieces of a message, translated one for one, so the client can
+ *   put each back in its place and keep the formatting.
  * - call(): one of Ai/translate, Ai/rewrite, Ai/summarize, Ai/draftReply, Ai/suggestSubject (AssistService::run on the
  *   door jmap, which refuses while the user's switch is off or the statement is unread), AiSettings/get or
  *   AiSettings/set (MailboxAiService). The answer is the method's response or its method error: the types are 3.3's in
@@ -43,6 +45,7 @@ final class AiJmap
     /** A JMAP argument and the field AssistService and MailboxAiService take it as. */
     private const array ARGUMENTS = [
         'text' => 'text',
+        'segments' => 'segments',
         'toLanguage' => 'target_language',
         'style' => 'style',
         'instruction' => 'instruction',
@@ -50,7 +53,7 @@ final class AiJmap
     private const array SETTINGS_ARGUMENTS = ['enabled' => 'enabled', 'noticeSeen' => 'notice_seen', 'language' => 'language'];
     /** Which arguments each operation takes over JMAP. */
     private const array TAKES = [
-        AssistPrompts::TRANSLATE => ['text', 'toLanguage'],
+        AssistPrompts::TRANSLATE => ['text', 'segments', 'toLanguage'],
         AssistPrompts::REWRITE => ['text', 'style'],
         AssistPrompts::SUMMARIZE => ['text'],
         AssistPrompts::DRAFT_REPLY => ['text', 'instruction'],
@@ -92,6 +95,8 @@ final class AiJmap
             'statement' => TenantAiSettings::userStatement($provider, $tenant->zeroRetention),
             'maxChars' => $maxChars,
             'maxInstructionChars' => AssistPrompts::MAX_INSTRUCTION_CHARS,
+            'translateSegments' => true,
+            'maxSegments' => AssistPrompts::MAX_SEGMENTS,
             'styles' => AssistPrompts::STYLES,
             'languages' => self::LANGUAGES,
             'settings' => self::settings($this->settings->forMailbox((int) $mailbox->id)),
@@ -131,6 +136,10 @@ final class AiJmap
         $response = ['model' => $result['model'], 'text' => $result['text'] ?? null];
         if ($op === AssistPrompts::TRANSLATE) {
             $response['detectedLanguage'] = $result['detected_language'] ?? null;
+            if (isset($result['segments'])) {
+                // #1671: the pieces translated, as many and in the order sent, each plain text
+                $response = ['model' => $result['model'], 'segments' => $result['segments'], 'detectedLanguage' => $response['detectedLanguage']];
+            }
         }
         if ($op === AssistPrompts::SUGGEST_SUBJECT) {
             $response['subjects'] = $result['subjects'] ?? [];

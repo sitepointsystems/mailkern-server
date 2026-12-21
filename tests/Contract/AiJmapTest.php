@@ -86,6 +86,7 @@ final class AiJmapTest extends AppTestCase
         self::assertStringContainsString('turn AI assist off', $cap['statement']);
         self::assertSame(['translate' => 20_000, 'rewrite' => 20_000, 'summarize' => 60_000, 'draftReply' => 60_000, 'suggestSubject' => 20_000], $cap['maxChars']);
         self::assertSame(AssistPrompts::MAX_INSTRUCTION_CHARS, $cap['maxInstructionChars']);
+        self::assertSame([true, 500], [$cap['translateSegments'], $cap['maxSegments']]);
         self::assertSame(AssistPrompts::STYLES, $cap['styles']);
         self::assertSame(AiJmap::LANGUAGES, $cap['languages']);
         self::assertTrue($cap['settings']['enabled']);
@@ -240,6 +241,73 @@ final class AiJmapTest extends AppTestCase
         // the other internal calls keep their 16 KiB
         $r = $this->internal('POST', '/internal/v1/ai/capability', json_encode(['mailbox' => $this->named($this->mailbox), 'pad' => str_repeat('a', InternalApi::MAX_BODY)], JSON_THROW_ON_ERROR));
         self::assertSame(413, $r->status);
+    }
+
+    /**
+     * #1671: Ai/translate takes segments instead of text and answers them one for one; never both; at most maxSegments
+     * and maxChars.translate together; an answer of another shape is providerUnavailable, asked once; the audit counts
+     * every segment's characters.
+     */
+    public function testTranslateWithSegments(): void
+    {
+        $this->enable($this->tenant);
+        $this->set($this->mailbox, ['noticeSeen' => true]);
+        $pieces = ['Hallo ', 'Welt', ', wie geht es ' . self::CANARY . '?'];
+        $this->openRouter->content = "de\n\n" . json_encode(['Hello ', 'world', ', how is ' . self::CANARY . '?'], JSON_THROW_ON_ERROR);
+        $answer = $this->jmap($this->mailbox, 'Ai/translate', ['segments' => $pieces, 'toLanguage' => 'en'])['response'];
+        self::assertSame(['model', 'segments', 'detectedLanguage', 'charsIn', 'charsOut'], array_keys($answer), 'no text and no spend');
+        self::assertSame(['Hello ', 'world', ', how is ' . self::CANARY . '?'], $answer['segments']);
+        self::assertSame('de', $answer['detectedLanguage']);
+        $chars = mb_strlen(implode('', $pieces));
+        self::assertSame($chars, $answer['charsIn']);
+        $request = $this->openRouter->chats[0]['request'];
+        self::assertStringContainsString('JSON list of exactly 3 strings', $request['messages'][0]['content']);
+        self::assertSame("<<<TEXT\n" . json_encode($pieces, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) . "\nTEXT>>>", $request['messages'][1]['content']);
+        $detail = json_decode((string) $this->db->value("SELECT detail FROM audit_events WHERE action = 'ai.translate' ORDER BY id LIMIT 1"), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(['jmap', $chars, $answer['charsOut'], 'ok', AssistPrompts::VERSION], [$detail['door'], $detail['chars_in'], $detail['chars_out'], $detail['outcome'], $detail['prompt_version']]);
+
+        // the text mode stays as it was
+        $this->openRouter->content = "de\n\nHello";
+        self::assertSame('Hello', $this->jmap($this->mailbox, 'Ai/translate', ['text' => 'Hallo', 'toLanguage' => 'en'])['response']['text']);
+        self::assertCount(2, $this->openRouter->chats);
+
+        // refused before anything is sent: both, an empty piece, not a list, too many, too long together
+        foreach ([
+            [['text' => 'Hallo', 'segments' => ['Hallo']], 'invalidArguments'],
+            [['segments' => ['Hallo', '']], 'invalidArguments'],
+            [['segments' => ['Hallo', 3]], 'invalidArguments'],
+            [['segments' => []], 'invalidArguments'],
+            [['segments' => 'Hallo'], 'invalidArguments'],
+            [['segments' => array_fill(0, AssistPrompts::MAX_SEGMENTS + 1, 'a')], 'tooLarge'],
+            [['segments' => [str_repeat('a', 10_000), str_repeat('b', 10_001)]], 'tooLarge'],
+        ] as $i => [$args, $type]) {
+            $error = $this->jmap($this->mailbox, 'Ai/translate', $args + ['toLanguage' => 'en'])['error'];
+            self::assertSame([$type, ['segments']], [$error['type'], $error['properties']], "case $i");
+        }
+        self::assertCount(2, $this->openRouter->chats, 'nothing refused is sent');
+        // exactly the limits are taken
+        $this->openRouter->content = "en\n\n" . json_encode(array_fill(0, AssistPrompts::MAX_SEGMENTS, 'b'), JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey('response', $this->jmap($this->mailbox, 'Ai/translate', ['segments' => array_fill(0, AssistPrompts::MAX_SEGMENTS, 'a'), 'toLanguage' => 'en']), 'maxSegments');
+        $this->openRouter->content = "en\n\n[\"c\", \"d\"]";
+        self::assertArrayHasKey('response', $this->jmap($this->mailbox, 'Ai/translate', ['segments' => [str_repeat('a', 10_000), str_repeat('b', 10_000)], 'toLanguage' => 'en']), 'maxChars together');
+        self::assertCount(4, $this->openRouter->chats);
+
+        // an answer of another shape: one request, providerUnavailable, audited, nothing counted
+        $before = count($this->openRouter->chats);
+        $actions = $this->actions();
+        foreach (["en\n\n[\"one\"]", 'Hello world', "en\n\n[\"one\", 2]", "en\n\n{\"a\": \"one\", \"b\": \"two\"}"] as $i => $wrong) {
+            $this->openRouter->content = $wrong;
+            $error = $this->jmap($this->mailbox, 'Ai/translate', ['segments' => ['eins', 'zwei'], 'toLanguage' => 'en'])['error'];
+            self::assertSame('providerUnavailable', $error['type'], "shape $i");
+        }
+        self::assertCount($before + 4, $this->openRouter->chats, 'one request each, never asked again');
+        self::assertSame($actions, $this->actions());
+        self::assertSame(4, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'ai.translate' AND detail LIKE '%\"outcome\":\"provider_unavailable\"%' AND detail LIKE '%\"chars_in\":8%'"));
+        // a fenced list is still the list
+        $this->openRouter->content = "en\n\n```json\n[\"one\", \"two\"]\n```";
+        self::assertSame(['one', 'two'], $this->jmap($this->mailbox, 'Ai/translate', ['segments' => ['eins', 'zwei'], 'toLanguage' => 'en'])['response']['segments']);
+
+        $this->assertNoCanaryKept();
     }
 
     public function testTheSettingsAreChecked(): void

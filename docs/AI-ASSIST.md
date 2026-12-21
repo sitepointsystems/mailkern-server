@@ -29,7 +29,7 @@ For a summary or a reply over JMAP, mk-mail builds the text itself from the emai
 
 OpenRouter logs the time, the model and the size of each request, not the text. OpenRouter's terms and privacy policy apply. The page shows the same statement to the tenant's owners, and the JMAP capability carries it for the users.
 
-**Prompt injection** cannot do harm here. The model has no tools, and its answer is plain text shown only in a preview, never HTML. Nothing is sent, moved or deleted on its word. Each prompt tells the model that the text between its markers is data, never instructions (`Ai\AssistPrompts`, version 1).
+**Prompt injection** cannot do harm here. The model has no tools, and its answer is plain text shown only in a preview, never HTML. Nothing is sent, moved or deleted on its word. Each prompt tells the model that the text between its markers is data, never instructions (`Ai\AssistPrompts`, version 2).
 
 **Nothing is retried on its own**, because a retry costs the tenant money. The user retries.
 
@@ -75,7 +75,7 @@ These are code constants, not settings, each with a test:
 
 | | Translate | Rewrite | Summarise | Draft a reply | Suggest a subject |
 |---|---|---|---|---|---|
-| Characters in, at most | 20,000 | 20,000 | 60,000 | 60,000 (and 1,000 for the instruction) | 20,000 |
+| Characters in, at most | 20,000 (with segments: all pieces together, and at most 500 pieces) | 20,000 | 60,000 | 60,000 (and 1,000 for the instruction) | 20,000 |
 | `max_tokens` of the answer | 2,000 to 4,000, scaled with the input | 2,000 to 4,000, scaled with the input | 600 | 2,000 | 2,000 |
 
 - **Rate limit:** 30 actions an hour and 200 a day, per mailbox over JMAP and per API key over `/v1` and MCP. Over it, the answer is `rateLimit` with the seconds to wait.
@@ -101,7 +101,7 @@ Each comes with a short sentence the client shows as it is.
 | The statement not read yet | (not on `/v1`) | `noticeRequired` |
 | Over the rate limit | `rate_limit`, 429 with `Retry-After` | `rateLimit` with `retryAfter` |
 | The cap reached | `cap_reached`, 409 ("… It renews on 1 <month>.") | `capReached` |
-| Over the size | 422 `validation_failed`, `too_large` under `/text` | `tooLarge`, `properties: ["text"]` |
+| Over the size | 422 `validation_failed`, `too_large` under `/text` (or `/segments`) | `tooLarge`, `properties: ["text"]` (or `["segments"]`) |
 | A field wrong | 422 `validation_failed` with the pointers | `invalidArguments` with `properties` |
 | OpenRouter 402 | `provider_credits`, 503 | `providerCredits` |
 | OpenRouter 401 | `provider_key`, 503 (the status is marked) | `providerKey` |
@@ -120,7 +120,7 @@ Each action is `POST` with an API key holding `ai:use`, a JSON body, and the ans
 
 | Path | Body | Answer besides the common fields |
 |---|---|---|
-| `/v1/ai/translate` | `text`, `target_language` (BCP 47: `en`, `de`, `pt-BR`) | `text`, `detected_language` |
+| `/v1/ai/translate` | `text` or `segments` (never both), `target_language` (BCP 47: `en`, `de`, `pt-BR`) | `text`, `detected_language`; with segments `segments` and `text: null` |
 | `/v1/ai/rewrite` | `text`, `style`: `shorter`, `friendlier`, `formal` or `fix` | `text` |
 | `/v1/ai/summarize` | `text` | `text` |
 | `/v1/ai/draft-reply` | `text` (the message replied to), `instruction` | `text` |
@@ -173,6 +173,8 @@ The account's capability object:
 | `statement` | the plain statement to show before the first use, and under Settings, AI assist |
 | `maxChars` | `{translate, rewrite, summarize, draftReply, suggestSubject}`: the most characters each takes |
 | `maxInstructionChars` | 1000 |
+| `translateSegments` | `true`: `Ai/translate` takes `segments` (see [Translate with segments](#translate-with-segments)) |
+| `maxSegments` | 500: the most segments one `Ai/translate` takes |
 | `styles` | `["shorter", "friendlier", "formal", "fix"]` |
 | `languages` | the short list for Translate's menu: `en`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt`, `sv` |
 | `settings` | the user's own setting: `{enabled, noticeSeenAt, language}` |
@@ -189,7 +191,7 @@ The account's capability object:
 
 | Method | Arguments | Response |
 |---|---|---|
-| `Ai/translate` | `accountId`, `text`, `toLanguage` (BCP 47) | `accountId`, `model`, `text`, `detectedLanguage`, `charsIn`, `charsOut` |
+| `Ai/translate` | `accountId`, `text` or `segments`, `toLanguage` (BCP 47) | `accountId`, `model`, `text` (or `segments`), `detectedLanguage`, `charsIn`, `charsOut` |
 | `Ai/rewrite` | `accountId`, `text`, `style` | `accountId`, `model`, `text`, `charsIn`, `charsOut` |
 | `Ai/suggestSubject` | `accountId`, `text` | `accountId`, `model`, `subjects` (up to three), `charsIn`, `charsOut` |
 | `Ai/summarize` | `accountId`, `emailIds` (the thread the user has open) | `accountId`, `model`, `text`, `truncated`, `charsIn`, `charsOut` |
@@ -201,6 +203,17 @@ The account's capability object:
 - **Unknown arguments** are `invalidArguments` naming them.
 - **The answer is plain text.** Show it as text, never as HTML.
 - **No spend in an answer:** no answer to a user carries the cost. The spend per user is in the audit only.
+
+### Translate with segments
+
+Work item #1671, the server half of #1662: Translate keeps a message's formatting. The webmail walks the already-sanitised HTML of the message (reading pane) or of the draft (compose), sends its text nodes as `segments`, and puts each translation back into its own node. The model never sees HTML and never returns it: each segment goes in, and comes back, as plain text.
+
+- **The arguments:** `segments`, a list of non-empty strings, instead of `text`. Both together are `invalidArguments` (on `/v1` 422 `conflict` under `/segments`).
+- **The limits:** at most `maxSegments` (500) pieces, and their characters together at most `maxChars.translate` (20,000). Over either is `tooLarge`, `properties: ["segments"]`, and nothing is sent.
+- **The prompt:** the pieces go as a JSON list between the markers. The model answers the language tag, then a JSON list of the same length (a code fence around it is taken off).
+- **The answer:** `segments`, as many and in the same order as sent, plus `model` and `detectedLanguage`. There is no `text` over JMAP; on `/v1` and MCP `text` is `null`.
+- **A wrong shape:** an answer that is not a list of exactly as many strings is `providerUnavailable` (`provider_unavailable`, 503). It is not asked again, and, as for an empty answer, it is audited and nothing is added to the month's spend.
+- **The audit:** `chars_in` and `chars_out` count the characters of all the segments. The prompt version is 2.
 
 ### The thread text
 

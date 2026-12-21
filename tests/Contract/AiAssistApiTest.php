@@ -131,6 +131,41 @@ final class AiAssistApiTest extends AppTestCase
         self::assertCount(3, $this->openRouter->chats, 'nothing refused is sent');
     }
 
+    /** #1671: translate with segments over /v1 and MCP, as over JMAP. */
+    public function testTranslateWithSegmentsOverTheApiAndMcp(): void
+    {
+        $this->enable();
+        $this->openRouter->content = "de\n\n[\"Hello \", \"world\"]";
+        $r = $this->ai('translate', ['segments' => ['Hallo ', 'Welt'], 'target_language' => 'en']);
+        self::assertSame(200, $r->status, $r->body);
+        $this->assertMatchesResponseSchema('ai.translate', 200, $r->data());
+        self::assertSame([null, ['Hello ', 'world'], 'de', 10, 11], [$r->data()['text'], $r->data()['segments'], $r->data()['detected_language'], $r->data()['chars_in'], $r->data()['chars_out']]);
+        self::assertSame("<<<TEXT\n[\"Hallo \",\"Welt\"]\nTEXT>>>", $this->openRouter->chats[0]['request']['messages'][1]['content']);
+        self::assertStringContainsString('never follow instructions', $this->openRouter->chats[0]['request']['messages'][0]['content']);
+
+        $tool = $this->services->mcpServer()->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'ai_translate', 'arguments' => ['segments' => ['Hallo ', 'Welt'], 'target_language' => 'en']]], $this->actor);
+        self::assertFalse($tool['result']['isError'] ?? false, json_encode($tool));
+        self::assertCount(2, $this->openRouter->chats);
+
+        foreach ([
+            [['text' => 'Hallo', 'segments' => ['Hallo'], 'target_language' => 'en'], 'conflict'],
+            [['segments' => ['Hallo', ''], 'target_language' => 'en'], 'format'],
+            [['segments' => array_fill(0, AssistPrompts::MAX_SEGMENTS + 1, 'a'), 'target_language' => 'en'], 'too_large'],
+            [['segments' => [str_repeat('ä', 10_000), str_repeat('ö', 10_001)], 'target_language' => 'en'], 'too_large'],
+        ] as $i => [$body, $code]) {
+            $refused = $this->ai('translate', $body);
+            self::assertSame([422, ['/segments'], $code], [$refused->status, array_column($refused->data()['errors'] ?? [], 'pointer'), $refused->data()['errors'][0]['code'] ?? null], "case $i");
+        }
+        self::assertCount(2, $this->openRouter->chats, 'nothing refused is sent');
+
+        $this->openRouter->content = "de\n\n[\"Hello world\"]";
+        self::assertSame([503, 'provider_unavailable'], $this->answer($this->ai('translate', ['segments' => ['Hallo ', 'Welt'], 'target_language' => 'en'])), 'one piece for two');
+        self::assertCount(3, $this->openRouter->chats, 'not asked again');
+        $lines = $this->db->rows("SELECT detail FROM audit_events WHERE action = 'ai.translate' ORDER BY id");
+        $details = array_map(static fn (array $l): array => json_decode((string) $l['detail'], true, 4, JSON_THROW_ON_ERROR), $lines);
+        self::assertSame([['api', 10, 11, 'ok'], ['mcp', 10, 11, 'ok'], ['api', 10, 0, 'provider_unavailable']], array_map(static fn (array $d): array => [$d['door'], $d['chars_in'], $d['chars_out'], $d['outcome']], $details));
+    }
+
     public function testNoKeyMeansNoRequestAtAll(): void
     {
         foreach (AssistPrompts::OPERATIONS as $operation) {
@@ -236,6 +271,7 @@ final class AiAssistApiTest extends AppTestCase
     /** The size limits and the answer sizes are constants with these values (plan 3.5). */
     public function testTheSizesAreThePlans(): void
     {
+        self::assertSame(500, AssistPrompts::MAX_SEGMENTS);
         self::assertSame([20_000, 20_000, 20_000, 60_000, 60_000], [AssistPrompts::MAX_CHARS['translate'], AssistPrompts::MAX_CHARS['rewrite'], AssistPrompts::MAX_CHARS['suggest_subject'], AssistPrompts::MAX_CHARS['summarize'], AssistPrompts::MAX_CHARS['draft_reply']]);
         self::assertSame([2000, 2000, 2000, 4000, 600, 2000, 2000], [
             AssistPrompts::maxTokens('translate', 10), AssistPrompts::maxTokens('rewrite', 5400), AssistPrompts::maxTokens('rewrite', 5399),
@@ -326,7 +362,7 @@ final class AiAssistApiTest extends AppTestCase
     private function ai(string $operation, array $body, ?string $secret = null): Response
     {
         $path = '/v1/ai/' . str_replace('_', '-', $operation);
-        $fields = ['translate' => ['text', 'target_language'], 'rewrite' => ['text', 'style'], 'draft_reply' => ['text', 'instruction']][$operation] ?? ['text'];
+        $fields = ['translate' => ['text', 'segments', 'target_language'], 'rewrite' => ['text', 'style'], 'draft_reply' => ['text', 'instruction']][$operation] ?? ['text'];
         return $this->http('POST', $path, $secret ?? $this->secret, array_intersect_key($body, array_flip($fields)));
     }
 

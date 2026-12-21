@@ -28,7 +28,9 @@ use Mailkern\Tenancy\Scope;
  *    (ai_not_available) and has read the statement (notice_required, 409), both in MailboxAiService;
  * 2. the caller is under 30 actions an hour and 200 a day (per API key, or per mailbox over JMAP): otherwise rate_limit
  *    (429, Retry-After);
- * 3. the text is within the operation's size: otherwise too_large (422 under /text);
+ * 3. the text is within the operation's size: otherwise too_large (422 under /text); translate's segments (#1671) are
+ *    at most AssistPrompts::MAX_SEGMENTS, and their characters together within translate's size (too_large under
+ *    /segments);
  * 4. this month's spend plus the call's worst case (the input at characters ÷ 3 tokens plus max_tokens, at the model's
  *    prices) stays within the cap: otherwise cap_reached (409).
  * Then one request goes to OpenRouter with the tenant's model, provider.data_collection "deny", provider.zdr when the
@@ -68,8 +70,8 @@ final class AssistService
      * method's arguments as AiJmap names them.
      *
      * @param array<string, mixed> $input
-     * @return array<string, mixed> the answer: operation, model, text (or subjects), detected_language for translate,
-     *         chars_in, chars_out, cost_usd
+     * @return array<string, mixed> the answer: operation, model, text (or subjects, or segments for translate with
+     *         segments, then text is null), detected_language for translate, chars_in, chars_out, cost_usd
      */
     public function run(Actor $actor, string $door, string $operation, #[\SensitiveParameter] array $input): array
     {
@@ -105,11 +107,17 @@ final class AssistService
         }
         $this->limit($mailbox ? "ai:mailbox:{$actor->id}" : "ai:key:{$actor->id}");
         $checked = self::input($operation, $input);
-        $charsIn = mb_strlen($checked['text']) + mb_strlen($checked['instruction'] ?? '');
-        $maxTokens = AssistPrompts::maxTokens($operation, $charsIn);
+        $segments = $checked['segments'] ?? null;
+        // the audit counts the characters of the text, or of every segment (#1671); the size of the request (for
+        // max_tokens and the worst case) is the JSON list the model sees, with its quotes and commas
+        $charsIn = $segments === null
+            ? mb_strlen($checked['text'] ?? '') + mb_strlen($checked['instruction'] ?? '')
+            : array_sum(array_map(mb_strlen(...), $segments));
+        $sizeIn = $segments === null ? $charsIn : mb_strlen(AssistPrompts::segmentsJson($segments));
+        $maxTokens = AssistPrompts::maxTokens($operation, $sizeIn);
 
         $model = $this->model($tenantId, $settings->model);
-        $worst = self::micro((int) ceil($charsIn / 3) * $model['prompt_usd_per_million'] + $maxTokens * $model['completion_usd_per_million']);
+        $worst = self::micro((int) ceil($sizeIn / 3) * $model['prompt_usd_per_million'] + $maxTokens * $model['completion_usd_per_million']);
         $spent = (int) ($this->db->value('SELECT spent_micro_usd FROM tenant_ai_usage WHERE tenant_id = ? AND month = ?', [$tenantId, $this->month()]) ?? 0);
         if ($spent + $worst > $settings->capMicroUsd) {
             $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, 'cap_reached');
@@ -150,8 +158,18 @@ final class AssistService
         }
         /** @var array{status: int, body: array<string, mixed>, retry_after: ?int} $answer */
         $content = $answer['body']['choices'][0]['message']['content'];
-        $result = AssistPrompts::answer($operation, $content);
-        $charsOut = mb_strlen($result['text'] ?? implode("\n", $result['subjects'] ?? []));
+        if ($segments === null) {
+            $result = AssistPrompts::answer($operation, $content);
+            $charsOut = mb_strlen($result['text'] ?? implode("\n", $result['subjects'] ?? []));
+        } else {
+            // a list of another length, or not a list of strings, is not an answer: as an empty one, and not asked again
+            $result = AssistPrompts::segmentsAnswer($content, count($segments));
+            if ($result === null) {
+                $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, 'provider_unavailable');
+                throw Failure::unavailable('provider_unavailable', 'The AI service did not answer. Try again.');
+            }
+            $charsOut = array_sum(array_map(mb_strlen(...), $result['segments']));
+        }
         $cost = $this->cost($answer['body']['usage'] ?? null, $model);
         $this->db->transaction(function () use ($actor, $tenantId, $tenant, $door, $operation, $settings, $charsIn, $charsOut, $cost): void {
             $this->db->execute(
@@ -170,10 +188,12 @@ final class AssistService
 
     /**
      * The fields of an operation, checked: the text (trimmed, required, within the size), and the language, the style
-     * or the instruction where the operation takes one. A 422 names every field that is wrong; it never quotes the text.
+     * or the instruction where the operation takes one. Translate takes segments instead of the text (#1671): a list of
+     * at most MAX_SEGMENTS non-empty strings, kept as they are, whose characters together are within the size; never
+     * both. A 422 names every field that is wrong; it never quotes the text.
      *
      * @param array<string, mixed> $input
-     * @return array{text: string, target_language?: string, style?: string, instruction?: string}
+     * @return array{text?: string, segments?: list<string>, target_language?: string, style?: string, instruction?: string}
      */
     private static function input(string $operation, array $input): array
     {
@@ -181,7 +201,18 @@ final class AssistService
         $errors = [];
         $text = $input['text'] ?? null;
         $max = AssistPrompts::MAX_CHARS[$operation];
-        if (!is_string($text) || trim($text) === '') {
+        if ($operation === AssistPrompts::TRANSLATE && array_key_exists('segments', $input)) {
+            if (array_key_exists('text', $input)) {
+                $errors[] = ['pointer' => '/segments', 'code' => 'conflict', 'message' => 'Send either the text or the segments, not both.'];
+            } else {
+                $segments = self::segments($input['segments'], $max);
+                if (array_is_list($segments)) {
+                    $out['segments'] = $segments;
+                } else {
+                    $errors[] = $segments;
+                }
+            }
+        } elseif (!is_string($text) || trim($text) === '') {
             $errors[] = ['pointer' => '/text', 'code' => 'required', 'message' => 'Send the text to work on.'];
         } elseif (!mb_check_encoding($text, 'UTF-8')) {
             $errors[] = ['pointer' => '/text', 'code' => 'format', 'message' => 'The text is not valid UTF-8.'];
@@ -219,8 +250,39 @@ final class AssistService
         if ($errors !== []) {
             throw Failure::validation($errors);
         }
-        /** @var array{text: string, target_language?: string, style?: string, instruction?: string} */
+        /** @var array{text?: string, segments?: list<string>, target_language?: string, style?: string, instruction?: string} */
         return $out;
+    }
+
+    /**
+     * Translate's segments (#1671), checked: the list, or the one error that refuses it (never quoting a piece).
+     *
+     * @return list<string>|array{pointer: string, code: string, message: string}
+     */
+    private static function segments(mixed $segments, int $max): array
+    {
+        $most = AssistPrompts::MAX_SEGMENTS;
+        if (!is_array($segments) || !array_is_list($segments) || $segments === []) {
+            return ['pointer' => '/segments', 'code' => 'required', 'message' => 'Send the segments as a list of one or more pieces of text.'];
+        }
+        if (count($segments) > $most) {
+            return ['pointer' => '/segments', 'code' => 'too_large', 'message' => 'The segments are more than this action takes: at most ' . number_format($most, 0, '.', ',') . ' pieces.'];
+        }
+        $chars = 0;
+        foreach ($segments as $i => $piece) {
+            if (!is_string($piece) || $piece === '') {
+                return ['pointer' => '/segments', 'code' => 'format', 'message' => 'Segment ' . ($i + 1) . ' is not a piece of text: each segment is a non-empty string.'];
+            }
+            if (!mb_check_encoding($piece, 'UTF-8')) {
+                return ['pointer' => '/segments', 'code' => 'format', 'message' => 'Segment ' . ($i + 1) . ' is not valid UTF-8.'];
+            }
+            $chars += mb_strlen($piece);
+        }
+        if ($chars > $max) {
+            return ['pointer' => '/segments', 'code' => 'too_large', 'message' => 'The segments are longer than this action takes: at most ' . number_format($max, 0, '.', ',') . ' characters together.'];
+        }
+        /** @var list<string> $segments */
+        return $segments;
     }
 
     /** 30 an hour and 200 a day; over either, rate_limit with the seconds until the window turns. */
