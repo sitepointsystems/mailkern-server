@@ -234,7 +234,7 @@ final class AssistService
             if (is_string($style) && in_array($style, AssistPrompts::STYLES, true)) {
                 $out['style'] = $style;
             } else {
-                $errors[] = ['pointer' => '/style', 'code' => 'enum', 'message' => 'The style is shorter, friendlier, formal or fix (spelling and grammar only).'];
+                $errors[] = ['pointer' => '/style', 'code' => 'enum', 'message' => 'The style is shorter, professional, legal, casual, friendly or fix (spelling and grammar only).'];
             }
         }
         if ($operation === AssistPrompts::DRAFT_REPLY) {

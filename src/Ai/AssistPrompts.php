@@ -27,9 +27,9 @@ final class AssistPrompts
 
     /**
      * Bumped when a prompt's words change; it is in the audit line, so an answer can be traced to its prompt. 2: the
-     * prompt of translate with segments (#1671).
+     * prompt of translate with segments (#1671). 3: the rewrite styles professional, legal, casual and friendly (#1675).
      */
-    public const int VERSION = 2;
+    public const int VERSION = 3;
 
     /**
      * The most pieces translate takes in one call with segments (#1671): the text nodes of one message, as the webmail
@@ -52,8 +52,16 @@ final class AssistPrompts
     public const int MAX_TOKENS_SCALED = 4_000;
     public const int MAX_TOKENS_SUMMARY = 600;
 
-    /** The styles of rewrite: fix changes spelling and grammar only, never the meaning. */
-    public const array STYLES = ['shorter', 'friendlier', 'formal', 'fix'];
+    /**
+     * The styles of rewrite, as the capability lists them (#1675): shorter, the four tones, and fix, which changes
+     * spelling, grammar and punctuation only, never the meaning. A tone changes how the text sounds, never what it says.
+     * friendlier and formal are the names before #1675: still taken and still listed for older clients; a client that
+     * finds professional or friendly offered hides them.
+     */
+    public const array STYLES = ['shorter', 'professional', 'legal', 'casual', 'friendly', 'fix', 'friendlier', 'formal'];
+
+    /** What every tone keeps: the meaning, the language, every fact, and plain text. */
+    private const string TONE_ONLY = ' Change the tone only, never the meaning: keep its language, every fact, date, number, name and promise, and add or drop nothing it says. Answer with the rewritten text only, in plain text.';
 
     /** A language as BCP 47 names it: en, de-CH, zh-Hant-TW. */
     public const string LANGUAGE = '/\A[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}\z/';
@@ -96,6 +104,11 @@ final class AssistPrompts
                 'shorter' => 'You make email text shorter. ' . self::DATA . ' Keep its meaning, its language and every fact, date and name; drop repetition and filler. Answer with the rewritten text only.',
                 'friendlier' => 'You make email text friendlier and warmer. ' . self::DATA . ' Keep its meaning, its language and every fact, date and name. Answer with the rewritten text only.',
                 'formal' => 'You make email text more formal and polite, as for business. ' . self::DATA . ' Keep its meaning, its language and every fact, date and name. Answer with the rewritten text only.',
+                'professional' => 'You rewrite email text in a professional tone: clear, courteous and to the point, as between colleagues or with a client. ' . self::DATA . self::TONE_ONLY,
+                'legal' => 'You rewrite email text in a precise, formal tone fit for legal or contractual correspondence: exact wording, no slang, no ambiguity. ' . self::DATA
+                    . self::TONE_ONLY . ' Do not add legal terms, clauses, disclaimers or obligations the text does not state.',
+                'casual' => 'You rewrite email text in a casual, relaxed tone, as between people who know each other. ' . self::DATA . self::TONE_ONLY,
+                'friendly' => 'You rewrite email text in a friendly, warm tone that stays respectful. ' . self::DATA . self::TONE_ONLY,
                 default => 'You correct the spelling, grammar and punctuation of email text. ' . self::DATA . ' Change nothing else: not the meaning, the words chosen, the tone or the language. Answer with the corrected text only.',
             },
             self::SUMMARIZE => 'You summarise an email or an email thread for the person who received it. ' . self::DATA

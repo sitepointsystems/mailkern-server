@@ -931,7 +931,8 @@ paths:
           characters together within `maxChars.translate`; never both, `invalidArguments`), and `toLanguage` (BCP 47).
           With segments the response has `segments`, as many and in the same order, each plain text, and no `text`;
           an answer of the model of another shape is `providerUnavailable`;
-        - `Ai/rewrite`: `text`, `style` (shorter, friendlier, formal or fix);
+        - `Ai/rewrite`: `text`, `style` (shorter, professional, legal, casual, friendly or fix; #1675: the older
+          friendlier and formal are still taken);
         - `Ai/summarize`: `text`;
         - `Ai/draftReply`: `text` (the message replied to), `instruction`;
         - `Ai/suggestSubject`: `text`;

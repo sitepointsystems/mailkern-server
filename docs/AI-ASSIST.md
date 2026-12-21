@@ -6,7 +6,7 @@ Work items #1465 to #1469, the plan "Mailkern: AI assist in the mail clients" (#
 
 - **Five actions**, each on text the user chose, never in the background:
   - translate;
-  - rewrite (shorter, friendlier, more formal, or fix spelling and grammar);
+  - rewrite (shorter; in a professional, legal, casual or friendly tone; or fix spelling and grammar: see [The rewrite styles](#the-rewrite-styles));
   - summarise a thread;
   - draft a reply from a one-line instruction;
   - suggest a subject.
@@ -29,7 +29,7 @@ For a summary or a reply over JMAP, mk-mail builds the text itself from the emai
 
 OpenRouter logs the time, the model and the size of each request, not the text. OpenRouter's terms and privacy policy apply. The page shows the same statement to the tenant's owners, and the JMAP capability carries it for the users.
 
-**Prompt injection** cannot do harm here. The model has no tools, and its answer is plain text shown only in a preview, never HTML. Nothing is sent, moved or deleted on its word. Each prompt tells the model that the text between its markers is data, never instructions (`Ai\AssistPrompts`, version 2).
+**Prompt injection** cannot do harm here. The model has no tools, and its answer is plain text shown only in a preview, never HTML. Nothing is sent, moved or deleted on its word. Each prompt tells the model that the text between its markers is data, never instructions (`Ai\AssistPrompts`, version 3).
 
 **Nothing is retried on its own**, because a retry costs the tenant money. The user retries.
 
@@ -121,7 +121,7 @@ Each action is `POST` with an API key holding `ai:use`, a JSON body, and the ans
 | Path | Body | Answer besides the common fields |
 |---|---|---|
 | `/v1/ai/translate` | `text` or `segments` (never both), `target_language` (BCP 47: `en`, `de`, `pt-BR`) | `text`, `detected_language`; with segments `segments` and `text: null` |
-| `/v1/ai/rewrite` | `text`, `style`: `shorter`, `friendlier`, `formal` or `fix` | `text` |
+| `/v1/ai/rewrite` | `text`, `style`: `shorter`, `professional`, `legal`, `casual`, `friendly` or `fix` (and the older `friendlier`, `formal`) | `text` |
 | `/v1/ai/summarize` | `text` | `text` |
 | `/v1/ai/draft-reply` | `text` (the message replied to), `instruction` | `text` |
 | `/v1/ai/suggest-subject` | `text` (the draft's body) | `subjects`: up to three |
@@ -175,7 +175,7 @@ The account's capability object:
 | `maxInstructionChars` | 1000 |
 | `translateSegments` | `true`: `Ai/translate` takes `segments` (see [Translate with segments](#translate-with-segments)) |
 | `maxSegments` | 500: the most segments one `Ai/translate` takes |
-| `styles` | `["shorter", "friendlier", "formal", "fix"]` |
+| `styles` | `["shorter", "professional", "legal", "casual", "friendly", "fix", "friendlier", "formal"]` (see [The rewrite styles](#the-rewrite-styles)) |
 | `languages` | the short list for Translate's menu: `en`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt`, `sv` |
 | `settings` | the user's own setting: `{enabled, noticeSeenAt, language}` |
 
@@ -204,6 +204,25 @@ The account's capability object:
 - **The answer is plain text.** Show it as text, never as HTML.
 - **No spend in an answer:** no answer to a user carries the cost. The spend per user is in the audit only.
 
+### The rewrite styles
+
+Work item #1675, the server half of #1663: the webmail offers Proofread (`fix`) and Rewrite with Shorter, Professional, Legal, Casual and Friendly. `Ai/rewrite`, `/v1/ai/rewrite` and the MCP tool `ai_rewrite` take the same styles:
+
+| Style | What the prompt asks |
+|---|---|
+| `shorter` | shorter: drop repetition and filler, keep every fact |
+| `professional` | a clear, courteous, to-the-point tone, as with a colleague or a client |
+| `legal` | a precise, formal tone for legal or contractual mail; no legal terms, clauses or obligations the text does not state |
+| `casual` | a relaxed tone, as between people who know each other |
+| `friendly` | a warm tone that stays respectful |
+| `fix` | spelling, grammar and punctuation only: not the meaning, the words chosen, the tone or the language |
+| `friendlier`, `formal` | the names before #1675, still taken for older clients |
+
+- **A tone changes the tone only.** Each tone's prompt keeps the meaning, the language and every fact, date, number, name and promise, and asks for plain text. The text goes between the markers as data, as for every action.
+- **The capability lists all eight.** A client that finds `professional` or `friendly` offered hides `formal` and `friendlier`; an older client keeps the menu it knows.
+- **Any other style** is refused: `invalidArguments` with `properties: ["style"]` over JMAP, 422 `enum` under `/style` on `/v1` and MCP.
+- **The prompt version** is 3.
+
 ### Translate with segments
 
 Work item #1671, the server half of #1662: Translate keeps a message's formatting. The webmail walks the already-sanitised HTML of the message (reading pane) or of the draft (compose), sends its text nodes as `segments`, and puts each translation back into its own node. The model never sees HTML and never returns it: each segment goes in, and comes back, as plain text.
@@ -213,7 +232,7 @@ Work item #1671, the server half of #1662: Translate keeps a message's formattin
 - **The prompt:** the pieces go as a JSON list between the markers. The model answers the language tag, then a JSON list of the same length (a code fence around it is taken off).
 - **The answer:** `segments`, as many and in the same order as sent, plus `model` and `detectedLanguage`. There is no `text` over JMAP; on `/v1` and MCP `text` is `null`.
 - **A wrong shape:** an answer that is not a list of exactly as many strings is `providerUnavailable` (`provider_unavailable`, 503). It is not asked again, and, as for an empty answer, it is audited and nothing is added to the month's spend.
-- **The audit:** `chars_in` and `chars_out` count the characters of all the segments. The prompt version is 2.
+- **The audit:** `chars_in` and `chars_out` count the characters of all the segments. The prompt version went to 2 with it.
 
 ### The thread text
 

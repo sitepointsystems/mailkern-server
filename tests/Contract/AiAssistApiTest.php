@@ -166,6 +166,44 @@ final class AiAssistApiTest extends AppTestCase
         self::assertSame([['api', 10, 11, 'ok'], ['mcp', 10, 11, 'ok'], ['api', 10, 0, 'provider_unavailable']], array_map(static fn (array $d): array => [$d['door'], $d['chars_in'], $d['chars_out'], $d['outcome']], $details));
     }
 
+    /**
+     * #1675: /v1 and MCP take the tones professional, legal, casual and friendly, and still the older friendlier and
+     * formal; fix keeps its spelling-and-grammar-only prompt; any other style is 422 under /style and sends nothing.
+     */
+    public function testTheRewriteStylesOverTheApiAndMcp(): void
+    {
+        $this->enable();
+        $styles = ['shorter', 'professional', 'legal', 'casual', 'friendly', 'fix', 'friendlier', 'formal'];
+        self::assertSame($styles, AssistPrompts::STYLES);
+        foreach ($styles as $i => $style) {
+            $this->openRouter->content = "Rewritten in $style.";
+            $r = $this->ai('rewrite', ['text' => 'can u send the file by friday', 'style' => $style]);
+            self::assertSame([200, "Rewritten in $style."], [$r->status, $r->data()['text'] ?? null], $style . ': ' . $r->body);
+            $this->assertMatchesResponseSchema('ai.rewrite', 200, $r->data());
+            self::assertSame("<<<TEXT\ncan u send the file by friday\nTEXT>>>", $this->openRouter->chats[$i]['request']['messages'][1]['content']);
+        }
+        $system = array_map(static fn (array $chat): string => $chat['request']['messages'][0]['content'], $this->openRouter->chats);
+        self::assertCount(8, array_unique($system), 'each style has its own prompt');
+        foreach ([1, 2, 3, 4] as $tone) {
+            self::assertStringContainsString('Change the tone only, never the meaning', $system[$tone], $styles[$tone]);
+        }
+        self::assertStringContainsString('Do not add legal terms', $system[2]);
+        self::assertStringContainsString('spelling, grammar and punctuation', $system[5]);
+        self::assertStringContainsString('Change nothing else', $system[5], 'fix keeps its meaning');
+
+        foreach (['professional', 'legal', 'casual', 'friendly'] as $style) {
+            $tool = $this->services->mcpServer()->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'ai_rewrite', 'arguments' => ['text' => 'hello', 'style' => $style]]], $this->actor);
+            self::assertFalse($tool['result']['isError'] ?? false, $style . ': ' . json_encode($tool));
+        }
+        self::assertCount(12, $this->openRouter->chats);
+
+        foreach (['pirate', 'Professional', ''] as $style) {
+            $r = $this->ai('rewrite', ['text' => 'hello', 'style' => $style]);
+            self::assertSame([422, ['/style']], [$r->status, array_column($r->data()['errors'] ?? [], 'pointer')], $style);
+        }
+        self::assertCount(12, $this->openRouter->chats, 'an unknown style sends nothing');
+    }
+
     public function testNoKeyMeansNoRequestAtAll(): void
     {
         foreach (AssistPrompts::OPERATIONS as $operation) {
