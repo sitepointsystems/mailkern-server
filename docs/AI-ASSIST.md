@@ -109,8 +109,10 @@ Each comes with a short sentence the client shows as it is.
 | OpenRouter 429 | `rate_limit`, 429 | `rateLimit` |
 | OpenRouter 503: no provider meets the privacy setting | `no_provider`, 503 | `noProvider` |
 | The model is no longer offered | `model_unavailable`, 503 (the status is marked) | `modelUnavailable` |
-| No answer, a timeout, an error inside a 200, an empty answer | `provider_unavailable`, 503 | `providerUnavailable` |
+| No answer in time, OpenRouter not reached, an error of the model's provider (also inside a 200), an empty answer, the counter or the model list away | `provider_unavailable`, 503; the sentence says which it was (#1680) | `providerUnavailable` |
 | An email the session cannot read (JMAP) | | `notFound`, and nothing is sent |
+
+**Every failure names its cause (#1680).** Besides its sentence, a failed action writes one warning line, `ai assist failed`, with the tenant, the door, the operation, the model, the type, the `cause` and OpenRouter's status where there is one. The causes: `limiter_unavailable` (the counter in Redis is away; nothing is sent), `model_list_unavailable` (OpenRouter's model list cannot be loaded; nothing is sent), `model_not_listed`, `model_unavailable` (a 404 of the chat address, or a 400 naming the model), `no_provider` (a 503, or a 404 or 400 about the data policy or allowed providers), `timeout` (curl's timeout, a 408 or a 504), `unreachable`, `provider_error` (any other error, also inside a 200), `empty_reply`, `unusable_reply` (segments that do not fit), `credits`, `key_refused`, `refused` and `busy`. The line never holds the text, the key or OpenRouter's own message.
 
 **`/v1` and MCP have no user switch.** They run with a tenant's API key, which belongs to no mailbox, so a user's switch cannot apply. The key needs the scope `ai:use`. Owners and members hold it, viewers do not, and a new key gets it only when it is named.
 

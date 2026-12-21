@@ -2635,7 +2635,9 @@ paths:
         Errors: 409 ai_not_available (no key), 429
         rate_limit (30 an hour and 200 a day per key, or OpenRouter busy; Retry-After), 409 cap_reached, 503
         provider_credits, provider_key, provider_refused, no_provider, model_unavailable or provider_unavailable,
-        each with a sentence to show as it is. Nothing is retried. An API key only, with ai:use.
+        each with a sentence to show as it is; provider_unavailable's sentence says which cause it was (no answer in
+        time, OpenRouter not reached, a provider error, an empty answer; #1680). Nothing is retried. An API key only,
+        with ai:use.
       tags: [AI assist]
       x-mailkern-access: key
       x-mailkern-scope: ai:use

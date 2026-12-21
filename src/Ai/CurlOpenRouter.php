@@ -72,7 +72,8 @@ final class CurlOpenRouter implements OpenRouter
             },
         ]);
         if (curl_exec($handle) === false) {
-            throw new \RuntimeException('OpenRouter did not answer (curl error ' . curl_errno($handle) . ').');
+            // curl's error number is the code too, so AssistService can tell a timeout from no connection (#1680)
+            throw new \RuntimeException('OpenRouter did not answer (curl error ' . curl_errno($handle) . ').', curl_errno($handle));
         }
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         $body = json_decode($read, true, 32);
