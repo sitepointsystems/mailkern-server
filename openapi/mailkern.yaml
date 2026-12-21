@@ -2652,11 +2652,12 @@ paths:
   /v1/ai/rewrite:
     post:
       operationId: ai.rewrite
-      summary: Rewrite a text shorter, friendlier or more formal, or fix its spelling and grammar only
+      summary: Rewrite a text shorter or in another tone, or fix its spelling and grammar only
       description: |
         #1466 (AI assist). As ai.translate: the text to OpenRouter with the tenant's key, at most 20,000 characters, the
-        same errors. style is shorter, friendlier, formal or fix (spelling and grammar only, the meaning unchanged). An
-        API key only, with ai:use.
+        same errors. style is shorter; professional, legal, casual or friendly (#1675: the tone only, never the
+        meaning); or fix (spelling, grammar and punctuation only, the meaning unchanged). friendlier and formal, the
+        names before #1675, are still taken. An API key only, with ai:use.
       tags: [AI assist]
       x-mailkern-access: key
       x-mailkern-scope: ai:use
@@ -7858,7 +7859,7 @@ components:
       required: [text, style]
       properties:
         text: { type: string, description: "The text to rewrite: never stored, never logged" }
-        style: { type: string, enum: [shorter, friendlier, formal, fix] }
+        style: { type: string, enum: [shorter, professional, legal, casual, friendly, fix, friendlier, formal] }
     AiDraftReplyInput:
       type: object
       additionalProperties: false
