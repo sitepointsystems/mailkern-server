@@ -371,6 +371,7 @@ final class TenantIsolationTest extends AppTestCase
             'discovery.search', 'discovery.export' => ['case' => 'Sneaky'],
             'domain_icons.remove_icons' => ['confirm' => true],
             'calendar_copy_rules.create' => ['calendar_a' => '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', 'calendar_b' => '1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'],
+            'calendar_copy_rules.update' => ['state' => 'paused'],
             'tenants.mail_defaults_update' => ['quota' => ['bytes' => 1048576]],
             default => ['name' => 'Sneaky'],
         };
