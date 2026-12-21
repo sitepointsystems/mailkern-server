@@ -90,6 +90,8 @@ type fakeGraph struct {
 	cfolders     []*fakeContactFolder
 	contactSeq   int
 	paths        []string // the contact requests' paths
+
+	cals *fakeCalendars // the calendars (calendars_test.go); nil answers their requests as unknown
 }
 
 func newFakeGraph(t *testing.T) *fakeGraph {
@@ -219,6 +221,8 @@ func (g *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g.serveContacts(w, p, q) // contacts_test.go
+	case g.cals != nil && (strings.HasPrefix(p, "/me/calendar") || strings.HasPrefix(p, "/me/events/")):
+		g.cals.serve(w, r, p, q) // calendars_test.go
 	default:
 		writeJSON(w, 400, map[string]any{"error": map[string]any{"code": "BadRequest"}})
 	}

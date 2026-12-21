@@ -37,6 +37,8 @@ type Queued struct {
 	App *App
 	// Contacts is an import that brings the source's contacts too, after the mail (#1147).
 	Contacts bool
+	// Calendar is an import that brings the source's calendars too, after the mail (#1697).
+	Calendar bool
 	// Archive is a Microsoft 365 import that reads the Online Archive too (#1116), a Microsoft preview.
 	Archive bool
 }
@@ -175,9 +177,10 @@ func (r *Runner) one(ctx context.Context, q Queued) {
 		if c, ok := src.(io.Closer); ok {
 			defer c.Close() // a source over a connection (IMAP) logs out after its run
 		}
-		p, err = r.engine.Run(ctx, Job{ID: q.ID, Mailbox: q.Mailbox, Origin: origin, Source: src, CatchUp: true, Contacts: q.Contacts})
+		p, err = r.engine.Run(ctx, Job{ID: q.ID, Mailbox: q.Mailbox, Origin: origin, Source: src, CatchUp: true,
+			Contacts: q.Contacts, Calendar: q.Calendar, Account: q.Account})
 	} else {
-		p = r.engine.counted(q.Mailbox, origin, q.Contacts)
+		p = r.engine.counted(q.Mailbox, origin, q)
 	}
 	switch {
 	case err == nil:
@@ -273,16 +276,22 @@ func fatalReason(err error) string {
 }
 
 // counted is the progress of an origin in a mailbox from its ledger, for a report of an import that did not run.
-func (e *Engine) counted(mb store.Mailbox, origin string, contacts bool) Progress {
+func (e *Engine) counted(mb store.Mailbox, origin string, q Queued) Progress {
 	p := Progress{State: StateRunning}
 	if led, err := openLedger(e.store, mb, origin); err == nil {
 		p.Messages, p.Bytes, p.Errors = led.msgs, led.bytes, led.skipped
 		p.PartMessages = led.parts
 	}
-	if contacts {
+	if q.Contacts {
 		p.Contacts = &ContactCounts{}
 		if led, err := openContactLedger(e.store, mb, origin); err == nil {
 			*p.Contacts = led.counts()
+		}
+	}
+	if q.Calendar {
+		p.Calendar = &CalendarCounts{}
+		if led, err := openCalendarLedger(e.store, mb, origin); err == nil {
+			p.Calendar = led.counts()
 		}
 	}
 	return p
