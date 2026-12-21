@@ -196,6 +196,46 @@ final class AiJmapTest extends AppTestCase
         self::assertSame(403, $this->http('GET', $path, $plain)->status, 'mailboxes:read is needed');
     }
 
+    public function testAKeyWithoutAModelLeavesAiOff(): void
+    {
+        // #1679: there is no default model, so a key saved without one turns nothing on
+        $owner = $this->key($this->tenant, Scope::ALL, 'Owner')['secret'];
+        $saved = $this->http('PATCH', "/v1/tenants/{$this->tenant->publicId}/ai", $owner, ['key' => $this->key], ['If-Match' => '"v0"']);
+        self::assertSame(200, $saved->status, $saved->body);
+        self::assertSame([true, false, null, null], [$saved->data()['key']['set'], $saved->data()['on'], $saved->data()['model'], $saved->data()['provider']]);
+        self::assertSame('', $this->db->value('SELECT model FROM tenant_ai_settings WHERE tenant_id = ?', [$this->tenant->id]));
+        self::assertNull($this->capability($this->mailbox), 'no model: no capability, so the webmail shows no AI button');
+        $this->set($this->mailbox, ['noticeSeen' => true]);
+        self::assertSame('aiNotAvailable', $this->jmap($this->mailbox, 'Ai/translate', ['text' => 'Hallo', 'toLanguage' => 'en'])['error']['type']);
+        $api = $this->http('POST', '/v1/ai/translate', $this->key($this->tenant, [Scope::AI_USE], 'App')['secret'], ['text' => 'Hallo', 'target_language' => 'en']);
+        self::assertSame([409, 'ai_not_available'], [$api->status, $api->data()['code'] ?? null], $api->body);
+        self::assertStringContainsString('pick a model', (string) $api->data()['detail']);
+        self::assertSame([], $this->openRouter->chats, 'nothing is sent without a model');
+        $mailboxAi = $this->http('GET', "/v1/tenants/{$this->tenant->publicId}/mailboxes/{$this->mailbox->publicId}/ai", $owner);
+        self::assertFalse($mailboxAi->data()['tenant_ai_available']);
+
+        $session = $this->signIn($this->member($this->tenant, 'owner', 'owner@example.com'));
+        $page = $this->browser($session, 'GET', "/tenants/{$this->tenant->publicId}/ai-assist");
+        self::assertSame(200, $page->status, $page->body);
+        self::assertStringContainsString('data-model-needed', $page->body);
+        self::assertStringContainsString('A model is needed', $page->body);
+        self::assertStringContainsString('data-on="no"', $page->body);
+        self::assertStringContainsString('<option value="" selected data-model-none>', $page->body);
+        // a save from the page without a model keeps the key and says what is missing
+        $kept = $this->browser($session, 'POST', "/tenants/{$this->tenant->publicId}/ai-assist", ['model' => '', 'monthly_cap_usd' => '10', 'zero_retention' => '1', 'region' => 'global', '_version' => '1']);
+        self::assertSame(303, $kept->status, $kept->body);
+        self::assertSame([1, ''], [(int) $this->db->value('SELECT version FROM tenant_ai_settings WHERE tenant_id = ?', [$this->tenant->id]), $this->db->value('SELECT model FROM tenant_ai_settings WHERE tenant_id = ?', [$this->tenant->id])]);
+        $explicit = $this->http('PATCH', "/v1/tenants/{$this->tenant->publicId}/ai", $owner, ['model' => ''], ['If-Match' => '"v1"']);
+        self::assertSame([422, 'required'], [$explicit->status, $explicit->data()['errors'][0]['code'] ?? null], 'a model cannot be unset');
+
+        $picked = $this->browser($session, 'POST', "/tenants/{$this->tenant->publicId}/ai-assist", ['model' => 'google/gemini-3.8-flash', 'monthly_cap_usd' => '10', 'zero_retention' => '1', 'region' => 'global', '_version' => '1']);
+        self::assertSame(303, $picked->status, $picked->body);
+        $cap = $this->capability($this->mailbox);
+        self::assertNotNull($cap, 'a model picked: AI assist is on');
+        self::assertSame('google/gemini-3.8-flash', $cap['model']);
+        self::assertStringContainsString('data-on="yes"', $this->browser($session, 'GET', "/tenants/{$this->tenant->publicId}/ai-assist")->body);
+    }
+
     public function testTheLimitIsPerMailbox(): void
     {
         $this->enable($this->tenant);
@@ -421,7 +461,8 @@ final class AiJmapTest extends AppTestCase
     private function enable(Tenant $tenant, array $settings = []): void
     {
         $owner = $this->key($tenant)['secret'];
-        $r = $this->http('PATCH', "/v1/tenants/{$tenant->publicId}/ai", $owner, ['key' => $this->key] + $settings, ['If-Match' => '"v0"']);
+        // there is no default model (#1679): the tenant picks one
+        $r = $this->http('PATCH', "/v1/tenants/{$tenant->publicId}/ai", $owner, ['key' => $this->key] + $settings + ['model' => 'mistralai/mistral-small-2603'], ['If-Match' => '"v0"']);
         self::assertSame(200, $r->status, $r->body);
     }
 

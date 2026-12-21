@@ -52,7 +52,7 @@ final class MailboxAiService
 
     /**
      * The setting as the /v1 API shows it to the tenant's people (mailbox_ai.get): the user's switch, whether they saw
-     * the statement, their language, and whether the tenant has AI assist at all (a key set).
+     * the statement, their language, and whether the tenant has AI assist at all (a key set and a model picked, #1679).
      *
      * @return array<string, mixed>
      */
@@ -66,11 +66,11 @@ final class MailboxAiService
             throw Failure::notFound('mailbox');
         }
         $s = $this->forMailbox((int) $id);
-        $sealed = $this->db->value('SELECT key_sealed FROM tenant_ai_settings WHERE tenant_id = ?', [$tenant->id]);
+        $tenantAi = TenantAiSettings::fromRow($this->db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$tenant->id]));
         return [
             'object' => 'mailbox_ai',
             'mailbox_id' => $mailboxPublicId,
-            'tenant_ai_available' => is_string($sealed) && $sealed !== '',
+            'tenant_ai_available' => $tenantAi->on(),
             'enabled' => $s['enabled'],
             'notice_seen_at' => Time::api($s['notice_seen_at']),
             'language' => $s['language'],

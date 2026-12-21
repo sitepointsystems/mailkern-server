@@ -10,7 +10,7 @@ Work items #1465 to #1469, the plan "Mailkern: AI assist in the mail clients" (#
   - summarise a thread;
   - draft a reply from a one-line instruction;
   - suggest a subject.
-- **The tenant's own OpenRouter key is the opt-in.** With a key set, AI assist is on for the tenant's mailboxes. Without one, there is no AI for anyone in the tenant, and the webmail shows no button. The tenant pays OpenRouter for each use through that key; SitePoint pays nothing and sees no text.
+- **The tenant's own OpenRouter key is the opt-in.** With a key set and a model picked by the tenant (there is no default model), AI assist is on for the tenant's mailboxes. Without one, there is no AI for anyone in the tenant, and the webmail shows no button. The tenant pays OpenRouter for each use through that key; SitePoint pays nothing and sees no text.
 - **Each user can turn it off for themselves**, on the server, so it holds on every device. The first press of any AI button shows a plain statement of what is sent where, and nothing is sent until the user chooses Continue.
 - **Mailkern stores no text.** It keeps one audit line per action (who, which action, which door, the model, the characters in and out, the cost and the outcome) and a monthly counter per tenant.
 - **One place calls OpenRouter:** `Ai\AssistService` in the control plane (PHP). It is also the only place that opens the tenant's key. mk-mail never sees the key.
@@ -42,7 +42,7 @@ The page **AI assist** is in the tenant's settings (`/tenants/{tenant}/ai-assist
    - The key is sealed for the tenant (`Shared\Crypto\TenantSecret`, area `tenant_ai`, purpose `openrouter_key`). A copy on another tenant's row does not open.
    - It is never shown again, and never in an answer, a log line, the audit, an MCP answer or an error.
    - At most 20 checks an hour per tenant.
-3. Pick the model. The list holds OpenRouter's text models with their prices, read again at most once a day. The default is `mistralai/mistral-small-2603`.
+3. Pick the model. The list holds OpenRouter's text models with their prices, read again at most once a day. There is **no default model**: a model chosen for the tenant can stop answering, and then every AI action fails. Until a model is picked, AI assist stays off even with a key set: the page says a model is needed, the webmail shows no AI buttons (no capability), and a call is refused with `ai_not_available`. The API answers `model: null` and `on: false`.
 4. Set the **monthly cap** in US dollars (required, $10 to start, up to $100,000). It counts per calendar month in UTC.
 5. Keep **zero-retention providers only** on, unless a model you need has no such provider.
 6. Pick the **region**:
@@ -81,7 +81,7 @@ These are code constants, not settings, each with a test:
 - **Rate limit:** 30 actions an hour and 200 a day, per mailbox over JMAP and per API key over `/v1` and MCP. Over it, the answer is `rateLimit` with the seconds to wait.
 - **The cap:** before each call, this month's spend plus the call's worst case must stay within the cap. The worst case is the input at characters ÷ 3 tokens plus `max_tokens`, at the model's prices; otherwise the answer is `capReached`. After the call, the real cost is added to the month's counter, in the same transaction as the audit line. That cost is OpenRouter's `usage.cost`, or else the tokens at the model's prices.
 - **The order of the checks:**
-  1. the tenant has a key;
+  1. the tenant has a key and has picked a model;
   2. the user's switch and the statement (JMAP);
   3. the rate limit;
   4. the size;
@@ -160,7 +160,7 @@ It hands each call on to the control plane's internal API with the mailbox that 
 
 It is in `capabilities` (an empty object), in the own account's `accountCapabilities`, and in `primaryAccounts`.
 
-- **When it is there:** only while the mailbox's tenant has a key. It is never there for a shared account.
+- **When it is there:** only while the mailbox's tenant has a key and has picked a model. It is never there for a shared account.
 - **How fresh it is:** mk-mail asks at most once a minute per mailbox, and again at once after `AiSettings/set`. While the control plane cannot be asked, the one known is kept for an hour, and none is offered before one is known.
 - **A request without it:** one that names the capability without having it is refused with `unknownCapability`.
 

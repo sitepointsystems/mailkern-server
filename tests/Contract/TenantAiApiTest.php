@@ -62,8 +62,9 @@ final class TenantAiApiTest extends AppTestCase
         $none = $this->http('GET', $path, $this->aiKey($tenant));
         self::assertSame(200, $none->status, $none->body);
         $this->assertMatchesResponseSchema('tenant_ai.get', 200, $none->data());
-        self::assertSame([false, 'mistralai/mistral-small-2603', 10.0, true, 'global', 0, '"v0"'], [
-            $none->data()['key']['set'], $none->data()['model'], $none->data()['monthly_cap_usd'], $none->data()['zero_retention'],
+        // no default model (#1679)
+        self::assertSame([false, false, null, null, 10.0, true, 'global', 0, '"v0"'], [
+            $none->data()['key']['set'], $none->data()['on'], $none->data()['model'], $none->data()['provider'], $none->data()['monthly_cap_usd'], $none->data()['zero_retention'],
             $none->data()['region'], $none->data()['version'], $none->headers['ETag'] ?? null,
         ]);
 
@@ -235,7 +236,9 @@ final class TenantAiApiTest extends AppTestCase
         self::assertGreaterThan(1, count($groups[1]), 'more than one provider: ' . implode(', ', $groups[1]));
         preg_match_all('~<option value="([^"]+)"( selected)?>~', $select[1], $options);
         self::assertSame(['google/gemini-3.8-flash', 'mistralai/mistral-small-2603'], $options[1]);
-        self::assertSame(['', ' selected'], $options[2], 'the saved model is the chosen one');
+        // #1679: no default model, so none of them is chosen until the tenant picks one
+        self::assertSame(['', ''], $options[2], 'no model is chosen for the tenant');
+        self::assertStringContainsString('<option value="" selected data-model-none>Pick a model</option>', $select[1]);
         self::assertStringNotContainsString('data-model-gone', $select[1]);
     }
 
