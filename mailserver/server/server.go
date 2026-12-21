@@ -960,6 +960,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		closeMail()
 		return 1
 	}
+	setImportCalendars(mail.imports, cal)
 	if err := setIconContacts(mail.icons, cal); err != nil {
 		log.Error("the domain icons' contacts settings are not valid", "error", err.Error())
 		closeMail()
