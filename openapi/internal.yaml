@@ -891,7 +891,7 @@ paths:
                   capability:
                     type: [object, 'null']
                     additionalProperties: false
-                    required: [model, provider, statement, maxChars, maxInstructionChars, styles, languages, settings]
+                    required: [model, provider, statement, maxChars, maxInstructionChars, translateSegments, maxSegments, styles, languages, settings]
                     properties:
                       model: { type: string }
                       provider: { type: string }
@@ -907,6 +907,8 @@ paths:
                           draftReply: { type: integer }
                           suggestSubject: { type: integer }
                       maxInstructionChars: { type: integer }
+                      translateSegments: { type: boolean, description: "#1671: Ai/translate takes segments instead of text" }
+                      maxSegments: { type: integer, minimum: 1, description: "#1671: the most segments one Ai/translate takes" }
                       styles: { type: array, items: { type: string } }
                       languages: { type: array, items: { type: string } }
                       settings: { $ref: '#/components/schemas/AiSettings' }
@@ -925,7 +927,10 @@ paths:
         (checked as for `internalAiCapability`; anything else is 403 `may_not_use_ai`). mk-mail has checked the
         accountId and, for `Ai/summarize` and `Ai/draftReply`, built `text` itself from messages the session may read,
         so the arguments are always text:
-        - `Ai/translate`: `text`, `toLanguage` (BCP 47);
+        - `Ai/translate`: `text` or `segments` (#1671: a list of up to `maxSegments` non-empty strings, their
+          characters together within `maxChars.translate`; never both, `invalidArguments`), and `toLanguage` (BCP 47).
+          With segments the response has `segments`, as many and in the same order, each plain text, and no `text`;
+          an answer of the model of another shape is `providerUnavailable`;
         - `Ai/rewrite`: `text`, `style` (shorter, friendlier, formal or fix);
         - `Ai/summarize`: `text`;
         - `Ai/draftReply`: `text` (the message replied to), `instruction`;
@@ -977,6 +982,7 @@ paths:
                       model: { type: string }
                       text: { type: [string, 'null'] }
                       detectedLanguage: { type: [string, 'null'] }
+                      segments: { type: array, items: { type: string } }
                       subjects: { type: array, items: { type: string } }
                       charsIn: { type: integer }
                       charsOut: { type: integer }

@@ -2628,7 +2628,10 @@ paths:
       description: |
         #1466 (AI assist). The text goes to OpenRouter with the tenant's own key and model; nothing is stored but the
         audit line (who, the door, the model, the characters in and out, the cost, the outcome: never the text) and the
-        month's spend. At most 20,000 characters (422 too_large). Errors: 409 ai_not_available (no key), 429
+        month's spend. At most 20,000 characters (422 too_large). Instead of text, segments (#1671): a list of up to 500
+        text pieces, 20,000 characters together, answered as segments one for one; never both (422 conflict). An
+        answer of the model that is not a list of as many strings is 503 provider_unavailable, not asked again.
+        Errors: 409 ai_not_available (no key), 429
         rate_limit (30 an hour and 200 a day per key, or OpenRouter busy; Retry-After), 409 cap_reached, 503
         provider_credits, provider_key, provider_refused, no_provider, model_unavailable or provider_unavailable,
         each with a sentence to show as it is. Nothing is retried. An API key only, with ai:use.
@@ -7837,9 +7840,17 @@ components:
     AiTranslateInput:
       type: object
       additionalProperties: false
-      required: [text, target_language]
+      required: [target_language]
+      description: "Either text or segments, never both (422 conflict under /segments)."
       properties:
         text: { type: string, description: "The text to translate: never stored, never logged" }
+        segments:
+          type: array
+          items: { type: string }
+          description: >-
+            #1671: instead of text, the text pieces of a message in their order (such as the text nodes of its HTML), each
+            a non-empty string, at most 500 pieces and 20,000 characters together (422 too_large). The answer's segments
+            hold their translations, as many and in the same order. Never stored, never logged
         target_language: { type: string, maxLength: 35, description: "The language to translate into, as a BCP 47 tag (en, de, pt-BR)" }
     AiRewriteInput:
       type: object
@@ -7863,8 +7874,9 @@ components:
         object: { type: string, enum: [ai_result] }
         operation: { type: string, enum: [translate, rewrite, summarize, draft_reply, suggest_subject] }
         model: { type: string, description: "The tenant's OpenRouter model that answered" }
-        text: { type: [string, "null"], description: "The answer as plain text, never HTML; null for suggest_subject" }
+        text: { type: [string, "null"], description: "The answer as plain text, never HTML; null for suggest_subject and for translate with segments" }
         detected_language: { type: [string, "null"], description: "translate only: the language the text was written in, as the model named it" }
+        segments: { type: array, items: { type: string }, description: "translate with segments only (#1671): the pieces translated, as many and in the order sent, each plain text, never HTML" }
         subjects: { type: array, maxItems: 3, items: { type: string }, description: "suggest_subject only" }
         chars_in: { type: integer, minimum: 0 }
         chars_out: { type: integer, minimum: 0 }

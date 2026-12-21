@@ -68,17 +68,22 @@ func (c *Client) AICapability(ctx context.Context, address string, mb store.Mail
 	if bytes.Equal(trimmed, []byte("null")) {
 		return nil, nil
 	}
+	// TranslateSegments and MaxSegments (#1671): Ai/translate takes segments, at most MaxSegments of them. A control
+	// plane from before them leaves both out.
 	var offer struct {
-		Model     string          `json:"model"`
-		Provider  string          `json:"provider"`
-		Statement string          `json:"statement"`
-		MaxChars  map[string]int  `json:"maxChars"`
-		MaxInstr  int             `json:"maxInstructionChars"`
-		Styles    []string        `json:"styles"`
-		Languages []string        `json:"languages"`
-		Settings  json.RawMessage `json:"settings"`
+		Model             string          `json:"model"`
+		Provider          string          `json:"provider"`
+		Statement         string          `json:"statement"`
+		MaxChars          map[string]int  `json:"maxChars"`
+		MaxInstr          int             `json:"maxInstructionChars"`
+		TranslateSegments *bool           `json:"translateSegments"`
+		MaxSegments       *int            `json:"maxSegments"`
+		Styles            []string        `json:"styles"`
+		Languages         []string        `json:"languages"`
+		Settings          json.RawMessage `json:"settings"`
 	}
-	if len(trimmed) > maxAICap || decodeStrict(trimmed, &offer) != nil || offer.Model == "" || offer.Statement == "" || len(offer.MaxChars) != 5 || offer.MaxInstr < 1 || offer.Settings == nil {
+	if len(trimmed) > maxAICap || decodeStrict(trimmed, &offer) != nil || offer.Model == "" || offer.Statement == "" || len(offer.MaxChars) != 5 || offer.MaxInstr < 1 || offer.Settings == nil ||
+		(offer.TranslateSegments != nil && *offer.TranslateSegments && (offer.MaxSegments == nil || *offer.MaxSegments < 1 || *offer.MaxSegments > 100_000)) {
 		return nil, fmt.Errorf("%w: a bad AI capability", ErrUnavailable)
 	}
 	for _, n := range offer.MaxChars {
