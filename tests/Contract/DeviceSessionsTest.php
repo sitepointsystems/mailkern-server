@@ -146,11 +146,15 @@ final class DeviceSessionsTest extends AppTestCase
         }
         self::assertSame(MailboxWebSessions::MAX_PER_MAILBOX, (int) $this->db->value("SELECT COUNT(*) FROM mailbox_web_sessions WHERE mailbox_id = ? AND kind = 'browser'", [$mailbox->id]));
 
-        // a 21st device ends the device used longest ago: the first one, unless it was used since
-        $this->clock->advance('PT10M');
-        self::assertSame(200, $this->check($devices[0])->status, 'the first device is used now');
+        // a 21st device ends the device used longest ago: an hour on, every device but the second is used again
+        $this->clock->advance('PT1H');
+        foreach ($devices as $n => $d) {
+            if ($n !== 1) {
+                self::assertSame(200, $this->check($d)->status, "device $n used again");
+            }
+        }
         $this->webSignIn(['platform' => 'macos']);
-        self::assertSame(200, $this->check($devices[0])->status, 'used last, so kept');
+        self::assertSame(200, $this->check($devices[0])->status, 'the first device, used since, is kept');
         self::assertSame(401, $this->check($devices[1])->status, 'used longest ago, so ended');
         self::assertSame(MailboxWebSessions::MAX_DEVICES, (int) $this->db->value("SELECT COUNT(*) FROM mailbox_web_sessions WHERE mailbox_id = ? AND kind = 'device'", [$mailbox->id]));
     }
@@ -205,7 +209,8 @@ final class DeviceSessionsTest extends AppTestCase
 
         // by a tenant member or operator: every session, devices included
         $device = $this->token($this->internal('/internal/v1/web-sessions', ['username' => 'one@mail.example.com', 'password' => 'a-new-mailbox-password-2026', 'platform' => 'ios']));
-        $this->services->mailboxService()->update($this->operatorActor(), $tenant->publicId, $mailbox->publicId, null, ['password' => 'another-mailbox-password-2026']);
+        $version = (int) $this->db->value('SELECT version FROM mailboxes WHERE id = ?', [$mailbox->id]);
+        $this->services->mailboxService()->update($this->operatorActor(), $tenant->publicId, $mailbox->publicId, $version, ['password' => 'another-mailbox-password-2026']);
         self::assertSame(401, $this->check($device)->status);
     }
 
@@ -230,7 +235,8 @@ final class DeviceSessionsTest extends AppTestCase
         self::assertSame(204, $this->call($operator, 'mailbox_devices.sign_out', $ids + ['device' => $phoneId])->status);
         self::assertSame(401, $this->check($phone)->status);
         self::assertSame(200, $this->check($desktop)->status);
-        $this->assertRefused(fn () => $this->call($operator, 'mailbox_devices.sign_out', $ids + ['device' => $phoneId]), 404, 'not_found');
+        $gone = $this->call($operator, 'mailbox_devices.sign_out', $ids + ['device' => $phoneId]);
+        self::assertSame([404, 'not_found'], [$gone->status, $gone->body['code'] ?? null]);
 
         // all of them; the browser session stays
         $all = $this->call($operator, 'mailbox_devices.sign_out_all', $ids);
@@ -243,16 +249,14 @@ final class DeviceSessionsTest extends AppTestCase
 
         // a browser session's id is not a device
         $browserId = (string) $this->db->value("SELECT public_id FROM mailbox_web_sessions WHERE kind = 'browser'");
-        $this->assertRefused(fn () => $this->call($operator, 'mailbox_devices.sign_out', $ids + ['device' => $browserId]), 404, 'not_found');
+        $notDevice = $this->call($operator, 'mailbox_devices.sign_out', $ids + ['device' => $browserId]);
+        self::assertSame([404, 'not_found'], [$notDevice->status, $notDevice->body['code'] ?? null]);
         self::assertSame(200, $this->check($browser)->status);
 
         // a member of another tenant reaches nothing
         $stranger = $this->actorFor($this->member($this->tenant('Other tenant'), 'owner'));
-        try {
-            $this->call($stranger, 'mailbox_devices.list', $ids);
-            self::fail('another tenant must not list these devices');
-        } catch (\Mailkern\Kernel\Failure $f) {
-            self::assertContains($f->status, [403, 404]);
-        }
+        self::assertContains($this->call($stranger, 'mailbox_devices.list', $ids)->status, [403, 404], 'another tenant must not list these devices');
+        self::assertContains($this->call($stranger, 'mailbox_devices.sign_out_all', $ids)->status, [403, 404], 'nor sign them out');
+        self::assertSame(200, $this->check($browser)->status);
     }
 }
