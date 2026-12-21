@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/apns"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/fcm"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
 
@@ -46,6 +48,14 @@ import (
 //     its id.
 //   - Limits: 16 devices and 10 registrations an hour per account; per device 10 notifications at once and then
 //     one every 30 seconds (a *push.RetryLater beyond that, so the dispatcher sends the newest count later).
+//
+// FCM for the Android app (work item #1504, the contract's section "Android: FCM") is the relay's second target,
+// with everything above shared: SetFCM, the routes under /push/fcm/ (POST /push/fcm/devices with token and
+// deviceClientId, no environment; /push/fcm/d/<deviceId> for verification and sign-out), and a device record with
+// "platform": "fcm" in the same "apns" setting (a record without it is APNs, so devices stored before stay iOS).
+// One index and one set of limits: 16 devices an account, iOS and Android together. A device is reached only under
+// its own platform's prefix. The push is an FCM data message, {"type": "new-mail" | "count", "count": "<N>"}, HIGH
+// for new mail and NORMAL for a changed count, collapse key "new-mail", a day's TTL; nothing else goes to Google.
 
 const (
 	apnsSetting         = "apns"
@@ -60,19 +70,48 @@ const (
 	apnsTTL             = 24 * time.Hour
 	apnsDeviceIDLen     = 22 // base64url of 16 random bytes
 	apnsDeviceSecretLen = 43 // base64url of 32 random bytes
+
+	fcmDevicesPath  = "/push/fcm/devices"
+	fcmDevicePrefix = "/push/fcm/d/"
+	fcmCollapseKey  = "new-mail"
+
+	platformAPNs = ""    // a device record without a platform is APNs
+	platformFCM  = "fcm" // an Android device
 )
+
+// devicePrefix is the relay address prefix of a platform's devices.
+func devicePrefix(platform string) string {
+	if platform == platformFCM {
+		return fcmDevicePrefix
+	}
+	return apnsDevicePrefix
+}
+
+// platformName names a platform in logs and messages.
+func platformName(platform string) string {
+	if platform == platformFCM {
+		return "fcm"
+	}
+	return "apns"
+}
 
 // APNSSender sends one notification to APNs: an *apns.Client, or a fake in tests.
 type APNSSender interface {
 	Send(ctx context.Context, n apns.Notification) error
 }
 
-// apnsDevice is one registered device as stored.
+// FCMSender sends one data message to FCM: an *fcm.Client, or a fake in tests.
+type FCMSender interface {
+	Send(ctx context.Context, m fcm.Message) error
+}
+
+// apnsDevice is one registered device as stored, of either platform.
 type apnsDevice struct {
 	ID             string    `json:"id"`
-	Secret         string    `json:"secret"` // the SHA-256 of the device secret, hex
+	Platform       string    `json:"platform,omitempty"` // platformAPNs ("") or platformFCM
+	Secret         string    `json:"secret"`             // the SHA-256 of the device secret, hex
 	Token          string    `json:"token"`
-	Environment    string    `json:"environment"`
+	Environment    string    `json:"environment"` // APNs only
 	DeviceClientID string    `json:"deviceClientId"`
 	Created        time.Time `json:"created"`
 	Badge          *int      `json:"badge,omitempty"` // the unread count the last notification said
@@ -102,11 +141,12 @@ type apnsBucket struct {
 	at     time.Time
 }
 
-// apnsRelay is the relay: the transport and the routes.
+// apnsRelay is the relay: the transport and the routes, for APNs, FCM or both.
 type apnsRelay struct {
 	s       *Server
-	sender  APNSSender
+	sender  APNSSender // nil while APNs is off
 	sandbox bool
+	fcm     FCMSender // nil while FCM is off
 
 	fileMu sync.Mutex // one read-modify-write of an apns setting at a time
 	once   sync.Once  // the index of the devices in the store, read at the first need
@@ -125,14 +165,41 @@ func (s *Server) SetAPNs(sender APNSSender, sandbox bool) {
 	if sender == nil {
 		return
 	}
-	r := &apnsRelay{s: s, sender: sender, sandbox: sandbox, index: map[string]store.Mailbox{},
+	r := s.relay()
+	r.sender, r.sandbox = sender, sandbox
+}
+
+// SetFCM turns FCM on in the relay, with the sender for Google (#1504). Like SetAPNs, call it after SetPush and
+// before Handler; with SetAPNs as well, in either order, the one relay serves both.
+func (s *Server) SetFCM(sender FCMSender) {
+	if sender == nil {
+		return
+	}
+	s.relay().fcm = sender
+}
+
+// relay is the server's relay, made and put in front of the push transport at the first need.
+func (s *Server) relay() *apnsRelay {
+	if s.apns != nil {
+		return s.apns
+	}
+	r := &apnsRelay{s: s, index: map[string]store.Mailbox{},
 		codes: map[string]apnsCode{}, regs: map[store.Mailbox][]time.Time{}, buckets: map[string]*apnsBucket{}}
 	s.apns = r
 	if s.push == nil {
 		s.SetPush(push.Mux{r}, "")
-		return
+	} else {
+		s.push.t = push.Mux{r, s.push.t}
 	}
-	s.push.t = push.Mux{r, s.push.t}
+	return r
+}
+
+// serves reports whether the relay sends for a platform now.
+func (r *apnsRelay) serves(platform string) bool {
+	if platform == platformFCM {
+		return r.fcm != nil
+	}
+	return r.sender != nil
 }
 
 func (r *apnsRelay) clock() time.Time { return r.s.push.clock() }
@@ -287,7 +354,7 @@ func (r *apnsRelay) dropSubscriptions(mb store.Mailbox, id, reason string) {
 	}
 	var dropped []string
 	f.Subscriptions = slices.DeleteFunc(f.Subscriptions, func(s pushSub) bool {
-		dev, ok := r.deviceOf(s.URL)
+		dev, _, ok := r.deviceOf(s.URL)
 		if ok && dev == id {
 			dropped = append(dropped, s.ID)
 			return true
@@ -307,23 +374,27 @@ func (r *apnsRelay) dropSubscriptions(mb store.Mailbox, id, reason string) {
 	}
 }
 
-// deviceOf is the device id of a relay address: https, the path /push/apns/d/<id> and nothing more, on the
-// server's public host when one is set.
-func (r *apnsRelay) deviceOf(raw string) (string, bool) {
+// deviceOf is the device id and the platform of a relay address: https, the path /push/apns/d/<id> or
+// /push/fcm/d/<id> and nothing more, on the server's public host when one is set.
+func (r *apnsRelay) deviceOf(raw string) (string, string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
-		return "", false
+		return "", "", false
 	}
+	platform := platformAPNs
 	id, ok := strings.CutPrefix(u.EscapedPath(), apnsDevicePrefix)
 	if !ok {
-		return "", false
+		platform = platformFCM
+		if id, ok = strings.CutPrefix(u.EscapedPath(), fcmDevicePrefix); !ok {
+			return "", "", false
+		}
 	}
 	if pub := r.s.cfg.PublicURL; pub != "" {
 		if p, err := url.Parse(pub); err != nil || !strings.EqualFold(p.Host, u.Host) {
-			return "", false
+			return "", "", false
 		}
 	}
-	return id, true
+	return id, platform, true
 }
 
 // ---- The transport ----
@@ -333,18 +404,21 @@ func (r *apnsRelay) Name() string { return "apns" }
 // Check takes a relay address of a device of the subscription's own account; anything else that is not a relay
 // address is push.ErrNotMine, for web push.
 func (r *apnsRelay) Check(sub push.Subscription) error {
-	id, ok := r.deviceOf(sub.URL)
+	id, platform, ok := r.deviceOf(sub.URL)
 	if !ok {
 		return push.ErrNotMine
 	}
+	if !r.serves(platform) {
+		return errors.New("this server does not relay to " + platformName(platform))
+	}
 	if !validDeviceID(id) {
-		return errors.New("the url names no device registered at /push/apns/devices")
+		return errors.New("the url names no device registered at /push/" + platformName(platform) + "/devices")
 	}
 	if len(sub.P256DH) > 0 || len(sub.Auth) > 0 {
-		return errors.New("an APNs relay address takes no keys")
+		return errors.New("a relay address takes no keys")
 	}
-	mb, _, err := r.device(id)
-	if errors.Is(err, errNoDevice) || err == nil && accountID(mb) != sub.Owner {
+	mb, dev, err := r.device(id)
+	if errors.Is(err, errNoDevice) || err == nil && (accountID(mb) != sub.Owner || dev.Platform != platform) {
 		return errors.New("the url names no device of this account")
 	}
 	return err
@@ -353,13 +427,13 @@ func (r *apnsRelay) Check(sub push.Subscription) error {
 // Send keeps a PushVerification for the app to fetch, and turns a StateChange of the account's mail into an
 // APNs notification of the Inbox's unread count.
 func (r *apnsRelay) Send(ctx context.Context, sub push.Subscription, msg push.Message) error {
-	id, ok := r.deviceOf(sub.URL)
-	if !ok {
+	id, platform, ok := r.deviceOf(sub.URL)
+	if !ok || !r.serves(platform) {
 		return push.ErrRefused
 	}
 	mb, dev, err := r.device(id)
 	switch {
-	case errors.Is(err, errNoDevice), err == nil && accountID(mb) != sub.Owner:
+	case errors.Is(err, errNoDevice), err == nil && (accountID(mb) != sub.Owner || dev.Platform != platform):
 		return push.ErrGone
 	case err != nil:
 		return err
@@ -437,6 +511,9 @@ func (r *apnsRelay) notify(ctx context.Context, mb store.Mailbox, dev apnsDevice
 	if wait, ok := r.allow(dev.ID); !ok {
 		return &push.RetryLater{After: wait}
 	}
+	if dev.Platform == platformFCM {
+		return r.notifyFCM(ctx, mb, dev, fresh, count, mark)
+	}
 	n := apns.Notification{Token: dev.Token, Environment: dev.Environment, PushType: "alert", TTL: apnsTTL}
 	kind := "alert"
 	if fresh {
@@ -461,6 +538,33 @@ func (r *apnsRelay) notify(ctx context.Context, mb store.Mailbox, dev apnsDevice
 	}
 	r.keep(mb, dev.ID, &count, mark)
 	r.s.log.Info("apns notification sent", "account", accountID(mb), "device", shortID(dev.ID), "kind", kind, "badge", count)
+	return nil
+}
+
+// notifyFCM sends the Android device its data message: "new-mail" at HIGH priority for new mail, "count" at NORMAL
+// for a changed count, both with the Inbox's unread count and nothing else.
+func (r *apnsRelay) notifyFCM(ctx context.Context, mb store.Mailbox, dev apnsDevice, fresh bool, count int, mark apnsMark) error {
+	m := fcm.Message{Token: dev.Token, Data: map[string]string{"type": "count", "count": strconv.Itoa(count)},
+		Priority: fcm.PriorityNormal, CollapseKey: fcmCollapseKey, TTL: apnsTTL}
+	if fresh {
+		m.Data["type"], m.Priority = "new-mail", fcm.PriorityHigh
+	}
+	err := r.fcm.Send(ctx, m)
+	if errors.Is(err, push.ErrGone) {
+		_ = r.remove(mb, dev.ID, "gone at FCM")
+		return push.ErrGone
+	}
+	if errors.Is(err, push.ErrRefused) {
+		// Our own message's fault, not the device's (plan #1504, decision 5): logged, and the device and its
+		// subscription stay. The count is not kept, so the next change tries again.
+		r.s.log.Warn("fcm notification refused", "account", accountID(mb), "device", shortID(dev.ID), "error", err.Error())
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	r.keep(mb, dev.ID, &count, mark)
+	r.s.log.Info("fcm notification sent", "account", accountID(mb), "device", shortID(dev.ID), "kind", m.Data["type"], "count", count)
 	return nil
 }
 
@@ -547,31 +651,38 @@ func (r *apnsRelay) allowRegistration(mb store.Mailbox) bool {
 
 // ---- The routes ----
 
-// apnsRoutes adds the relay's routes; they answer 404 while the relay is off (SetAPNs may come after Handler).
+// apnsRoutes adds the relay's routes, under /push/apns/ and /push/fcm/; a platform's routes answer 404 while it is
+// off (SetAPNs and SetFCM may come after Handler).
 func (s *Server) apnsRoutes(mux *http.ServeMux) {
-	off := func(w http.ResponseWriter) bool {
-		if s.apns == nil {
-			s.writeJSON(w, http.StatusNotFound, map[string]any{"type": "about:blank", "status": 404})
-			return true
+	for _, platform := range []string{platformAPNs, platformFCM} {
+		off := func(w http.ResponseWriter) bool {
+			if s.apns == nil || !s.apns.serves(platform) {
+				s.writeJSON(w, http.StatusNotFound, map[string]any{"type": "about:blank", "status": 404})
+				return true
+			}
+			return false
 		}
-		return false
+		register := s.authed(func(w http.ResponseWriter, req *http.Request, acc Account) { s.apns.register(w, req, acc, platform) })
+		devices, prefix := apnsDevicesPath, apnsDevicePrefix
+		if platform == platformFCM {
+			devices, prefix = fcmDevicesPath, fcmDevicePrefix
+		}
+		mux.HandleFunc("POST "+devices, func(w http.ResponseWriter, req *http.Request) {
+			if !off(w) {
+				register.ServeHTTP(w, req)
+			}
+		})
+		mux.HandleFunc("GET "+prefix+"{id}/verification", func(w http.ResponseWriter, req *http.Request) {
+			if !off(w) {
+				s.apns.verification(w, req, platform)
+			}
+		})
+		mux.HandleFunc("DELETE "+prefix+"{id}", func(w http.ResponseWriter, req *http.Request) {
+			if !off(w) {
+				s.apns.unregister(w, req, platform)
+			}
+		})
 	}
-	register := s.authed(func(w http.ResponseWriter, req *http.Request, acc Account) { s.apns.register(w, req, acc) })
-	mux.HandleFunc("POST "+apnsDevicesPath, func(w http.ResponseWriter, req *http.Request) {
-		if !off(w) {
-			register.ServeHTTP(w, req)
-		}
-	})
-	mux.HandleFunc("GET "+apnsDevicePrefix+"{id}/verification", func(w http.ResponseWriter, req *http.Request) {
-		if !off(w) {
-			s.apns.verification(w, req)
-		}
-	})
-	mux.HandleFunc("DELETE "+apnsDevicePrefix+"{id}", func(w http.ResponseWriter, req *http.Request) {
-		if !off(w) {
-			s.apns.unregister(w, req)
-		}
-	})
 }
 
 func (r *apnsRelay) problem(w http.ResponseWriter, status int, typ, description string) {
@@ -579,8 +690,8 @@ func (r *apnsRelay) problem(w http.ResponseWriter, status int, typ, description 
 	r.s.writeJSON(w, status, map[string]string{"type": typ, "description": description})
 }
 
-// register is POST /push/apns/devices.
-func (r *apnsRelay) register(w http.ResponseWriter, req *http.Request, acc Account) {
+// register is POST /push/apns/devices and POST /push/fcm/devices.
+func (r *apnsRelay) register(w http.ResponseWriter, req *http.Request, acc Account, platform string) {
 	var in struct {
 		Token          string `json:"token"`
 		Environment    string `json:"environment"`
@@ -588,20 +699,34 @@ func (r *apnsRelay) register(w http.ResponseWriter, req *http.Request, acc Accou
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, maxAPNSBody))
 	if err := dec.Decode(&in); err != nil {
-		r.problem(w, http.StatusBadRequest, "invalidArguments", "The body is not a JSON object with token, environment and deviceClientId.")
+		fields := "token, environment and deviceClientId"
+		if platform == platformFCM {
+			fields = "token and deviceClientId"
+		}
+		r.problem(w, http.StatusBadRequest, "invalidArguments", "The body is not a JSON object with "+fields+".")
 		return
 	}
-	in.Token = strings.ToLower(in.Token)
+	if platform == platformFCM {
+		in.Environment = "" // FCM has none; the token is opaque and kept as sent
+		if !fcm.ValidToken(in.Token) {
+			r.problem(w, http.StatusBadRequest, "invalidToken", "The token is not an FCM registration token of 1 to 512 letters, digits, '_', ':' and '-'.")
+			return
+		}
+	} else {
+		in.Token = strings.ToLower(in.Token)
+		switch {
+		case !apns.ValidToken(in.Token):
+			r.problem(w, http.StatusBadRequest, "invalidToken", "The token is not an APNs device token in hex of at most 200 characters.")
+			return
+		case in.Environment != apns.Production && in.Environment != apns.Sandbox:
+			r.problem(w, http.StatusBadRequest, "invalidEnvironment", "The environment is not production or sandbox.")
+			return
+		case in.Environment == apns.Sandbox && !r.sandbox:
+			r.problem(w, http.StatusBadRequest, "invalidEnvironment", "This server sends to the production APNs only.")
+			return
+		}
+	}
 	switch {
-	case !apns.ValidToken(in.Token):
-		r.problem(w, http.StatusBadRequest, "invalidToken", "The token is not an APNs device token in hex of at most 200 characters.")
-		return
-	case in.Environment != apns.Production && in.Environment != apns.Sandbox:
-		r.problem(w, http.StatusBadRequest, "invalidEnvironment", "The environment is not production or sandbox.")
-		return
-	case in.Environment == apns.Sandbox && !r.sandbox:
-		r.problem(w, http.StatusBadRequest, "invalidEnvironment", "This server sends to the production APNs only.")
-		return
 	case in.DeviceClientID == "" || len(in.DeviceClientID) > maxDeviceClientID || printable(in.DeviceClientID, maxDeviceClientID) != in.DeviceClientID:
 		r.problem(w, http.StatusBadRequest, "invalidDeviceClientId", "The deviceClientId is empty, too long or not plain text.")
 		return
@@ -626,11 +751,11 @@ func (r *apnsRelay) register(w http.ResponseWriter, req *http.Request, acc Accou
 		return
 	}
 	status := http.StatusOK
-	i := slices.IndexFunc(f.Devices, func(d apnsDevice) bool { return d.DeviceClientID == in.DeviceClientID })
+	i := slices.IndexFunc(f.Devices, func(d apnsDevice) bool { return d.DeviceClientID == in.DeviceClientID && d.Platform == platform })
 	if i < 0 {
 		same := 0 // records of this token under another install id, replaced below
 		for _, d := range f.Devices {
-			if d.Token == in.Token {
+			if d.Token == in.Token && d.Platform == platform {
 				same++
 			}
 		}
@@ -639,7 +764,7 @@ func (r *apnsRelay) register(w http.ResponseWriter, req *http.Request, acc Accou
 			r.problem(w, http.StatusConflict, "tooManyDevices", "This account has the most devices it may have; remove one first.")
 			return
 		}
-		f.Devices = append(f.Devices, apnsDevice{ID: randomToken(16), DeviceClientID: in.DeviceClientID, Created: r.clock()})
+		f.Devices = append(f.Devices, apnsDevice{ID: randomToken(16), Platform: platform, DeviceClientID: in.DeviceClientID, Created: r.clock()})
 		i = len(f.Devices) - 1
 		status = http.StatusCreated
 	}
@@ -651,7 +776,7 @@ func (r *apnsRelay) register(w http.ResponseWriter, req *http.Request, acc Accou
 	// The same token under another install id of this account is the same phone: one record, one notification.
 	var replaced []string
 	f.Devices = slices.DeleteFunc(f.Devices, func(d apnsDevice) bool {
-		if d.ID != dev.ID && d.Token == dev.Token {
+		if d.ID != dev.ID && d.Token == dev.Token && d.Platform == dev.Platform {
 			replaced = append(replaced, d.ID)
 			return true
 		}
@@ -673,16 +798,20 @@ func (r *apnsRelay) register(w http.ResponseWriter, req *http.Request, acc Accou
 	r.mu.Unlock()
 	for _, id := range replaced {
 		r.dropSubscriptions(mb, id, "replaced")
-		r.s.log.Info("apns device removed", "account", accountID(mb), "device", shortID(id), "reason", "replaced")
+		r.s.log.Info(platformName(platform)+" device removed", "account", accountID(mb), "device", shortID(id), "reason", "replaced")
 	}
-	r.s.log.Info("apns device registered", "account", accountID(mb), "tenant", acc.Tenant, "device", shortID(dev.ID), "environment", dev.Environment, "new", status == http.StatusCreated)
+	if platform == platformFCM {
+		r.s.log.Info("fcm device registered", "account", accountID(mb), "tenant", acc.Tenant, "device", shortID(dev.ID), "new", status == http.StatusCreated)
+	} else {
+		r.s.log.Info("apns device registered", "account", accountID(mb), "tenant", acc.Tenant, "device", shortID(dev.ID), "environment", dev.Environment, "new", status == http.StatusCreated)
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	r.s.writeJSON(w, status, map[string]string{"deviceId": dev.ID, "deviceSecret": secret, "url": base + apnsDevicePrefix + dev.ID})
+	r.s.writeJSON(w, status, map[string]string{"deviceId": dev.ID, "deviceSecret": secret, "url": base + devicePrefix(platform) + dev.ID})
 }
 
-// deviceAuthed checks the device secret of a request to /push/apns/d/<id>. found is false for an unknown device;
-// ok is false when the request was answered.
-func (r *apnsRelay) deviceAuthed(w http.ResponseWriter, req *http.Request) (mb store.Mailbox, id string, found, ok bool) {
+// deviceAuthed checks the device secret of a request to /push/apns/d/<id> or /push/fcm/d/<id>. found is false for
+// an unknown device and for a device of the other platform; ok is false when the request was answered.
+func (r *apnsRelay) deviceAuthed(w http.ResponseWriter, req *http.Request, platform string) (mb store.Mailbox, id string, found, ok bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !r.s.secure(req) {
 		r.problem(w, http.StatusForbidden, "forbidden", "The relay is served over https only.")
@@ -696,7 +825,7 @@ func (r *apnsRelay) deviceAuthed(w http.ResponseWriter, req *http.Request) (mb s
 		return mb, id, false, false
 	}
 	mb, dev, err := r.device(id)
-	if errors.Is(err, errNoDevice) {
+	if errors.Is(err, errNoDevice) || err == nil && dev.Platform != platform {
 		return mb, id, false, true
 	}
 	if err != nil {
@@ -711,9 +840,9 @@ func (r *apnsRelay) deviceAuthed(w http.ResponseWriter, req *http.Request) (mb s
 	return mb, id, true, true
 }
 
-// verification is GET /push/apns/d/<id>/verification: the code the server sent, once.
-func (r *apnsRelay) verification(w http.ResponseWriter, req *http.Request) {
-	_, id, found, ok := r.deviceAuthed(w, req)
+// verification is GET /push/{apns,fcm}/d/<id>/verification: the code the server sent, once.
+func (r *apnsRelay) verification(w http.ResponseWriter, req *http.Request, platform string) {
+	_, id, found, ok := r.deviceAuthed(w, req, platform)
 	if !ok {
 		return
 	}
@@ -734,10 +863,10 @@ func (r *apnsRelay) verification(w http.ResponseWriter, req *http.Request) {
 	r.s.writeJSON(w, http.StatusOK, map[string]string{"pushSubscriptionId": c.subscription, "verificationCode": c.code})
 }
 
-// unregister is DELETE /push/apns/d/<id>: the device and its subscriptions go. 204 also for a device that is
+// unregister is DELETE /push/{apns,fcm}/d/<id>: the device and its subscriptions go. 204 also for a device that is
 // gone already.
-func (r *apnsRelay) unregister(w http.ResponseWriter, req *http.Request) {
-	mb, id, found, ok := r.deviceAuthed(w, req)
+func (r *apnsRelay) unregister(w http.ResponseWriter, req *http.Request, platform string) {
+	mb, id, found, ok := r.deviceAuthed(w, req, platform)
 	if !ok {
 		return
 	}

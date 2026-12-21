@@ -18,6 +18,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/apns"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/fcm"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/webpush"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
@@ -33,6 +34,7 @@ const (
 	envAPNSTeamID   = "MK_MAIL_PUSH_APNS_TEAM_ID"
 	envAPNSTopic    = "MK_MAIL_PUSH_APNS_TOPIC"
 	envAPNSSandbox  = "MK_MAIL_PUSH_APNS_SANDBOX"
+	envFCMAccount   = "MK_MAIL_PUSH_FCM_SERVICE_ACCOUNT_FILE"
 )
 
 // pushTransport is the push transport from the settings (#689): web push with the VAPID key, or nil when no key is
@@ -92,6 +94,25 @@ func apnsSender(getenv func(string) string) (*apns.Client, bool, error) {
 		return nil, false, err
 	}
 	return c, sandbox, nil
+}
+
+// fcmSender is the relay's FCM client from the settings (#1504), or nil when no service-account file is set (empty
+// or off). The file is read once from its path (only its owner may read it); its contents are never in an error or
+// a log. The project is the file's.
+func fcmSender(getenv func(string) string) (*fcm.Client, error) {
+	file := strings.TrimSpace(getenv(envFCMAccount))
+	if file == "" || file == off {
+		return nil, nil
+	}
+	acct, err := fcm.LoadServiceAccount(file)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", envFCMAccount, err)
+	}
+	c, err := fcm.New(fcm.Config{Account: acct})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", envFCMAccount, err)
+	}
+	return c, nil
 }
 
 // fileJMAPLogins checks JMAP logins against the mailbox file.
@@ -428,6 +449,13 @@ func openJMAP(getenv func(string) string, logins jmapd.Authenticator, st *store.
 	}
 	if relay != nil {
 		srv.SetAPNs(relay, sandbox)
+	}
+	android, err := fcmSender(getenv)
+	if err != nil {
+		return nil, err
+	}
+	if android != nil {
+		srv.SetFCM(android)
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

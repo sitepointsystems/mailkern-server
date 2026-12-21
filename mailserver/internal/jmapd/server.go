@@ -147,7 +147,7 @@ type Server struct {
 	mountMu sync.Mutex
 	// push: SetPush (push.go, #689); nil without a push transport.
 	push *pusher
-	// apns: SetAPNs (apns.go, #1477); nil without the APNs relay for the iOS app.
+	// apns: SetAPNs and SetFCM (apns.go, #1477 and #1504); nil without the relay for the iOS and Android apps.
 	apns *apnsRelay
 	// linked and linkedCap: SetLinkedAccounts (linkedaccounts.go, #1060); nil without the linked accounts.
 	linked    LinkedAccounts

@@ -1118,6 +1118,27 @@ What is not in place:
   - **Not built:**
     - **The proxy's `/push/apns/` location and the settings on a server:** placing the key on a box is the owner's step.
     - **The app half:** that is mkclient's work.
+- **As built (#1504): FCM, the relay's second target, for the Android app.** The server half of plan #1488's push, to the section "Android: FCM" of the contract note above. The relay, its secret, verification, Inbox look, limits and clean-up are the APNs relay's; only the client, the routes' prefix and the message differ. Go standard library only (`crypto/rsa`, `crypto/x509`, `net/http`): no Firebase SDK and no OAuth package.
+  - **Where it is:** `internal/push/fcm` is the FCM HTTP v1 client. `jmapd/apns.go` serves both platforms: `SetFCM` turns FCM on, with or without `SetAPNs`. The proxy must send `/push/fcm/` to the JMAP listener, as it does `/push/apns/`.
+  - **Routes:** `POST /push/fcm/devices` with `{token, deviceClientId}` (no `environment`), then `GET /push/fcm/d/<deviceId>/verification` and `DELETE /push/fcm/d/<deviceId>`, with the same answers as for APNs.
+    - **The token** is 1 to 512 characters of `[A-Za-z0-9_:-]`, kept as sent; anything else is `400 invalidToken`.
+    - **A device is reached only under its own platform's prefix:** an iOS device's id under `/push/fcm/d/` is `notFound` (and a `DELETE` there is `204` without removing it), and the reverse too. A subscription url under the other prefix is `invalidProperties`.
+  - **Storage:** an Android device is a record with `"platform": "fcm"` in the same `apns` setting; a record without `platform` is APNs, so iOS devices stored before read as before. One index and one set of limits: 16 devices an account, iOS and Android together, and 10 registrations an hour.
+  - **The message** is data-only, with no `notification` block: `{"message":{"token":…,"data":{"type":"new-mail"|"count","count":"<N>"},"android":{"priority":…,"collapse_key":"new-mail","ttl":"86400s"}}}`.
+    - **New mail** is `type: new-mail` at `HIGH`; **a changed count** with no new mail is `type: count` at `NORMAL` (`count` may be `"0"`); **the same count** sends nothing. Nothing else goes to Google.
+    - The log line `fcm notification sent` gives the `kind` and the `count`; `fcm device registered` names the device by 8 characters.
+  - **FCM's answers:**
+    - `404 UNREGISTERED`, and `400 INVALID_ARGUMENT` that names `message.token`, are `push.ErrGone`: the device and its subscriptions go (log reason `gone at FCM`).
+    - **Any other 4xx** is `push.ErrRefused`. The relay logs it (`fcm notification refused`) and keeps the device and its subscription: it would be our own message's fault, and must not remove every Android device.
+    - `429` waits for its `Retry-After`; `401` drops the access token and the next try fetches a new one; a `5xx` or the network is retried.
+  - **The access token:** an RS256 JWT assertion (`iss` the client email, `scope` `firebase.messaging`, `aud` the token URI, an hour) exchanged at Google's token endpoint. It is renewed 10 minutes before it runs out, by one caller at a time. No token, assertion or part of the key is in an error.
+  - **Setting:** `MK_MAIL_PUSH_FCM_SERVICE_ACCOUNT_FILE`, the path of the Firebase service account's JSON key; empty or `off` is off, and the `/push/fcm/` routes answer 404. The project id is the file's.
+    - **The file** is read once at start, and refused when its group or others may read it (make it `0600`, readable only by the mail server's user), when it is over 16 KiB, when it is not `type: service_account`, when its `token_uri` is not `https://oauth2.googleapis.com/token`, or when its key is not RSA in PKCS #8. Its contents are never in the repository, an error or a log.
+  - **Tests (a fake FCM and a fake token endpoint on loopback, no call to Google):**
+    - `fcm`: `TestSendRequest`, `TestAccessTokenRenewal`, `TestConcurrentSendsFetchOnce`, `TestSendErrors`, `TestValidToken`, `TestServiceAccountFile`, `TestNewRefusals`;
+    - `jmapd`: `TestFCMRelayFlow`, `TestRelayMixedDevices`, `TestRelaySharedLimits`, `TestFCMGoneAndRefused`, `TestFCMRegistrationRefusals`, `TestFCMOff`, `TestRelayOldIOSRecord`;
+    - `mk-mail`: `TestFCMSettings`.
+  - **Not built:** the Firebase project, the service-account file and `MK_MAIL_PUSH_FCM_SERVICE_ACCOUNT_FILE` on a server, and the proxy's `/push/fcm/` location are the owner's steps, test host first. The app half is mkclient's (#1488 P1).
 - **Domain icons from logo.dev (#1425, #1480).** The plan is the vault note "Mailkern: domain icons from logo.dev". S1 is the tenant's setting with its own sealed logo.dev key (the control plane). S2 is the lookups in mk-mail, and has two sources.
   - **The source** is a setting per tenant:
     - **`api`** is the default: logo.dev's API with the tenant's secret key (`sk_`). It is the only way logo.dev's fair use allows a server that stores logos.
