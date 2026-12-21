@@ -392,7 +392,8 @@ final class AiAssistApiTest extends AppTestCase
     private function enable(array $settings = []): void
     {
         $owner = $this->key($this->tenant)['secret'];
-        $r = $this->http('PATCH', "/v1/tenants/{$this->tenant->publicId}/ai", $owner, ['key' => $this->key] + $settings, ['If-Match' => '"v0"']);
+        // there is no default model (#1679): the tenant picks one
+        $r = $this->http('PATCH', "/v1/tenants/{$this->tenant->publicId}/ai", $owner, ['key' => $this->key] + $settings + ['model' => 'mistralai/mistral-small-2603'], ['If-Match' => '"v0"']);
         self::assertSame(200, $r->status, $r->body);
     }
 

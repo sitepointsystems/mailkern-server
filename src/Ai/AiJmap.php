@@ -70,8 +70,9 @@ final class AiJmap
     }
 
     /**
-     * The capability object for the mailbox that signed in, or null when its tenant has no key (another tenant's key is
-     * never looked at: the row is the mailbox's own tenant's).
+     * The capability object for the mailbox that signed in, or null when its tenant has no key or has not picked a model
+     * yet (#1679), so the webmail shows no AI button (another tenant's key is never looked at: the row is the mailbox's
+     * own tenant's).
      *
      * @return array<string, mixed>|null
      */
@@ -81,7 +82,7 @@ final class AiJmap
             throw new \InvalidArgumentException('The capability is a mailbox\'s.');
         }
         $tenant = TenantAiSettings::fromRow($this->db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$mailbox->tenantId]));
-        if (!$tenant->keySet) {
+        if (!$tenant->keySet || $tenant->model === null) {
             return null;
         }
         $provider = OpenRouterModels::author($tenant->model);

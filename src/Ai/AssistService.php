@@ -95,6 +95,9 @@ final class AssistService
         if (!$settings->keySet || !is_string($row['key_sealed'] ?? null)) {
             throw Failure::conflict('ai_not_available','AI assist is not set up for your organisation: an owner can add an OpenRouter key on the AI assist page.');
         }
+        if ($settings->model === null) {
+            throw Failure::conflict('ai_not_available', 'AI assist is not set up for your organisation: an owner must pick a model on the AI assist page.');
+        }
         if ($mailbox) {
             // #1467: the user's own switch and the statement come before anything is counted or sent
             $own = $this->mailboxes->forMailbox((int) $actor->id);

@@ -1977,7 +1977,7 @@ paths:
         Whether the mailbox's user has AI assist on (the default) or turned it off for themselves, when they read the
         statement of what is sent where (null: not yet, so no call is sent for them), and the language they translate
         into (null: the browser's). tenant_ai_available says whether the tenant has AI assist at all (an OpenRouter
-        key set). Read only: the switch is the user's choice, set in their mail client; turning it on or off is in the
+        key set and a model picked). Read only: the switch is the user's choice, set in their mail client; turning it on or off is in the
         audit.
       tags: [Mailboxes]
       x-mailkern-access: tenant
@@ -2528,10 +2528,11 @@ paths:
         there is no switch; with a key set AI assist is on for the tenant's mailboxes, without one there is no AI at all.
         When someone uses it, the text they selected or the message they opened goes, with their instruction, to
         OpenRouter (USA) and from there to the model's provider. Nothing is sent in the background, and Mailkern stores
-        no text.
+        no text. There is no default model (#1679): AI assist is on (on: true) only once a key is set and the tenant
+        picked a model.
 
         key says only whether a key is set, since when and by whom: the key itself is never answered. model is the
-        OpenRouter model the calls use, and provider its maker. monthly_cap_usd is the most the calls may spend in a
+        OpenRouter model the calls use, and provider its maker; both are null until the tenant picks a model. monthly_cap_usd is the most the calls may spend in a
         calendar month (UTC). usage is this month's spend and number of actions; status.last_error an error that needs an
         admin (providerKey: OpenRouter refused the key; providerCredits: the OpenRouter credits are used up;
         modelUnavailable: the model is no longer offered). key_check is null here. A child tenant has its own setting.
@@ -2557,8 +2558,8 @@ paths:
         key's own limit; setting a limit on the key at OpenRouter too is a second guard.
 
         model must be one OpenRouter lists as a text model (tenant_ai.models; 422 model_unknown otherwise, 503
-        openrouter_unavailable when the list cannot be read); a new model clears a modelUnavailable status. A first save
-        starts with mistralai/mistral-small-2603. monthly_cap_usd is required: an amount in US dollars with at most two
+        openrouter_unavailable when the list cannot be read); a new model clears a modelUnavailable status. There is no
+        default model: a first save without one keeps the key, but AI assist stays off until a model is picked. monthly_cap_usd is required: an amount in US dollars with at most two
         decimals, from 0.01 to 100000; a first save starts at 10. zero_retention (on to start) sends the calls only to
         providers that keep nothing, so some models then have no provider. region is global (openrouter.ai) or eu
         (eu.openrouter.ai, which needs OpenRouter's Business plan).
@@ -7445,7 +7446,7 @@ components:
       properties:
         object: { type: string, enum: [mailbox_ai] }
         mailbox_id: { type: string }
-        tenant_ai_available: { type: boolean, description: "The tenant has an OpenRouter key set." }
+        tenant_ai_available: { type: boolean, description: "The tenant has an OpenRouter key set and a model picked." }
         enabled: { type: boolean, description: "The user's own switch: false when they turned AI assist off." }
         notice_seen_at: { type: [string, "null"], format: date-time }
         language: { type: [string, "null"] }
@@ -7754,7 +7755,7 @@ components:
     TenantAi:
       type: object
       additionalProperties: false
-      required: [object, tenant_id, key, key_check, model, provider, monthly_cap_usd, zero_retention, region, usage, status, version, updated_at, updated_by]
+      required: [object, tenant_id, key, key_check, on, model, provider, monthly_cap_usd, zero_retention, region, usage, status, version, updated_at, updated_by]
       properties:
         object: { type: string, enum: [tenant_ai] }
         tenant_id: { type: string }
@@ -7778,8 +7779,9 @@ components:
                 limit_remaining_usd: { type: [number, "null"] }
                 limit_reset: { type: [string, "null"], description: "When OpenRouter resets the key's limit, such as monthly" }
           description: "What OpenRouter's GET /api/v1/key said of a key checked in this very update; null otherwise"
-        model: { type: string, description: "The OpenRouter model slug the calls use" }
-        provider: { type: string, description: "The model's maker, from the slug; OpenRouter may serve it from another provider of the same model" }
+        on: { type: boolean, description: "Whether AI assist is on for the tenant's mailboxes: a key set and a model picked" }
+        model: { type: [string, "null"], description: "The OpenRouter model slug the calls use; null until the tenant picks one (there is no default)" }
+        provider: { type: [string, "null"], description: "The model's maker, from the slug; OpenRouter may serve it from another provider of the same model. Null without a model" }
         monthly_cap_usd: { type: number, minimum: 0.01, description: "The most the calls may spend in a calendar month (UTC), in US dollars" }
         zero_retention: { type: boolean, description: "Only providers that keep nothing (OpenRouter's zero data retention); some models then have no provider" }
         region: { type: string, enum: [global, eu], description: "global: openrouter.ai; eu: eu.openrouter.ai, which keeps prompts and answers in Europe and needs OpenRouter's Business plan" }
@@ -7808,7 +7810,7 @@ components:
       description: "Each field changes only when given"
       properties:
         key: { type: string, maxLength: 300, writeOnly: true, description: "An OpenRouter API key (sk-or-…); checked with OpenRouter, kept sealed, never answered" }
-        model: { type: string, maxLength: 200, description: "An OpenRouter text model slug, such as mistralai/mistral-small-2603 (tenant_ai.models)" }
+        model: { type: string, maxLength: 200, description: "An OpenRouter text model slug from tenant_ai.models, such as mistralai/mistral-small-2603. There is no default: AI assist is off until one is picked" }
         monthly_cap_usd: { type: number, description: "US dollars, 0.01 to 100000, at most two decimals; required, so never null" }
         zero_retention: { type: boolean }
         region: { type: string, description: "global or eu" }

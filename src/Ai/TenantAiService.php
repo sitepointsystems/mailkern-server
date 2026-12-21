@@ -34,7 +34,8 @@ use Mailkern\Tenants\TenantRepository;
  *   audit, a log line or an exception's message; the answers say only whether one is set, since when and by whom.
  * - is set only through the API and the page, never through MCP, which has tenant_ai.get only.
  *
- * The model must be one OpenRouter lists as a text model (OpenRouterModels). The cap is required. Nothing in this class
+ * The model must be one OpenRouter lists as a text model (OpenRouterModels). There is no default model (#1679): a key
+ * saved without one is kept, but AI assist stays off until the tenant picks a model. The cap is required. Nothing in this class
  * sends mail text anywhere: the AI calls are S2's.
  */
 final class TenantAiService
@@ -250,7 +251,8 @@ final class TenantAiService
         $set += ['version' => $version + 1, 'updated_at' => $this->db->now(), 'updated_by_label' => $actor->labelIn($tenantId)];
         if ($version === 0) {
             // the defaults only where the first save sets none: what is given wins
-            $this->db->insert('tenant_ai_settings', $set + ['tenant_id' => $tenantId, 'model' => TenantAiSettings::DEFAULT_MODEL, 'cap_micro_usd' => TenantAiSettings::DEFAULT_CAP_MICRO_USD]);
+            // and no model unless one is given (#1679): '' is "none picked yet", as the column is NOT NULL
+            $this->db->insert('tenant_ai_settings', $set + ['tenant_id' => $tenantId, 'model' => '', 'cap_micro_usd' => TenantAiSettings::DEFAULT_CAP_MICRO_USD]);
         } else {
             $this->db->update('tenant_ai_settings', $set, ['tenant_id' => $tenantId]);
         }
@@ -269,9 +271,9 @@ final class TenantAiService
         if (array_key_exists('model', $input)) {
             $model = is_string($input['model']) ? trim($input['model']) : null;
             if ($model === null || $model === '') {
-                $fields->error('model', 'required', 'Pick a model, such as ' . TenantAiSettings::DEFAULT_MODEL . '.');
+                $fields->error('model', 'required', 'Pick a model from OpenRouter\'s list.');
             } elseif (preg_match(OpenRouterModels::SLUG_PATTERN, $model) !== 1) {
-                $fields->error('model', 'format', 'A model is named as OpenRouter names it: the maker, a slash and the model, such as ' . TenantAiSettings::DEFAULT_MODEL . '.');
+                $fields->error('model', 'format', 'A model is named as OpenRouter names it: the maker, a slash and the model, such as mistralai/mistral-small-2603.');
             } else {
                 $fields->accept('model', $model);
             }

@@ -12,14 +12,14 @@ use Mailkern\Kernel\Time;
 /**
  * A tenant's AI assist setting (work item #1465, plan #1433 3.2): whether an OpenRouter key is kept (never the key: this
  * object does not hold it, sealed or open), the model, the monthly cap, the privacy choices and the status. Version 0
- * is a tenant that never saved it: no key, the default model, $10 a month, zero-retention providers only, global.
+ * is a tenant that never saved it: no key, no model, $10 a month, zero-retention providers only, global.
  *
- * The key is the opt-in: a key kept means AI assist is on for the tenant's mailboxes, and no key means no AI.
+ * There is no default model (#1679): a model picked for the tenant can stop answering, and then every AI action fails.
+ * The tenant picks one itself; until it has, the row's model is '' (the column is NOT NULL) and $model is null here.
+ * AI assist is on for the tenant's mailboxes only with a key kept and a model picked (on()); no key means no AI.
  */
 final readonly class TenantAiSettings
 {
-    /** Decision 3 of the plan. */
-    public const string DEFAULT_MODEL = 'mistralai/mistral-small-2603';
     /** Decision 7 of the plan: $10, in millionths of a dollar. */
     public const int DEFAULT_CAP_MICRO_USD = 10_000_000;
     public const string REGION_GLOBAL = 'global';
@@ -38,7 +38,7 @@ final readonly class TenantAiSettings
         public bool $keySet = false,
         public ?string $keySetAt = null,
         public ?string $keySetBy = null,
-        public string $model = self::DEFAULT_MODEL,
+        public ?string $model = null,
         public int $capMicroUsd = self::DEFAULT_CAP_MICRO_USD,
         public bool $zeroRetention = true,
         public string $region = self::REGION_GLOBAL,
@@ -63,7 +63,7 @@ final readonly class TenantAiSettings
             keySet: $row['key_sealed'] !== null && $row['key_sealed'] !== '',
             keySetAt: $text($row['key_set_at']),
             keySetBy: $text($row['key_set_by_label']),
-            model: (string) $row['model'],
+            model: (string) $row['model'] === '' ? null : (string) $row['model'],
             capMicroUsd: (int) $row['cap_micro_usd'],
             zeroRetention: (bool) $row['zero_retention'],
             region: in_array($region, self::REGIONS, true) ? $region : self::REGION_GLOBAL,
@@ -73,6 +73,12 @@ final readonly class TenantAiSettings
             updatedAt: (string) $row['updated_at'],
             updatedBy: (string) $row['updated_by_label'],
         );
+    }
+
+    /** Whether AI assist is on for the tenant's mailboxes: a key kept and a model picked (#1679). */
+    public function on(): bool
+    {
+        return $this->keySet && $this->model !== null;
     }
 
     /**
@@ -123,8 +129,9 @@ final readonly class TenantAiSettings
                 'set_by' => $this->keySetBy,
             ],
             'key_check' => $keyCheck,
+            'on' => $this->on(),
             'model' => $this->model,
-            'provider' => OpenRouterModels::author($this->model),
+            'provider' => $this->model === null ? null : OpenRouterModels::author($this->model),
             'monthly_cap_usd' => self::usd($this->capMicroUsd),
             'zero_retention' => $this->zeroRetention,
             'region' => $this->region,
