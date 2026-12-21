@@ -29,6 +29,8 @@ type fakeWeb struct {
 	checks   int
 	apps     []AppPassword
 	now      func() time.Time
+	// the client of the last sign-in and the last check (#1648)
+	signInClient, checkClient WebClient
 }
 
 const appPasswordOne = "abcd-efgh-ijkm-npqr-stuv"
@@ -37,9 +39,18 @@ func newFakeWeb(now func() time.Time) *fakeWeb {
 	return &fakeWeb{sessions: map[string]WebSession{}, now: now}
 }
 
-func (f *fakeWeb) SignIn(_ context.Context, username, password string, _ netip.Addr) (string, WebSession, error) {
+// device makes a session as the control plane does for a Mailkern app: no end by time, 400 days for the cookie.
+func (f *fakeWeb) device(s WebSession) WebSession {
+	s.Device = true
+	s.ExpiresAt = f.now().Add(DeviceCookieAge)
+	s.Idle = DeviceCookieAge
+	return s
+}
+
+func (f *fakeWeb) SignIn(_ context.Context, username, password string, _ netip.Addr, client WebClient) (string, WebSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.signInClient = client
 	switch strings.ToLower(username) {
 	case userOne:
 		if password != passOne {
@@ -49,6 +60,9 @@ func (f *fakeWeb) SignIn(_ context.Context, username, password string, _ netip.A
 		token := fmt.Sprintf("mks_%064x", f.n)
 		s := WebSession{ID: fmt.Sprintf("wss_%d", f.n), ExpiresAt: f.now().Add(14 * 24 * time.Hour), Idle: 12 * time.Hour,
 			Account: Account{Address: userOne, Tenant: "tnt_test", Mailbox: mbOne}}
+		if client.Platform != "" {
+			s = f.device(s)
+		}
 		f.sessions[token] = s
 		return token, s, nil
 	case userPaused:
@@ -61,15 +75,57 @@ func (f *fakeWeb) SignIn(_ context.Context, username, password string, _ netip.A
 	return "", WebSession{}, ErrBadLogin
 }
 
-func (f *fakeWeb) Check(_ context.Context, token string) (WebSession, error) {
+func (f *fakeWeb) Check(_ context.Context, token string, client WebClient) (WebSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.checks++
+	f.checkClient = client
 	s, ok := f.sessions[token]
 	if !ok {
 		return WebSession{}, ErrNoSession
 	}
+	if !s.Device && client.Platform != "" { // a live browser session checked by an app becomes a device session
+		s = f.device(s)
+		f.sessions[token] = s
+	}
 	return s, nil
+}
+
+func (f *fakeWeb) Sessions(_ context.Context, token string) ([]SessionListed, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	own, ok := f.sessions[token]
+	if !ok {
+		return nil, ErrNoSession
+	}
+	var out []SessionListed
+	for t, s := range f.sessions {
+		if s.Account.Mailbox != own.Account.Mailbox {
+			continue
+		}
+		kind := "browser"
+		if s.Device {
+			kind = "device"
+		}
+		out = append(out, SessionListed{ID: s.ID, Kind: kind, CreatedAt: f.now(), LastUsedAt: f.now(), Current: t == token})
+	}
+	return out, nil
+}
+
+func (f *fakeWeb) EndSession(_ context.Context, token, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	own, ok := f.sessions[token]
+	if !ok {
+		return ErrNoSession
+	}
+	for t, s := range f.sessions {
+		if s.ID == id && s.Account.Mailbox == own.Account.Mailbox {
+			delete(f.sessions, t)
+			return nil
+		}
+	}
+	return ErrNotFound
 }
 
 func (f *fakeWeb) checkCount() int {

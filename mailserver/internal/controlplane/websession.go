@@ -39,13 +39,40 @@ type Invalid struct {
 
 func (e *Invalid) Error() string { return "controlplane: not valid: " + e.Pointer + " " + e.Code }
 
-// WebSession is a live browser session and its mailbox.
+// WebSession is a live browser or device session and its mailbox.
 type WebSession struct {
-	ID        string    // the session's public id, for logs
+	ID string // the session's public id, for logs
+	// Device: a Mailkern app's session (#1648), which time never ends; ExpiresAt is then when its cookie runs out if
+	// it is not used again (400 days), and Idle that too.
+	Device    bool
 	ExpiresAt time.Time // the latest it ends, however much it is used
 	Idle      time.Duration
 	Mailbox   Mailbox
 }
+
+// WebClient is what mk-mail tells the control plane about the client that signs in or checks (#1648): the platform of
+// a Mailkern app's MailkernApp/<platform> user agent marker ("" for a browser), and the device name the app gave.
+type WebClient struct {
+	Platform   string
+	DeviceName string
+}
+
+// WebSessionListed is one of a mailbox's live sessions in its device list (#1648), never a token.
+type WebSessionListed struct {
+	ID         string
+	Device     bool
+	Platform   string // "" when none
+	DeviceName string // "" when none
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	Current    bool // the session of the token asked with
+}
+
+// PlatformForm is a platform's form in the MailkernApp/<platform> marker and the control plane's calls.
+var PlatformForm = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
+
+// MaxDeviceName is the longest device name the control plane keeps, in characters.
+const MaxDeviceName = 100
 
 // WebAppPassword is one of the session mailbox's app passwords, never the password itself.
 type WebAppPassword struct {
@@ -73,8 +100,56 @@ func ValidWebToken(s string) bool { return webTokenForm.MatchString(s) }
 
 type wireSessionInfo struct {
 	ID          string `json:"id"`
+	Kind        string `json:"kind"` // absent from a control plane before #1648: browser
 	ExpiresAt   string `json:"expires_at"`
 	IdleSeconds int64  `json:"idle_seconds"`
+}
+
+type wireSessionListed struct {
+	ID         string  `json:"id"`
+	Kind       string  `json:"kind"`
+	Platform   *string `json:"platform"`
+	DeviceName *string `json:"device_name"`
+	CreatedAt  string  `json:"created_at"`
+	LastSeenAt string  `json:"last_seen_at"`
+	Current    bool    `json:"current"`
+}
+
+// maxListedSessions: 20 devices and 20 browser sessions a mailbox.
+const maxListedSessions = 40
+
+// webClientFields are the sign-in's and the check's client fields: none for a browser, so an answer to a browser is
+// exactly what it was before #1648.
+func webClientFields(cl WebClient, withName bool) map[string]string {
+	if !PlatformForm.MatchString(cl.Platform) {
+		return nil
+	}
+	m := map[string]string{"platform": cl.Platform}
+	if name := cleanDeviceName(cl.DeviceName); withName && name != "" {
+		m["device_name"] = name
+	}
+	return m
+}
+
+// cleanDeviceName keeps a device name for the control plane: valid UTF-8 without control characters, trimmed, at most
+// MaxDeviceName characters; "" when nothing is left.
+func cleanDeviceName(s string) string {
+	if !utf8.ValidString(s) {
+		return ""
+	}
+	var b strings.Builder
+	n := 0
+	for _, r := range strings.TrimSpace(s) {
+		if n == MaxDeviceName {
+			break
+		}
+		if r < 0x20 || r == 0x7f {
+			r = ' '
+		}
+		b.WriteRune(r)
+		n++
+	}
+	return strings.TrimSpace(b.String())
 }
 
 type wireWebSession struct {
@@ -92,11 +167,15 @@ type wireAppPassword struct {
 
 // WebSignIn signs a mailbox owner in with the mailbox's own password (an app password is ErrBadLogin). It gives the
 // new session's token, which goes into the browser's cookie and nowhere else.
-func (c *Client) WebSignIn(ctx context.Context, username, password, remoteIP string) (string, WebSession, error) {
+func (c *Client) WebSignIn(ctx context.Context, username, password, remoteIP string, cl WebClient) (string, WebSession, error) {
 	if username == "" || password == "" || len(username) > maxAddress || len(password) > maxPassword {
 		return "", WebSession{}, ErrBadLogin
 	}
-	body, _ := json.Marshal(map[string]string{"username": username, "password": password, "remote_ip": remoteIP})
+	fields := map[string]string{"username": username, "password": password, "remote_ip": remoteIP}
+	for k, v := range webClientFields(cl, true) {
+		fields[k] = v
+	}
+	body, _ := json.Marshal(fields)
 	status, answer, err := c.do(ctx, http.MethodPost, "/internal/v1/web-sessions", body)
 	switch {
 	case err != nil:
@@ -116,9 +195,9 @@ func (c *Client) WebSignIn(ctx context.Context, username, password, remoteIP str
 }
 
 // WebCheck gives the live session of a token and its mailbox: ErrNoSession when there is none, *Refused while the
-// mailbox may not log in.
-func (c *Client) WebCheck(ctx context.Context, token string) (WebSession, error) {
-	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/check", token, nil)
+// mailbox may not log in. A live browser session checked by a Mailkern app (cl.Platform) becomes a device session.
+func (c *Client) WebCheck(ctx context.Context, token string, cl WebClient) (WebSession, error) {
+	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/check", token, webClientFields(cl, false))
 	switch {
 	case err != nil:
 		return WebSession{}, err
@@ -236,6 +315,67 @@ func (c *Client) WebRevokeAppPassword(ctx context.Context, token, id string) err
 	return webError(status, answer)
 }
 
+// WebSessions lists the session mailbox's live sessions (#1648): devices first, each by last use, then browsers.
+func (c *Client) WebSessions(ctx context.Context, token string) ([]WebSessionListed, error) {
+	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/list", token, nil)
+	switch {
+	case err != nil:
+		return nil, err
+	case status == http.StatusOK:
+		var w struct {
+			List []wireSessionListed `json:"sessions"`
+		}
+		if err := decodeStrict(answer, &w); err != nil || w.List == nil || len(w.List) > maxListedSessions {
+			return nil, fmt.Errorf("%w: a bad session list", ErrUnavailable)
+		}
+		out := make([]WebSessionListed, 0, len(w.List))
+		for _, s := range w.List {
+			l, err := decodeListed(s)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, l)
+		}
+		return out, nil
+	}
+	return nil, webError(status, answer)
+}
+
+// WebEndSession signs one session of the session mailbox out (#1648): ErrNotFound for an id that is not one of its
+// live sessions.
+func (c *Client) WebEndSession(ctx context.Context, token, id string) error {
+	if !validID(id, "wss") {
+		return ErrNotFound
+	}
+	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/end", token, map[string]string{"id": id})
+	switch {
+	case err != nil:
+		return err
+	case status == http.StatusNoContent:
+		return nil
+	}
+	return webError(status, answer)
+}
+
+func decodeListed(s wireSessionListed) (WebSessionListed, error) {
+	created, err1 := time.Parse(time.RFC3339Nano, s.CreatedAt)
+	seen, err2 := time.Parse(time.RFC3339Nano, s.LastSeenAt)
+	if err1 != nil || err2 != nil || !validID(s.ID, "wss") || (s.Kind != "browser" && s.Kind != "device") {
+		return WebSessionListed{}, fmt.Errorf("%w: a bad listed session", ErrUnavailable)
+	}
+	l := WebSessionListed{ID: s.ID, Device: s.Kind == "device", CreatedAt: created, LastSeenAt: seen, Current: s.Current}
+	if s.Platform != nil {
+		if !PlatformForm.MatchString(*s.Platform) {
+			return WebSessionListed{}, fmt.Errorf("%w: a bad listed session", ErrUnavailable)
+		}
+		l.Platform = *s.Platform
+	}
+	if s.DeviceName != nil {
+		l.DeviceName = cleanDeviceName(*s.DeviceName)
+	}
+	return l, nil
+}
+
 // webCall posts the token and the fields. A token not in the token's form is ErrNoSession without a call.
 func (c *Client) webCall(ctx context.Context, path, token string, fields map[string]string) (int, []byte, error) {
 	if !ValidWebToken(token) {
@@ -309,14 +449,20 @@ func DecodeWebSession(data []byte, withToken bool) (string, WebSession, error) {
 		return "", WebSession{}, fmt.Errorf("%w: a bad session token", ErrUnavailable)
 	}
 	expires, err := time.Parse(time.RFC3339Nano, w.Session.ExpiresAt)
-	if err != nil || !validID(w.Session.ID, "wss") || w.Session.IdleSeconds < 60 || w.Session.IdleSeconds > 30*86400 {
+	device := w.Session.Kind == "device"
+	maxIdle := int64(30 * 86400)
+	if device {
+		maxIdle = 400 * 86400 // a device session: the cookie's 400 days
+	}
+	if err != nil || !validID(w.Session.ID, "wss") || w.Session.IdleSeconds < 60 || w.Session.IdleSeconds > maxIdle ||
+		(w.Session.Kind != "" && w.Session.Kind != "browser" && !device) {
 		return "", WebSession{}, fmt.Errorf("%w: a bad session", ErrUnavailable)
 	}
 	m, err := DecodeMailbox(w.Mailbox)
 	if err != nil {
 		return "", WebSession{}, err
 	}
-	return w.Token, WebSession{ID: w.Session.ID, ExpiresAt: expires, Idle: time.Duration(w.Session.IdleSeconds) * time.Second, Mailbox: m}, nil
+	return w.Token, WebSession{ID: w.Session.ID, Device: device, ExpiresAt: expires, Idle: time.Duration(w.Session.IdleSeconds) * time.Second, Mailbox: m}, nil
 }
 
 func decodeAppPassword(a wireAppPassword) (WebAppPassword, error) {

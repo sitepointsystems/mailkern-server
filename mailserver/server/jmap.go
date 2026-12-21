@@ -136,8 +136,12 @@ type controlPlaneWebSessions struct{ client *controlplane.Client }
 
 func webSession(s controlplane.WebSession) jmapd.WebSession {
 	m := s.Mailbox
-	return jmapd.WebSession{ID: s.ID, ExpiresAt: s.ExpiresAt, Idle: s.Idle,
+	return jmapd.WebSession{ID: s.ID, Device: s.Device, ExpiresAt: s.ExpiresAt, Idle: s.Idle,
 		Account: jmapd.Account{Address: m.Address, Aliases: m.Aliases, Tenant: m.TenantID, Mailbox: m.Store}}
+}
+
+func webClient(c jmapd.WebClient) controlplane.WebClient {
+	return controlplane.WebClient{Platform: c.Platform, DeviceName: c.DeviceName}
 }
 
 // webErr maps the control plane's answers to jmapd's.
@@ -161,12 +165,12 @@ func webErr(err error) error {
 	return jmapd.ErrUnavailable
 }
 
-func (c controlPlaneWebSessions) SignIn(ctx context.Context, username, password string, remote netip.Addr) (string, jmapd.WebSession, error) {
+func (c controlPlaneWebSessions) SignIn(ctx context.Context, username, password string, remote netip.Addr, client jmapd.WebClient) (string, jmapd.WebSession, error) {
 	ip := ""
 	if remote.IsValid() {
 		ip = remote.String()
 	}
-	token, s, err := c.client.WebSignIn(ctx, username, password, ip)
+	token, s, err := c.client.WebSignIn(ctx, username, password, ip, webClient(client))
 	if err == nil && s.Mailbox.Paused {
 		return "", jmapd.WebSession{}, &jmapd.Refused{Reason: "mailbox_paused"}
 	}
@@ -176,8 +180,8 @@ func (c controlPlaneWebSessions) SignIn(ctx context.Context, username, password 
 	return token, webSession(s), nil
 }
 
-func (c controlPlaneWebSessions) Check(ctx context.Context, token string) (jmapd.WebSession, error) {
-	s, err := c.client.WebCheck(ctx, token)
+func (c controlPlaneWebSessions) Check(ctx context.Context, token string, client jmapd.WebClient) (jmapd.WebSession, error) {
+	s, err := c.client.WebCheck(ctx, token, webClient(client))
 	if err == nil && s.Mailbox.Paused {
 		return jmapd.WebSession{}, &jmapd.Refused{Reason: "mailbox_paused"}
 	}
@@ -218,6 +222,34 @@ func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, n
 
 func (c controlPlaneWebSessions) RevokeAppPassword(ctx context.Context, token, id string) error {
 	return webErr(c.client.WebRevokeAppPassword(ctx, token, id))
+}
+
+func (c controlPlaneWebSessions) Sessions(ctx context.Context, token string) ([]jmapd.SessionListed, error) {
+	list, err := c.client.WebSessions(ctx, token)
+	if err != nil {
+		return nil, webErr(err)
+	}
+	out := make([]jmapd.SessionListed, 0, len(list))
+	for _, l := range list {
+		s := jmapd.SessionListed{ID: l.ID, Kind: "browser", CreatedAt: l.CreatedAt, LastUsedAt: l.LastSeenAt, Current: l.Current}
+		if l.Device {
+			s.Kind = "device"
+		}
+		if l.Platform != "" {
+			p := l.Platform
+			s.Platform = &p
+		}
+		if l.DeviceName != "" {
+			n := l.DeviceName
+			s.DeviceName = &n
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (c controlPlaneWebSessions) EndSession(ctx context.Context, token, id string) error {
+	return webErr(c.client.WebEndSession(ctx, token, id))
 }
 
 // controlPlaneLinkedAccounts is the linked accounts over a mailbox's own JMAP session (#1060): the control plane's

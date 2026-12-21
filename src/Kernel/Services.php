@@ -52,6 +52,7 @@ use Mailkern\Health\HealthCheck;
 use Mailkern\Health\Heartbeat;
 use Mailkern\Http\HttpKernel;
 use Mailkern\Api\MailServer\MailboxAppPasswordController;
+use Mailkern\Api\MailServer\MailboxDeviceController;
 use Mailkern\Api\MailServer\ImportSettingsController;
 use Mailkern\Api\MailServer\DomainIconController;
 use Mailkern\MailServer\DomainIcons\CurlLogoDevAccount;
@@ -1523,6 +1524,7 @@ final class Services
             (new MailDomainController($this->mailDomainService()))->handlers(),
             (new MailboxController($this->mailboxService(), $this->mailboxUsage(), $this->defaultQuotaApply()))->handlers(),
             (new MailboxAppPasswordController($this->mailboxAppPasswordService()))->handlers(),
+            (new MailboxDeviceController($this->mailboxWebSessions()))->handlers(),
             (new MailboxImportController($this->mailboxImportService()))->handlers(),
             (new ImportSettingsController($this->importSettingsService()))->handlers(),
             (new DomainIconController($this->domainIconService(), $this->clock))->handlers(),

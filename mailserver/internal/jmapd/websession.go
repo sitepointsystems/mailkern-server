@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,12 +88,54 @@ type FieldError struct {
 
 func (e *FieldError) Error() string { return "jmapd: not valid: " + e.Field + " " + e.Code }
 
-// WebSession is a live browser session.
+// WebSession is a live browser or device session.
 type WebSession struct {
-	ID        string // for logs
+	ID string // for logs
+	// Device: a Mailkern app's session (#1648), which time never ends. Its cookie is set again for DeviceCookieAge at
+	// every use, so the app's side never runs out either.
+	Device    bool
 	ExpiresAt time.Time
 	Idle      time.Duration
 	Account   Account
+}
+
+// WebClient is the client that signs in or is checked (#1648): Platform from a Mailkern app's user agent marker
+// (AppMarker + "/" + platform), "" for a browser; DeviceName what the app calls the device, at sign-in only.
+type WebClient struct {
+	Platform   string
+	DeviceName string
+}
+
+// SessionListed is one of the mailbox's live sessions in its device list (#1648).
+type SessionListed struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"` // "device" or "browser"
+	Platform   *string   `json:"platform"`
+	DeviceName *string   `json:"deviceName"`
+	CreatedAt  time.Time `json:"createdAt"`
+	LastUsedAt time.Time `json:"lastUsedAt"`
+	Current    bool      `json:"current"`
+}
+
+// AppMarker is the user agent product a Mailkern app adds to its web view's user agent: MailkernApp/<platform>.
+const AppMarker = "MailkernApp"
+
+// DeviceCookieAge is how long a device session's cookie is kept from its last use: the longest a browser keeps one.
+const DeviceCookieAge = 400 * 24 * time.Hour
+
+var appMarkerForm = regexp.MustCompile(`(?:^|[\s(;])` + AppMarker + `/([a-z][a-z0-9-]{0,15})(?:$|[\s);])`)
+
+// appPlatform is the platform of the request's MailkernApp/<platform> marker, "" without one. The marker can be copied
+// by a browser, but only after the right password and only for that person's own session.
+func appPlatform(r *http.Request) string {
+	ua := r.Header.Get("User-Agent")
+	if len(ua) > 1024 {
+		return ""
+	}
+	if m := appMarkerForm.FindStringSubmatch(ua); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // AppPassword is one of the session mailbox's app passwords, never the password.
@@ -106,9 +149,12 @@ type AppPassword struct {
 // WebSessions is the control plane's side of the browser sign-in, adapted by the daemon. Its errors besides the
 // answers are ErrBadLogin, *Refused, ErrNoSession, ErrNotFound, *FieldError; anything else counts as unavailable.
 type WebSessions interface {
-	SignIn(ctx context.Context, username, password string, remote netip.Addr) (token string, s WebSession, err error)
-	Check(ctx context.Context, token string) (WebSession, error)
+	SignIn(ctx context.Context, username, password string, remote netip.Addr, client WebClient) (token string, s WebSession, err error)
+	Check(ctx context.Context, token string, client WebClient) (WebSession, error)
 	SignOut(ctx context.Context, token string) error
+	// Sessions lists the mailbox's live sessions (#1648); EndSession signs one out, ErrNotFound for any other id.
+	Sessions(ctx context.Context, token string) ([]SessionListed, error)
+	EndSession(ctx context.Context, token, id string) error
 	ChangePassword(ctx context.Context, token, current, next string) (ended int, err error)
 	AppPasswords(ctx context.Context, token string) ([]AppPassword, error)
 	CreateAppPassword(ctx context.Context, token, name string) (AppPassword, string, error)
@@ -160,7 +206,12 @@ func validToken(t string) bool {
 	return true
 }
 
-func (s *Server) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+// setSessionCookie sets the cookie until the session's end; a device session's runs DeviceCookieAge from now.
+func (s *Server) setSessionCookie(w http.ResponseWriter, token string, sess WebSession) {
+	expires := sess.ExpiresAt
+	if sess.Device {
+		expires = s.now().Add(DeviceCookieAge)
+	}
 	age := int(expires.Sub(s.now()).Seconds())
 	if age < 1 {
 		age = 1
@@ -200,7 +251,15 @@ func (s *Server) cookieAuthed(w http.ResponseWriter, r *http.Request, token stri
 		return
 	}
 	s.counts.add(CountWebRequests)
+	s.renewDeviceCookie(w, token, sess)
 	next(w, r, sess.Account)
+}
+
+// renewDeviceCookie sets a device session's cookie again for DeviceCookieAge, so an app in use never loses it.
+func (s *Server) renewDeviceCookie(w http.ResponseWriter, token string, sess WebSession) {
+	if sess.Device {
+		s.setSessionCookie(w, token, sess)
+	}
 }
 
 func (s *Server) csrfOK(r *http.Request, token, given string) bool {
@@ -216,7 +275,7 @@ func (s *Server) liveSession(w http.ResponseWriter, r *http.Request, token strin
 		return sess, true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
-	sess, err := s.web.Check(ctx, token)
+	sess, err := s.web.Check(ctx, token, WebClient{Platform: appPlatform(r)})
 	cancel()
 	var refused *Refused
 	switch {
@@ -251,8 +310,9 @@ func (s *Server) liveSession(w http.ResponseWriter, r *http.Request, token strin
 }
 
 // webSignIn checks the address and password with the same counts and waits as HTTP Basic, and signs in. It answers
-// the request itself when the sign-in fails; the caller answers a success.
-func (s *Server) webSignIn(w http.ResponseWriter, r *http.Request, user, pass string, html bool) (string, WebSession, bool) {
+// the request itself when the sign-in fails; the caller answers a success. A Mailkern app's sign-in (its user agent
+// marker) makes a device session, named deviceName when the app gave one.
+func (s *Server) webSignIn(w http.ResponseWriter, r *http.Request, user, pass, deviceName string, html bool) (string, WebSession, bool) {
 	now := s.now()
 	remote := clientAddr(r)
 	key, hasKey := sourceKey(remote)
@@ -276,14 +336,18 @@ func (s *Server) webSignIn(w http.ResponseWriter, r *http.Request, user, pass st
 		s.sleep(r.Context(), s.cfg.AccountFailureDelay)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
-	token, sess, err := s.web.SignIn(ctx, user, pass, remote)
+	client := WebClient{Platform: appPlatform(r)}
+	if client.Platform != "" {
+		client.DeviceName = deviceName
+	}
+	token, sess, err := s.web.SignIn(ctx, user, pass, remote, client)
 	cancel()
 	attrs := []any{"remote_ip", addrString(remote)}
 	var refused *Refused
 	switch {
 	case err == nil && validToken(token):
 		s.counts.add(CountWebSignIns)
-		s.log.Info("jmap web sign-in", append(attrs, "account", sess.Account.Address, "tenant", sess.Account.Tenant, "session", sess.ID)...)
+		s.log.Info("jmap web sign-in", append(attrs, "account", sess.Account.Address, "tenant", sess.Account.Tenant, "session", sess.ID, "device", sess.Device)...)
 		s.webCache.put(token, sess, s.now())
 		return token, sess, true
 	case errors.Is(err, ErrBadLogin):
@@ -338,12 +402,18 @@ type webSessionAnswer struct {
 	ExpiresAt   time.Time `json:"expiresAt"`
 	IdleSeconds int       `json:"idleSeconds"`
 	SessionURL  string    `json:"sessionUrl"`
+	// Device: a Mailkern app's session (#1648), which time never ends; a 401 then means the device was signed out.
+	Device bool `json:"device"`
 }
 
 func (s *Server) sessionAnswer(r *http.Request, token string, sess WebSession) webSessionAnswer {
 	base, _ := s.baseURL(r)
-	return webSessionAnswer{Username: sess.Account.Address, CSRFToken: csrfToken(token), ExpiresAt: sess.ExpiresAt.UTC(),
-		IdleSeconds: int(sess.Idle.Seconds()), SessionURL: base + "/jmap/session"}
+	a := webSessionAnswer{Username: sess.Account.Address, CSRFToken: csrfToken(token), ExpiresAt: sess.ExpiresAt.UTC(),
+		IdleSeconds: int(sess.Idle.Seconds()), SessionURL: base + "/jmap/session", Device: sess.Device}
+	if sess.Device {
+		a.ExpiresAt = s.now().Add(DeviceCookieAge).UTC()
+	}
+	return a
 }
 
 // webAuthed is a JSON call of a signed-in page: the cookie's live session, and for anything but GET the CSRF header
@@ -369,9 +439,46 @@ func (s *Server) webAuthed(next func(http.ResponseWriter, *http.Request, string,
 		}
 		sess, ok := s.liveSession(w, r, token, false)
 		if ok {
+			s.renewDeviceCookie(w, token, sess)
 			next(w, r, token, sess)
 		}
 	})
+}
+
+// authSessions: GET /jmap/auth/sessions, the webmail's "Signed-in devices" (#1648): the mailbox's live sessions,
+// devices first, each by last use, then browsers; this one is current.
+func (s *Server) authSessions(w http.ResponseWriter, r *http.Request, token string, _ WebSession) {
+	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
+	defer cancel()
+	list, err := s.web.Sessions(ctx, token)
+	if err != nil {
+		s.webCallError(w, err)
+		return
+	}
+	if list == nil {
+		list = []SessionListed{}
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"sessions": list})
+}
+
+// authEndSession: DELETE /jmap/auth/sessions/{id}, "Sign out" next to a session in the list. Its own session signs
+// this page out, as POST /jmap/auth/logout does.
+func (s *Server) authEndSession(w http.ResponseWriter, r *http.Request, token string, sess WebSession) {
+	id := r.PathValue("id")
+	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
+	err := s.web.EndSession(ctx, token, id)
+	cancel()
+	if err != nil {
+		s.webCallError(w, err)
+		return
+	}
+	s.counts.add(CountWebSignOuts)
+	if id == sess.ID {
+		s.webCache.drop(token)
+		clearSessionCookie(w)
+	}
+	s.log.Info("jmap web session signed out from the list", "account", sess.Account.Address, "tenant", sess.Account.Tenant, "session", id, "own", id == sess.ID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // authLogin: POST /jmap/auth/login {"username", "password"}.
@@ -388,8 +495,9 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		DeviceName string `json:"deviceName"` // #1648: what a Mailkern app calls the device; optional
 	}
 	if !s.webJSON(w, r, &in) {
 		return
@@ -399,11 +507,11 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusUnauthorized, map[string]any{"type": "about:blank", "status": 401, "detail": "The address or the password is wrong."})
 		return
 	}
-	token, sess, ok := s.webSignIn(w, r, in.Username, in.Password, false)
+	token, sess, ok := s.webSignIn(w, r, in.Username, in.Password, in.DeviceName, false)
 	if !ok {
 		return
 	}
-	s.setSessionCookie(w, token, sess.ExpiresAt)
+	s.setSessionCookie(w, token, sess)
 	s.writeJSON(w, http.StatusOK, s.sessionAnswer(r, token, sess))
 }
 
@@ -557,7 +665,7 @@ func (s *Server) webCallError(w http.ResponseWriter, err error) {
 		clearSessionCookie(w)
 		s.writeJSON(w, http.StatusUnauthorized, map[string]any{"type": "about:blank", "status": 401, "detail": "Sign in again."})
 	case errors.Is(err, ErrNotFound):
-		s.writeJSON(w, http.StatusNotFound, map[string]any{"type": "about:blank", "status": 404, "detail": "No such app password."})
+		s.writeJSON(w, http.StatusNotFound, map[string]any{"type": "about:blank", "status": 404, "detail": "No such app password or session."})
 	case errors.As(err, &refused):
 		s.writeJSON(w, http.StatusForbidden, map[string]any{"type": "about:blank", "status": 403, "detail": "This mailbox may not log in now."})
 	default:

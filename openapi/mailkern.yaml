@@ -2054,6 +2054,58 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
+  /v1/tenants/{tenant}/mailboxes/{mailbox}/devices:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }]
+    get:
+      operationId: mailbox_devices.list
+      summary: List the Mailkern apps signed in to a mailbox (never a token)
+      description: |
+        A Mailkern app (iOS, Android, Windows, macOS, Linux) that signs in to the webmail holds a device session, which
+        time never ends: it ends when the app signs out, when the owner signs it out from the webmail's device list, at
+        a password change, with the mailbox, or with mailbox_devices_sign_out. The list shows each device's platform,
+        name and when it was last used, the one used last first. Browser sessions are not listed: they end by
+        themselves after 12 hours without use.
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:read
+      x-mcp-tool: mailbox_devices_list
+      responses:
+        "200": { description: "The signed-in devices", content: { application/json: { schema: { $ref: "#/components/schemas/MailboxDeviceList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: mailbox_devices.sign_out_all
+      summary: Sign every Mailkern app of a mailbox out at once
+      description: |
+        For a lost phone or a mailbox thought misused: each app is at its sign-in page at its next call (the mail server
+        lets a session go within a minute, its cache). The password and the app passwords stay; browser sessions stay.
+        Allowed on a deleted mailbox too. signed_out is how many went; 0 is an answer too.
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:write
+      x-mcp-tool: mailbox_devices_sign_out_all
+      responses:
+        "200": { description: "How many were signed out", content: { application/json: { schema: { $ref: "#/components/schemas/MailboxDevicesSignedOut" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/mailboxes/{mailbox}/devices/{device}:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }, { $ref: "#/components/parameters/MailboxDeviceId" }]
+    delete:
+      operationId: mailbox_devices.sign_out
+      summary: Sign one Mailkern app of a mailbox out; it is at its sign-in page at its next call
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:write
+      x-mcp-tool: mailbox_devices_sign_out
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
   /v1/tenants/{tenant}/mailboxes/{mailbox}/imports:
     parameters: [{ $ref: "#/components/parameters/TenantId" }, { $ref: "#/components/parameters/MailboxId" }]
     get:
@@ -5190,6 +5242,7 @@ components:
     TodoTimeZone: { name: time_zone, in: query, required: true, schema: { type: string, maxLength: 64 }, description: "Required: the person's IANA time zone, such as Europe/Copenhagen. It says when today is" }
     TodoCommentId: { name: comment, in: path, required: true, schema: { type: string }, description: "Comment id (todo_comments_list)" }
     AppPasswordId: { name: app_password, in: path, required: true, schema: { type: string }, description: "App password id (map_…)" }
+    MailboxDeviceId: { name: device, in: path, required: true, schema: { type: string, maxLength: 40 }, description: "A signed-in device's id (wss_…), from mailbox_devices_list" }
     ImportId: { name: import, in: path, required: true, schema: { type: string }, description: "Import id (mim_…)" }
     LinkedAccountId: { name: linked_account, in: path, required: true, schema: { type: string }, description: "Linked account id (lnk_…)" }
     SharedMailboxId: { name: shared_mailbox, in: path, required: true, schema: { type: string }, description: "Shared mailbox id (mbx_…)" }
@@ -7350,6 +7403,32 @@ components:
         object: { const: default_quota_applied }
         quota: { $ref: "#/components/schemas/DefaultQuotaValue" }
         mailboxes: { type: integer, minimum: 0, description: The mailboxes and shared mailboxes changed }
+    MailboxDevice:
+      type: object
+      additionalProperties: false
+      required: [object, id, platform, device_name, created_at, last_seen_at]
+      properties:
+        object: { const: mailbox_device }
+        id: { type: string, maxLength: 40 }
+        platform: { type: [string, "null"], maxLength: 16, description: "From the app's MailkernApp/<platform> marker: ios, android, windows, macos, linux" }
+        device_name: { type: [string, "null"], maxLength: 100 }
+        created_at: { type: string, format: date-time, description: "When it signed in" }
+        last_seen_at: { type: string, format: date-time, description: "Its last use, to within 5 minutes" }
+    MailboxDeviceList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/MailboxDevice" } }
+        next_cursor: { type: "null", description: "Always null: a mailbox has at most 20 signed-in devices" }
+    MailboxDevicesSignedOut:
+      type: object
+      additionalProperties: false
+      required: [object, mailbox_id, signed_out]
+      properties:
+        object: { const: mailbox_devices_signed_out }
+        mailbox_id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
+        signed_out: { type: integer, minimum: 0, maximum: 20 }
     MailboxAppPasswordsRevoked:
       type: object
       additionalProperties: false

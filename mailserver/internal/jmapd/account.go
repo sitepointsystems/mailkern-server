@@ -283,11 +283,11 @@ func (s *Server) accountLogin(w http.ResponseWriter, r *http.Request) {
 		s.accountPage(w, r, http.StatusUnauthorized, accountView{Error: "The address or the password is wrong."})
 		return
 	}
-	token, sess, ok := s.webSignIn(w, r, user, pass, true)
+	token, sess, ok := s.webSignIn(w, r, user, pass, "", true)
 	if !ok {
 		return
 	}
-	s.setSessionCookie(w, token, sess.ExpiresAt)
+	s.setSessionCookie(w, token, sess)
 	s.redirect(w, r, "/jmap/account")
 }
 
