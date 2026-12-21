@@ -222,6 +222,23 @@ final class TenantAiApiTest extends AppTestCase
         self::assertSame([200, 1], [$same->status, $same->data()['version']], 'the same values change nothing');
     }
 
+    public function testThePageOffersEveryProvidersModelsInASelect(): void
+    {
+        // #1661: a datalist prefilled with the default model only offered the Mistral entries; a select offers all
+        $tenant = $this->tenant('Mail Co');
+        $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
+        $page = $this->browser($owner, 'GET', "/tenants/{$tenant->publicId}/ai-assist");
+        self::assertSame(200, $page->status);
+        self::assertStringNotContainsString('<datalist', $page->body);
+        self::assertSame(1, preg_match('~<select id="f-model" name="model"[^>]*>(.*?)</select>~s', $page->body, $select), 'the model is a select');
+        preg_match_all('~<optgroup label="([^"]+)">~', $select[1], $groups);
+        self::assertGreaterThan(1, count($groups[1]), 'more than one provider: ' . implode(', ', $groups[1]));
+        preg_match_all('~<option value="([^"]+)"( selected)?>~', $select[1], $options);
+        self::assertSame(['google/gemini-3.8-flash', 'mistralai/mistral-small-2603'], $options[1]);
+        self::assertSame(['', ' selected'], $options[2], 'the saved model is the chosen one');
+        self::assertStringNotContainsString('data-model-gone', $select[1]);
+    }
+
     public function testRemovingTheKeyDeletesTheSealedValue(): void
     {
         $tenant = $this->tenant('Mail Co');

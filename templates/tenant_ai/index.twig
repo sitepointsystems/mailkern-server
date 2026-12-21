@@ -45,11 +45,17 @@
           </div>
           <div class="field" data-field="model">
             <label for="f-model">Model</label>
-            <input id="f-model" name="model" type="text" maxlength="200" autocomplete="off" spellcheck="false" list="ai-models" value="{{ form.model }}" aria-describedby="h-model{{ errors.model is defined ? ' e-model' : '' }}"{% if errors.model is defined %} aria-invalid="true"{% endif %}>
             {% if models is not null %}
-              <datalist id="ai-models" data-models>{% for m in models %}<option value="{{ m.id }}">{{ m.label }}</option>{% endfor %}</datalist>
+              {# A select, not a datalist: a datalist prefilled with the current model only offers the entries matching it (#1661). #}
+              <select id="f-model" name="model" data-models aria-describedby="h-model{{ errors.model is defined ? ' e-model' : '' }}"{% if errors.model is defined %} aria-invalid="true"{% endif %}>
+                {% if form.model != '' and form.model not in model_ids %}<option value="{{ form.model }}" selected data-model-gone>{{ form.model }} (no longer listed)</option>{% endif %}
+                {% for provider, group in model_groups %}
+                  <optgroup label="{{ provider }}">{% for m in group %}<option value="{{ m.id }}"{{ m.id == form.model ? ' selected' : '' }}>{{ m.label }}</option>{% endfor %}</optgroup>
+                {% endfor %}
+              </select>
               <p class="muted mt-1 text-xs" id="h-model">One of OpenRouter's {{ models|length }} text models, by its name at OpenRouter. The price is OpenRouter's, per million tokens; a rewrite of a long mail is about a thousand tokens each way. The default, {{ constant('Mailkern\\Ai\\TenantAiSettings::DEFAULT_MODEL') }}, is cheap and good at European languages.</p>
             {% else %}
+              <input id="f-model" name="model" type="text" maxlength="200" autocomplete="off" spellcheck="false" value="{{ form.model }}" aria-describedby="h-model{{ errors.model is defined ? ' e-model' : '' }}"{% if errors.model is defined %} aria-invalid="true"{% endif %}>
               <p class="alert-warning mt-1 text-xs" id="h-model" data-models-unavailable>OpenRouter's model list could not be read now. You can keep the model you have; a new one is checked when the list can be read again.</p>
             {% endif %}
             <p class="field-error" id="e-model" data-error-for="model" {{ errors.model is defined ? '' : 'hidden' }}>{{ errors.model ?? '' }}</p>
