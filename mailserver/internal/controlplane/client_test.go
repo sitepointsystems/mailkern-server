@@ -534,6 +534,57 @@ func TestTheExampleAnswersDecode(t *testing.T) {
 	}
 }
 
+// #1695: the mailbox's own address and how the answer was found. Absent, as from a control plane before it: the
+// address and mailbox. A malformed address or a via outside the list is a bad answer (451), never trusted; catch_all is
+// read already, before the control plane sends it.
+func TestTheMailboxAddressAndViaDecode(t *testing.T) {
+	m, err := DecodeMailbox(fixture(t, "mailbox.json"))
+	if err != nil || m.MailboxAddress != "one@mail.example.com" || m.Via != ViaMailbox {
+		t.Fatalf("%q %q %v", m.MailboxAddress, m.Via, err)
+	}
+	base := string(fixture(t, "mailbox.json"))
+	fields := `,
+  "mailbox_address": "one@mail.example.com",
+  "via": "mailbox"`
+	if !strings.Contains(base, fields) {
+		t.Fatal("the fixture has no mailbox_address and via")
+	}
+	if m, err := DecodeMailbox([]byte(strings.Replace(base, fields, "", 1))); err != nil || m.MailboxAddress != "one@mail.example.com" || m.Via != ViaMailbox {
+		t.Fatalf("without the fields: %q %q %v", m.MailboxAddress, m.Via, err)
+	}
+	// an alias's answer: the asked address, and the mailbox's own
+	alias := strings.Replace(strings.Replace(base, `"address": "one@mail.example.com"`, `"address": "hello@mail.example.com"`, 1), `"via": "mailbox"`, `"via": "alias"`, 1)
+	if m, err := DecodeMailbox([]byte(alias)); err != nil || m.Address != "hello@mail.example.com" || m.MailboxAddress != "one@mail.example.com" || m.Via != ViaAlias {
+		t.Fatalf("alias: %+v %v", m, err)
+	}
+	catchAll := strings.Replace(base, `"via": "mailbox"`, `"via": "catch_all"`, 1)
+	if m, err := DecodeMailbox([]byte(catchAll)); err != nil || m.Via != ViaCatchAll {
+		t.Fatalf("catch_all: %q %v", m.Via, err)
+	}
+	for _, bad := range []string{
+		`"mailbox_address": "One@mail.example.com"`,
+		`"mailbox_address": "one"`,
+		`"mailbox_address": "@mail.example.com"`,
+		`"mailbox_address": "one@"`,
+		`"mailbox_address": "one@a@mail.example.com"`,
+		`"mailbox_address": "one @mail.example.com"`,
+		`"mailbox_address": "one@mail.example.com\r\nX-Evil: 1"`,
+		`"mailbox_address": ""`,
+		`"mailbox_address": 1`,
+		`"mailbox_address": "` + strings.Repeat("a", 250) + `@example.com"`,
+	} {
+		data := strings.Replace(base, `"mailbox_address": "one@mail.example.com"`, bad, 1)
+		if _, err := DecodeMailbox([]byte(data)); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+	for _, bad := range []string{`"via": "forward"`, `"via": ""`, `"via": "Mailbox"`, `"via": 1`} {
+		if _, err := DecodeMailbox([]byte(strings.Replace(base, `"via": "mailbox"`, bad, 1))); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
 // The tenant's spam policy in the recipients answer (M1.11 part 2): tenths of a point, null for off, all three
 // required, rising; absent from an older control plane gives the defaults.
 func TestTheSpamPolicyDecodes(t *testing.T) {

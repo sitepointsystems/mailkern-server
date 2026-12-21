@@ -174,6 +174,7 @@ func TestDelivers(t *testing.T) {
 		t.Fatalf("%d and %d copies", len(got1), len(got2))
 	}
 	want := "Return-Path: <sender@example.org>\r\n" +
+		"X-Original-To: one@example.com\r\nDelivered-To: one@example.com\r\n" +
 		"Received: from client.example.org ([192.0.2.7])\r\n" +
 		"\tby mx.example.com (Mailkern) with ESMTPS id " + se.TraceID + "\r\n" +
 		"\tfor <one@example.com>; Sat, 05 Dec 2026 17:59:00 +0000\r\n" + msg
@@ -569,13 +570,13 @@ func TestPrefixForms(t *testing.T) {
 		change func(*spool.Envelope)
 		want   string
 	}{
-		{func(e *spool.Envelope) {}, "Return-Path: <>\r\nReceived: from unknown\r\n\tby mx.example.com (Mailkern) with ESMTP id tr_X.1\r\n\tfor <a@example.com>; Fri, 02 Jan 2026 03:04:05 +0000\r\n"},
+		{func(e *spool.Envelope) {}, "Return-Path: <>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\nReceived: from unknown\r\n\tby mx.example.com (Mailkern) with ESMTP id tr_X.1\r\n\tfor <a@example.com>; Fri, 02 Jan 2026 03:04:05 +0000\r\n"},
 		{func(e *spool.Envelope) { e.RemoteIP = "2001:db8::1"; e.Helo = "h.example.org" }, "Received: from h.example.org ([IPv6:2001:db8::1])\r\n"},
 		{func(e *spool.Envelope) { e.RemoteIP = "::ffff:192.0.2.1" }, "Received: from unknown ([192.0.2.1])\r\n"},
 		{func(e *spool.Envelope) {
 			e.Auth, e.MailFrom, e.TLS, e.Helo = "one@example.com", "one@example.com", true, "c.example.org"
 		},
-			"Return-Path: <one@example.com>\r\nAuthentication-Results: mx.example.com;\r\n\tauth=pass smtp.auth=one@example.com;\r\n" +
+			"Return-Path: <one@example.com>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\nAuthentication-Results: mx.example.com;\r\n\tauth=pass smtp.auth=one@example.com;\r\n" +
 				"\tspf=pass (authenticated submission) smtp.mailfrom=one@example.com\r\nReceived: from c.example.org\r\n" +
 				"\tby mx.example.com (Mailkern) with ESMTPSA id tr_X.1\r\n"},
 		{func(e *spool.Envelope) { e.Auth, e.MailFrom = `o;n\e(1)@example.com`, `o;n\e(1)@example.com` },
@@ -584,7 +585,7 @@ func TestPrefixForms(t *testing.T) {
 	} {
 		e := base
 		c.change(&e)
-		got := string(Prefix(e, "a@example.com", "mx.example.com"))
+		got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
 		if !strings.Contains(got, c.want) {
 			t.Fatalf("got %q, want %q in it", got, c.want)
 		}
@@ -600,11 +601,11 @@ func TestPrefixWithLearnedRule(t *testing.T) {
 		Verdicts:   []string{spool.VerdictTag, spool.VerdictAccept},
 		Recipients: []string{"a@example.com", "b@example.com"}, Learned: []string{"bayes_95", "bayes_00"},
 		Spam: &spool.Spam{Score: 30, Rules: []spool.SpamHit{{Rule: "date_missing", Score: 30}}}}
-	if got := string(Prefix(e, "a@example.com", "mx.example.com")); !strings.Contains(got, "X-Mailkern-Spam: yes, score=5.5,\r\n\trules=date_missing,bayes_95\r\n") {
+	if got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{})); !strings.Contains(got, "X-Mailkern-Spam: yes, score=5.5,\r\n\trules=date_missing,bayes_95\r\n") {
 		t.Fatalf("%q", got)
 	}
 	e.Spam.Score, e.Spam.Rules = 0, []spool.SpamHit{}
-	if got := string(Prefix(e, "b@example.com", "mx.example.com")); !strings.Contains(got, "X-Mailkern-Spam: no, score=-1.0\r\n") {
+	if got := string(Prefix(e, "b@example.com", "mx.example.com", Addressed{})); !strings.Contains(got, "X-Mailkern-Spam: no, score=-1.0\r\n") {
 		t.Fatalf("%q", got)
 	}
 	if d := withLearned(e, 1, map[string]any{}); fmt.Sprint(d["bayes"]) != "map[rule:bayes_00 score:-1.0]" {
@@ -622,7 +623,7 @@ func TestPrefixWithDKIM(t *testing.T) {
 		Helo: "mail.sender.example", MailFrom: "someone@sender.example",
 		SPF:  &spool.SPF{Result: "pass", Identity: "mailfrom", Domain: "sender.example", Mechanism: "-all"},
 		DKIM: &spool.DKIM{}}
-	got := string(Prefix(base, "a@example.com", "mx.example.com"))
+	got := string(Prefix(base, "a@example.com", "mx.example.com", Addressed{}))
 	if !strings.Contains(got, "Authentication-Results: mx.example.com;\r\n\tspf=pass smtp.mailfrom=someone@sender.example;\r\n\tdkim=none\r\nReceived-SPF: ") {
 		t.Fatalf("%q", got)
 	}
@@ -634,8 +635,8 @@ func TestPrefixWithDKIM(t *testing.T) {
 		{Result: "fail", Reason: "body hash (did) not verify", Domain: "sender.example", Selector: `s"2`, Algorithm: "ed25519-sha256", BodyLength: -1},
 		{Result: "permerror", Reason: "no key", Domain: strings.Repeat("d", 60) + ".example", Selector: strings.Repeat("s", 40), Algorithm: "rsa-sha256", BodyLength: -1},
 	}}
-	got = string(Prefix(e, "a@example.com", "mx.example.com"))
-	want := "Return-Path: <someone@sender.example>\r\n" +
+	got = string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
+	want := "Return-Path: <someone@sender.example>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\n" +
 		"Authentication-Results: mx.example.com;\r\n" +
 		"\tdkim=pass header.d=sender.example header.s=s1 header.a=rsa-sha256;\r\n" +
 		"\tdkim=fail (body hash \\(did\\) not verify) header.d=sender.example\r\n\t header.s=\"s\\\"2\" header.a=ed25519-sha256;\r\n" +
@@ -665,7 +666,7 @@ func TestPrefixWithDMARC(t *testing.T) {
 			{Result: "none", FromDomain: "plain.example", Reason: "no DMARC policy"},
 			{Result: "permerror", Reason: "no From field (really)"},
 		}}}
-	got := string(Prefix(e, "a@example.com", "mx.example.com"))
+	got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
 	want := "Authentication-Results: mx.example.com;\r\n\tdkim=none;\r\n" +
 		"\tdmarc=pass (p=reject dis=none) header.from=sender.example;\r\n" +
 		"\tdmarc=fail (p=quarantine dis=quarantine) header.from=shop.example;\r\n" +
@@ -682,8 +683,8 @@ func TestPrefixWithSPF(t *testing.T) {
 	base := spool.Envelope{TraceID: "tr_X.1", ReceivedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), RemoteIP: "192.0.2.7",
 		Helo: "mail.sender.example", MailFrom: "someone@sender.example",
 		SPF: &spool.SPF{Result: "pass", Identity: "mailfrom", Domain: "sender.example", Mechanism: "ip4:192.0.2.0/24", Lookups: 1}}
-	got := string(Prefix(base, "a@example.com", "mx.example.com"))
-	want := "Return-Path: <someone@sender.example>\r\n" +
+	got := string(Prefix(base, "a@example.com", "mx.example.com", Addressed{}))
+	want := "Return-Path: <someone@sender.example>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\n" +
 		"Authentication-Results: mx.example.com;\r\n\tspf=pass smtp.mailfrom=someone@sender.example\r\n" +
 		"Received-SPF: pass (mx.example.com: domain of someone@sender.example designates 192.0.2.7 as permitted sender)\r\n" +
 		"\tclient-ip=192.0.2.7; envelope-from=\"someone@sender.example\"; helo=mail.sender.example;\r\n" +
@@ -697,7 +698,7 @@ func TestPrefixWithSPF(t *testing.T) {
 	e := base
 	e.MailFrom, e.RemoteIP, e.Helo = "", "2001:db8::7", `h"(x).example`
 	e.SPF = &spool.SPF{Result: "permerror", Identity: "helo", Domain: `h"(x).example`, Mechanism: `bad term: a:%{z} "q" \ (`}
-	got = string(Prefix(e, "a@example.com", "mx.example.com"))
+	got = string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
 	for _, part := range []string{
 		"Return-Path: <>\r\n",
 		"\tspf=permerror smtp.helo=\"h\\\"(x).example\"\r\n",
@@ -715,7 +716,7 @@ func TestPrefixWithSPF(t *testing.T) {
 	for _, r := range []string{"fail", "softfail", "neutral", "none", "temperror"} {
 		e := base
 		e.SPF = &spool.SPF{Result: r, Identity: "mailfrom", Domain: "sender.example", Mechanism: "-all"}
-		if got := string(Prefix(e, "a@example.com", "mx.example.com")); !strings.Contains(got, "Received-SPF: "+r+" (mx.example.com: ") || !strings.Contains(got, "spf="+r+" ") {
+		if got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{})); !strings.Contains(got, "Received-SPF: "+r+" (mx.example.com: ") || !strings.Contains(got, "spf="+r+" ") {
 			t.Fatalf("%s: %q", r, got)
 		}
 	}

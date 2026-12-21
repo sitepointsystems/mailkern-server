@@ -189,8 +189,10 @@ final class InternalApiTest extends AppTestCase
         self::assertSame(['bytes' => 5_000_000, 'messages' => 0], $data['quota']);
         self::assertSame(['imap', 'smtp'], $data['protocols']);
         self::assertTrue($data['accepts_mail']);
+        // #1695: the mailbox's own address and how it was found
+        self::assertSame(['one@mail.example.com', 'mailbox'], [$data['mailbox_address'], $data['via']]);
 
-        $unknown = $this->internal('GET', '/internal/v1/recipients/nobody@mail.example.com');
+        $unknown =$this->internal('GET', '/internal/v1/recipients/nobody@mail.example.com');
         self::assertSame([404, 'unknown_recipient'], [$unknown->status, $unknown->data()['code']]);
         $this->assertMatches('internalRecipient', 404, $unknown->body);
         foreach (['one@other.example.com', 'one', '@mail.example.com.', 'one@[192.0.2.1]'] as $notLocal) {
@@ -216,7 +218,13 @@ final class InternalApiTest extends AppTestCase
         $data = $r->data();
         self::assertSame('hello@mail.example.com', $data['address']);
         self::assertSame([$mailbox->publicId, $mailbox->storeId, ['bytes' => 5_000_000, 'messages' => 0], ['imap', 'smtp']], [$data['mailbox_id'], $data['store']['mailbox'], $data['quota'], $data['protocols']]);
-        self::assertSame('one@second.example.org', $this->internal('GET', '/internal/v1/recipients/one@second.example.org')->data()['address']);
+        // #1695: Delivered-To names the mailbox, X-Original-To the alias
+        self::assertSame(['one@mail.example.com', 'alias'], [$data['mailbox_address'], $data['via']]);
+        $other = $this->internal('GET', '/internal/v1/recipients/one@second.example.org')->data();
+        self::assertSame(['one@second.example.org', 'one@mail.example.com', 'alias'], [$other['address'], $other['mailbox_address'], $other['via']]);
+        // a login's mailbox answer is about the mailbox itself
+        $own = $this->internal('POST', '/internal/v1/auth', ['username' => 'one@mail.example.com', 'password' => self::MAILBOX_PASSWORD, 'protocol' => 'imap']);
+        self::assertSame(['one@mail.example.com', 'mailbox'], [$own->data()['mailbox_address'] ?? null, $own->data()['via'] ?? null], $own->body);
 
         // an alias is never a login name, not even with the mailbox's own password
         $login = $this->internal('POST', '/internal/v1/auth', ['username' => 'hello@mail.example.com', 'password' => self::MAILBOX_PASSWORD, 'protocol' => 'imap']);

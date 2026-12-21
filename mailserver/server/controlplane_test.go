@@ -95,6 +95,10 @@ func TestTheDaemonDeliversFromTheControlPlane(t *testing.T) {
 	if len(one) != 1 || !strings.HasSuffix(one[0], "Subject: from the control plane\r\n\r\nHello.\r\n") {
 		t.Fatalf("%d messages: %q", len(one), one)
 	}
+	// #1695: an answer without mailbox_address (a control plane before it) decodes, and Delivered-To is the recipient
+	if !strings.HasPrefix(one[0], "Return-Path: <sender@example.org>\r\nX-Original-To: one@example.com\r\nDelivered-To: one@example.com\r\n") {
+		t.Fatalf("%q", one[0])
+	}
 	// With the control plane the trace is shipped to it (M1.13): /healthz shows the shipper beside the journal.
 	tr := healthz(t, addrs.Internal)["trace"].(map[string]any)
 	if ship, ok := tr["shipping"].(map[string]any); !ok || ship["state"] != "ok" || tr["state"] != "ok" || tr["written"].(float64) < 1 {

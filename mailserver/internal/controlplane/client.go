@@ -163,6 +163,13 @@ type Mailbox struct {
 	// SendLimitHour is the mailbox's own hourly send limit (#1553), 0 for none and from a control plane before it: the
 	// outbound spool's local cap while the control plane is away uses the lower of it and its own.
 	SendLimitHour int
+	// MailboxAddress is the mailbox's own address (#1695): Address itself, except in an answer about an alias or a
+	// catch-all, where Address is the one asked for. The delivery writes it into Delivered-To. Address from a control
+	// plane before it.
+	MailboxAddress string
+	// Via is how the answer about Address was found (#1695): ViaMailbox, ViaAlias or ViaCatchAll; ViaMailbox from a
+	// control plane before it.
+	Via string
 }
 
 // QuarantineBackstop is the held total at which mk-mail stops holding copies for the tenant (#1549, K3): 1.5 times the
@@ -604,7 +611,20 @@ type wireMailbox struct {
 		Bytes    int64 `json:"bytes"`
 		Messages int64 `json:"messages"`
 	} `json:"tenant_storage"`
+	// MailboxAddress is the mailbox's own address (#1695); absent from a control plane before it: the address.
+	MailboxAddress *string `json:"mailbox_address"`
+	// Via is how the answer was found (#1695): mailbox, alias or catch_all; absent from a control plane before it:
+	// mailbox.
+	Via *string `json:"via"`
 }
+
+// How a recipient answer was found (#1695): the mailbox's own address, one of its aliases, or its mail domain's
+// catch-all.
+const (
+	ViaMailbox  = "mailbox"
+	ViaAlias    = "alias"
+	ViaCatchAll = "catch_all"
+)
 
 // The largest tenant storage cap (#1550, Tenant::STORAGE_CAP_BYTES_MAX and _MESSAGES_MAX in the control plane).
 const (
@@ -835,12 +855,31 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 		}
 		tag = *w.SubjectTag
 	}
+	own := w.Address
+	if w.MailboxAddress != nil {
+		l, d, ok := strings.Cut(*w.MailboxAddress, "@")
+		if !ok || l == "" || d == "" || strings.Contains(d, "@") || len(*w.MailboxAddress) > maxAddress ||
+			*w.MailboxAddress != strings.ToLower(*w.MailboxAddress) || !printable(*w.MailboxAddress) || strings.ContainsAny(*w.MailboxAddress, " \t") {
+			return Mailbox{}, fmt.Errorf("%w: a bad mailbox address", ErrUnavailable)
+		}
+		own = *w.MailboxAddress
+	}
+	via := ViaMailbox
+	if w.Via != nil {
+		switch *w.Via {
+		case ViaMailbox, ViaAlias, ViaCatchAll:
+			via = *w.Via
+		default:
+			return Mailbox{}, fmt.Errorf("%w: an unknown via", ErrUnavailable)
+		}
+	}
 	return Mailbox{
 		Address: w.Address, TenantID: w.TenantID, MailboxID: w.MailboxID, Store: mb,
 		Quota:     store.Quota{Bytes: w.Quota.Bytes, Messages: w.Quota.Messages},
 		Protocols: protocols, Paused: w.State == "paused", AcceptsMail: *w.AcceptsMail,
 		Spam: policy, SubjectTag: tag, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases,
 		QuarantineCapBytes: quarantineCap, TenantStorage: storageCap, SendLimitHour: sendLimit,
+		MailboxAddress: own, Via: via,
 	}, nil
 }
 

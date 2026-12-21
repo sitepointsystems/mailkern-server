@@ -142,6 +142,7 @@ func TestTheDaemonDeliversIntoMailboxes(t *testing.T) {
 		t.Fatalf("%d and %d messages", len(one), len(two))
 	}
 	if !strings.HasPrefix(one[0], "Return-Path: <sender@example.org>\r\n"+
+		"X-Original-To: one@example.com\r\nDelivered-To: one@example.com\r\n"+ // #1695: the mailbox file names no other address
 		"Authentication-Results: mx.example.com;\r\n\tspf=pass smtp.mailfrom=sender@example.org;\r\n\tdkim=none;\r\n\tdmarc=permerror (no From field)\r\n"+
 		"Received-SPF: pass (mx.example.com: domain of sender@example.org designates 127.0.0.1 as permitted sender)\r\n"+
 		"\tclient-ip=127.0.0.1; envelope-from=\"sender@example.org\"; helo=client.example.org;\r\n"+

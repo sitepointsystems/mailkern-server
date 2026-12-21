@@ -141,6 +141,18 @@ func (d *Directory) SubjectTag(recipient string) string {
 	return m.SubjectTag
 }
 
+// MailboxAddress is the own address of the mailbox the recipient delivers into (#1695), from the same cached answer
+// as Lookup's, for the copy's Delivered-To; empty when the recipient cannot be looked up now.
+func (d *Directory) MailboxAddress(recipient string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
+	defer cancel()
+	m, err := d.recipient(ctx, strings.ToLower(recipient))
+	if err != nil {
+		return ""
+	}
+	return m.MailboxAddress
+}
+
 // SenderLists are the recipient's mailbox's and tenant's allow and block lists (M1.11 part 3), from the same cached
 // answer as Lookup's; false when the recipient cannot be looked up now, and the server then applies none.
 func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, bool) {

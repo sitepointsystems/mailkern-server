@@ -1876,6 +1876,23 @@ components:
             answer, mk-mail keeps the mailbox's sent mail in its outbound spool and caps it at the lower of this and 100
             recipients an hour. mk-mail reads an answer without the field (a control plane before it) as 100. Deploy
             mk-mail first: an older mk-mail refuses the unknown field.
+        mailbox_address:
+          type: string
+          minLength: 3
+          maxLength: 254
+          pattern: '^[^@\s]+@[^@\s]+$'
+          description: |
+            #1695: the mailbox's own address, lower case. The same as `address`, except in an answer about an alias (or,
+            later, a catch-all), where `address` is the one asked for. mk-mail writes it into the `Delivered-To` header of
+            the stored copy, and the asked address into `X-Original-To`. mk-mail reads an answer without the field (a
+            control plane before it) as `address`. Deploy mk-mail first: an older mk-mail refuses the unknown field.
+        via:
+          type: string
+          enum: [mailbox, alias, catch_all]
+          description: |
+            #1695: how the answer about `address` was found: the mailbox's own address, one of its aliases, or the mail
+            domain's catch-all (`catch_all` is sent once the catch-all exists; mk-mail already reads it). mk-mail reads an
+            answer without the field (a control plane before it) as `mailbox`, and refuses any other value.
     Changes:
       type: object
       additionalProperties: false
