@@ -8,7 +8,12 @@
 -- The tenant's total storage cap needs no column: it is two keys of tenants.limits (mail_storage_bytes,
 -- mail_storage_messages), which an older build ignores.
 --
--- Additive only, and it touches no row. Undo: database/rollbacks/0064_tenant_mail_defaults.sql.
+-- Slice S4 (decision Q9, and the owner's answer of 2026-12-20 to widen the kinds in this migration): the notices at
+-- 90 % (mail_storage_high) and at 100 % (mail_storage_full) of the tenant's storage cap.
+--
+-- Additive only, and it touches no row. Undo: database/rollbacks/0065_tenant_mail_defaults.sql.
 ALTER TABLE tenants
     ADD COLUMN IF NOT EXISTS mail_default_quota_bytes BIGINT UNSIGNED NULL,
     ADD COLUMN IF NOT EXISTS mail_default_quota_messages INT UNSIGNED NULL;
+ALTER TABLE notices
+    MODIFY kind ENUM('webhook_endpoint_disabled', 'mail_storage_high', 'mail_storage_full') NOT NULL;

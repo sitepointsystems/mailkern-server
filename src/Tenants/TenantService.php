@@ -327,6 +327,18 @@ final class TenantService
     }
 
     /**
+     * The tenant as its owners see it for the default mailbox quota and the storage cap (#1550, the Mail defaults
+     * card and the mailbox create form): mailboxes:read, as tenants.get is for operators only.
+     */
+    public function mailDefaults(Actor $actor, string $tenantPublicId): Tenant
+    {
+        $tenant = $this->tenants->find($tenantPublicId) ?? throw Failure::notFound('tenant');
+        Access::requireTenant($actor, $tenant->id, 'tenant');
+        Access::requireScope($actor, Scope::MAILBOXES_READ, $tenant->id);
+        return $tenant;
+    }
+
+    /**
      * The tenant's default mailbox quota (#1550, decision Q3), set by its owners (mailboxes:write): copied into each
      * mailbox and shared mailbox created without a quota of its own, and never into one that exists. A default above
      * the tenant's cap is refused, as it could never be reached.

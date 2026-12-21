@@ -94,6 +94,13 @@ final class MigratorTest extends TestCase
         self::assertSame(['cap_micro_usd' => '10000000', 'region' => 'global', 'zero_retention' => '1'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), array_column($defaults, 'value', 'name')));
     }
 
+    /** #1552: 0064 drops the set-password links' table, and its rollback makes the same table again. */
+    public function testTheDropPasswordTokensMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0064_drop_password_tokens');
+        self::assertNull($this->db->value('SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ?', [self::DATABASE, 'password_tokens']));
+    }
+
     /** #1465: 0053 only adds the monthly AI assist spend, and its rollback takes it away. */
     public function testTheTenantAiUsageMigrationAndItsRollback(): void
     {
@@ -175,6 +182,14 @@ final class MigratorTest extends TestCase
         $this->assertAddsAndRollsBack('0049_litigation_hold_level');
         $nullable = $this->db->rows("SELECT table_name AS t, is_nullable AS n FROM information_schema.columns WHERE table_schema = ? AND column_name IN ('hold_by_level', 'mail_hold_by_level') ORDER BY table_name", [self::DATABASE]);
         self::assertSame([['t' => 'mailboxes', 'n' => 'YES'], ['t' => 'tenants', 'n' => 'YES']], array_map(static fn (array $r): array => ['t' => (string) $r['t'], 'n' => (string) $r['n']], $nullable));
+    }
+
+    /** #1550: 0065 adds the default quota columns and widens the notice kinds, and its rollback undoes both. */
+    public function testTheTenantMailDefaultsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0065_tenant_mail_defaults');
+        $kind = (string) $this->db->value("SELECT column_type FROM information_schema.columns WHERE table_schema = ? AND table_name = 'notices' AND column_name = 'kind'", [self::DATABASE]);
+        self::assertSame("enum('webhook_endpoint_disabled','mail_storage_high','mail_storage_full')", $kind);
     }
 
     private function assertAddsAndRollsBack(string $name): void

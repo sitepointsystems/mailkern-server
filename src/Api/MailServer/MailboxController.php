@@ -6,6 +6,7 @@ namespace Mailkern\Api\MailServer;
 
 use Mailkern\Api\ApiRequest;
 use Mailkern\Api\ApiResult;
+use Mailkern\MailServer\DefaultQuotaApply;
 use Mailkern\MailServer\MailboxRecord;
 use Mailkern\MailServer\MailboxService;
 use Mailkern\MailServer\MailboxUsage;
@@ -16,8 +17,12 @@ use Mailkern\MailServer\MailboxUsage;
  */
 final class MailboxController
 {
-    public function __construct(private readonly MailboxService $mailboxes, private readonly ?MailboxUsage $usage = null)
-    {
+    public function __construct(
+        private readonly MailboxService $mailboxes,
+        private readonly ?MailboxUsage $usage = null,
+        /** #1550 S6: the tenant's default quota applied to its mailboxes without one. */
+        private readonly ?DefaultQuotaApply $defaultQuota = null,
+    ) {
     }
 
     /** @return array<string, \Closure(ApiRequest): ApiResult> */
@@ -33,7 +38,14 @@ final class MailboxController
             'mailboxes.restore' => fn (ApiRequest $r): ApiResult => $this->show($r, $this->mailboxes->restore($r->actor, $r->param('tenant'), $r->param('mailbox'))),
             'mailboxes.permanent_delete_preview' => fn (ApiRequest $r): ApiResult => new ApiResult(200, $this->mailboxes->previewHardDelete($r->actor, $r->param('tenant'), $r->param('mailbox'))),
             'mailboxes.delete_permanently' => $this->deletePermanently(...),
+            'mailboxes.apply_default_quota_preview' => fn (ApiRequest $r): ApiResult => new ApiResult(200, $this->defaultQuota()->preview($r->actor, $r->param('tenant'))),
+            'mailboxes.apply_default_quota' => fn (ApiRequest $r): ApiResult => new ApiResult(200, $this->defaultQuota()->apply($r->actor, $r->param('tenant'))),
         ];
+    }
+
+    private function defaultQuota(): DefaultQuotaApply
+    {
+        return $this->defaultQuota ?? throw new \LogicException('No DefaultQuotaApply given.');
     }
 
     private function list(ApiRequest $r): ApiResult

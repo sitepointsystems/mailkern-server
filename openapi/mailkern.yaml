@@ -497,6 +497,22 @@ paths:
 
   /v1/tenants/{tenant}/mail-defaults:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    get:
+      operationId: tenants.mail_defaults_get
+      summary: Read the default quota of the tenant's new mailboxes and its mail storage cap
+      description: |
+        #1550: the tenant as tenants.mail_defaults_update answers it, for the people who set the default
+        (tenants.get is for operators). mail_default_quota is the default; limits.mail_storage_bytes and
+        mail_storage_messages are the cap, which operators set, and a parent sets for its child tenants.
+      tags: [Tenants]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:read
+      x-mcp-tool: tenants_mail_defaults_get
+      responses:
+        "200": { description: The tenant, content: { application/json: { schema: { $ref: "#/components/schemas/Tenant" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: tenants.mail_defaults_update
       summary: Set the default quota of the tenant's new mailboxes
@@ -517,6 +533,53 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/mail-defaults/apply/preview:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    post:
+      operationId: mailboxes.apply_default_quota_preview
+      summary: Preview giving the tenant's default quota to its mailboxes without a quota
+      description: |
+        #1550: what mailboxes.apply_default_quota would change, by the same rule: each live mailbox and shared
+        mailbox without a quota of its own on a key the default sets. mailboxes is exactly the count it changes.
+        over names (at most 50; over_count has them all) those already holding more than the new quota, from the
+        mail server's figures: they keep their mail, and new mail for them waits until room is made. usage_known is
+        false when the mail server gave no figures for some of them (it is away, or more than 2,000 would change),
+        and over may then be short. 409 no_default_quota without a default. Changes nothing.
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:write
+      x-mcp-tool: mailboxes_apply_default_quota_preview
+      responses:
+        "200": { description: What would change, content: { application/json: { schema: { $ref: "#/components/schemas/DefaultQuotaPreview" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/mail-defaults/apply:
+    parameters: [{ $ref: "#/components/parameters/TenantId" }]
+    post:
+      operationId: mailboxes.apply_default_quota
+      summary: Give the tenant's default quota to its mailboxes without a quota
+      description: |
+        #1550: the default (tenants.mail_defaults_update) is copied at create only, so setting it limits no mailbox
+        that exists. This applies it on purpose: each live mailbox and shared mailbox without a quota of its own gets
+        the default, key by key (a mailbox with a byte quota and none on messages gets the default's messages only).
+        A mailbox with its own quota keeps it. Nothing is deleted: a mailbox already over its new quota keeps its
+        mail, and new mail for it waits. mailboxes is the count changed. Audited once as mailbox.default_quota_applied
+        with the count; the mail server reads the new quotas at its next change-feed poll. 409 no_default_quota
+        without a default.
+      tags: [Mailboxes]
+      x-mailkern-access: tenant
+      x-mailkern-scope: mailboxes:write
+      x-mcp-tool: mailboxes_apply_default_quota
+      responses:
+        "200": { description: What changed, content: { application/json: { schema: { $ref: "#/components/schemas/DefaultQuotaApplied" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
 
   /v1/tenants/{tenant}/children:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
@@ -889,8 +952,8 @@ paths:
       operationId: members.initial_password
       summary: Make a new initial password for a member who has not chosen their own yet
       description: |
-        Replaces the account's earlier initial password (or an unused set-password link from before
-        initial passwords), which stops working, and returns the new one once in `initial_password`.
+        Replaces the account's earlier initial password (or, for an account made before initial passwords,
+        its unusable one), which stops working, and returns the new one once in `initial_password`.
         Refused with 409 `account_in_use` when the person has chosen a password of their own, the
         account is an operator or also belongs to another tenant: nobody takes over an account that is
         in use. A platform operator handles those accounts on the Users page.
@@ -4822,9 +4885,10 @@ paths:
       operationId: notices.list
       summary: List what Mailkern has to tell the tenant's owners, newest first
       description: |
-        Notices are made by Mailkern only (work item #304). Today one kind: `webhook_endpoint_disabled`, opened
+        Notices are made by Mailkern only (work item #304). Kinds: `webhook_endpoint_disabled`, opened
         when Mailkern disables a webhook endpoint after its failure streak, one per endpoint while it stays
-        disabled. A notice is open until a person dismisses it or its cause is gone (the endpoint is resumed or
+        disabled; `mail_storage_high` and `mail_storage_full` (#1550), opened by the 15-minute check when the
+        tenant's mail storage reaches 90 % and 100 % of its cap, once per crossing, and resolved below 85 %. A notice is open until a person dismisses it or its cause is gone (the endpoint is resumed or
         deleted: resolved). It is shown in the app on the tenant's pages to the people who hold
         `notices:read`: owners by default, not members or viewers. When the tenant's own sending is set up (it
         may send and has a verified sending domain), the tenant's owners are also told by e-mail, from
@@ -4991,6 +5055,53 @@ paths:
         "200": { description: The count, content: { application/json: { schema: { $ref: "#/components/schemas/MailStoreErasuresLate" } } } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/mail-traces:
+    get:
+      operationId: platform_mail_traces.search
+      summary: The platform's own mail trace, by connection, newest first (operators only)
+      description: |
+        Traffic that reached no tenant (docs/MAILSERVER.md, section 3; work item #1551): every connection to the mail
+        server keeps its own events (connected, tls, helo, rdns, dnsbl, auth) in the platform's trace, and a message
+        refused before any accepted recipient (an unknown recipient, a scanner, a blocklist) stays there with it. A
+        message that reached a tenant is in that tenant's trace instead (mail_traces.search). This lists the
+        connections, newest first by their first event, each with its time span, its number of events, how many of
+        its messages are still here, whether anything was refused and the client's address. `address` finds an
+        address one of its events is about, by a keyed hash, so only the whole address matches; `since` and `until`
+        its first event. Read-only; the rows are kept 30 days.
+      tags: [Mail traces]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_mail_traces_search
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 80 }, description: "next_cursor of the previous page" }
+        - { name: address, in: query, schema: { type: string, maxLength: 254 }, description: "A whole address one of its events is about (sender, recipient, login)" }
+        - { name: since, in: query, schema: { type: string, format: date-time }, description: "Its first event at or after this time" }
+        - { name: until, in: query, schema: { type: string, format: date-time }, description: "Its first event before this time" }
+      responses:
+        "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformMailTraceList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/mail-traces/{trace}:
+    parameters:
+      - { name: trace, in: path, required: true, schema: { type: string, maxLength: 40 }, description: "A connection's trace id (tr_…), or one of its messages' (tr_….n)" }
+    get:
+      operationId: platform_mail_traces.get
+      summary: Every event the platform's trace holds for one connection (operators only)
+      description: |
+        The connection's own events and those of its messages still in the platform's trace, oldest first, with the
+        one address each is about, decrypted, and its data as in mail_traces.get. Never the message body, and never
+        which tenant an event named. 404 when the platform's trace holds none of it (never posted, or past 30 days).
+      tags: [Mail traces]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_mail_traces_get
+      responses:
+        "200": { description: The connection's events, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformMailTrace" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /v1/raw-events:
     get:
@@ -5970,9 +6081,35 @@ components:
         trace_id: { type: string, description: "The connection's id for its own events, the message's for the rest" }
         seq: { type: integer, minimum: 1, description: "Order within its trace id; the delivery's events are numbered from 1048576, a release from 2097152, a user's Junk or Not-junk action from 4194304" }
         at: { type: string, format: date-time, description: "The mail server's clock, UTC" }
-        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded, rdns, dnsbl] }
+        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded, rdns, dnsbl, outbound_spooled, outbound_refused_later, outbound_expired] }
         address: { type: [string, "null"], description: "The one address the event is about; null for the null sender and events about none" }
         data: { type: object, description: "The event's fields as the mail server recorded them (docs/MAILSERVER.md, section 3); no address and no message body" }
+    PlatformMailTraceSummary:
+      type: object
+      additionalProperties: false
+      required: [trace_id, first_at, last_at, events, messages, rejected, remote_ip]
+      properties:
+        trace_id: { type: string, description: "The connection's trace id, tr_…" }
+        first_at: { type: string, format: date-time }
+        last_at: { type: string, format: date-time }
+        events: { type: integer, minimum: 1, description: "Its events and its messages' still here, as many as platform_mail_traces.get lists" }
+        messages: { type: integer, minimum: 0, description: "How many of its messages are still here: they reached no tenant" }
+        rejected: { type: boolean, description: "Something on it was refused (a rejected event)" }
+        remote_ip: { type: [string, "null"], description: "The client's address, from its connected event; null when that event is not here" }
+    PlatformMailTraceList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/PlatformMailTraceSummary" } }
+        next_cursor: { type: [string, "null"] }
+    PlatformMailTrace:
+      type: object
+      additionalProperties: false
+      required: [trace_id, events]
+      properties:
+        trace_id: { type: string, description: "The connection's trace id, tr_…" }
+        events: { type: array, items: { $ref: "#/components/schemas/MailTraceEvent" } }
     SpamThreshold:
       type: [number, "null"]
       minimum: 0.1
@@ -7167,6 +7304,49 @@ components:
       properties:
         data: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/MailboxAppPassword" } }
         next_cursor: { type: "null", description: "Always null: a mailbox has at most 10 app passwords" }
+    DefaultQuotaValue:
+      type: object
+      additionalProperties: false
+      required: [bytes, messages]
+      properties:
+        bytes: { type: [integer, "null"], minimum: 1, description: "null: the default sets no byte quota" }
+        messages: { type: [integer, "null"], minimum: 1, description: "null: the default sets no message quota" }
+    DefaultQuotaPreview:
+      type: object
+      additionalProperties: false
+      required: [object, quota, mailboxes, over_count, over, usage_known]
+      properties:
+        object: { const: default_quota_preview }
+        quota: { $ref: "#/components/schemas/DefaultQuotaValue" }
+        mailboxes: { type: integer, minimum: 0, description: The mailboxes and shared mailboxes the action changes }
+        over_count: { type: integer, minimum: 0 }
+        over:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, address, shared, usage]
+            properties:
+              id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
+              address: { type: string }
+              shared: { type: boolean }
+              usage:
+                type: object
+                additionalProperties: false
+                required: [bytes, messages]
+                properties:
+                  bytes: { type: integer, minimum: 0 }
+                  messages: { type: integer, minimum: 0 }
+        usage_known: { type: boolean }
+    DefaultQuotaApplied:
+      type: object
+      additionalProperties: false
+      required: [object, quota, mailboxes]
+      properties:
+        object: { const: default_quota_applied }
+        quota: { $ref: "#/components/schemas/DefaultQuotaValue" }
+        mailboxes: { type: integer, minimum: 0, description: The mailboxes and shared mailboxes changed }
     MailboxAppPasswordsRevoked:
       type: object
       additionalProperties: false
@@ -8129,6 +8309,18 @@ components:
         daily_messages_limit: { type: [integer, "null"] }
         remaining: { type: [integer, "null"], minimum: 0 }
         held_by_limit: { type: integer, minimum: 0 }
+    UsageStorage:
+      type: object
+      additionalProperties: false
+      description: "One tenant's mail storage against its cap (#1550): the mail in every folder of every mailbox of the tenant, shared mailboxes and linked-account copies included, as mk-mail counts it now. Null in the report for every tenant at once, or when the mail server is not set or does not answer"
+      required: [bytes, messages, cap_bytes, cap_messages, percent, counted]
+      properties:
+        bytes: { type: integer, minimum: 0 }
+        messages: { type: integer, minimum: 0 }
+        cap_bytes: { type: [integer, "null"], description: "limits.mail_storage_bytes; null for none" }
+        cap_messages: { type: [integer, "null"], description: "limits.mail_storage_messages; null for none" }
+        percent: { type: [integer, "null"], minimum: 0, maximum: 100, description: "The fuller of bytes and messages against the cap, rounded down; 100 at or over it; null without a cap" }
+        counted: { type: boolean, description: "False until mk-mail has counted every mailbox of the tenant after a start: the figures are then a lower bound, and the cap is not enforced yet" }
     UsageRow:
       type: object
       additionalProperties: false
@@ -8141,7 +8333,7 @@ components:
     UsageReport:
       type: object
       additionalProperties: false
-      required: [object, tenant_id, from, to, retained_since, partial, metrics, totals, today, data, next_cursor]
+      required: [object, tenant_id, from, to, retained_since, partial, metrics, totals, today, storage, data, next_cursor]
       properties:
         object: { const: usage }
         tenant_id: { type: [string, "null"] }
@@ -8152,6 +8344,7 @@ components:
         metrics: { type: array, items: { $ref: "#/components/schemas/UsageMetric" } }
         totals: { type: object, additionalProperties: { type: integer, minimum: 0 } }
         today: { oneOf: [{ $ref: "#/components/schemas/UsageToday" }, { type: "null" }] }
+        storage: { oneOf: [{ $ref: "#/components/schemas/UsageStorage" }, { type: "null" }] }
         data: { type: array, items: { $ref: "#/components/schemas/UsageRow" } }
         next_cursor: { type: [string, "null"] }
     FeedbackOutcome:
@@ -8256,14 +8449,14 @@ components:
         id: { type: string, pattern: "^ntc_[0-9A-Z]{26}$" }
         object: { const: notice }
         tenant_id: { type: string }
-        kind: { type: string, enum: [webhook_endpoint_disabled] }
+        kind: { type: string, enum: [webhook_endpoint_disabled, mail_storage_high, mail_storage_full] }
         subject:
           type: object
           additionalProperties: false
           required: [type, id]
-          description: What the notice is about; for webhook_endpoint_disabled, the endpoint (never its URL, which may hold a secret)
+          description: "What the notice is about; for webhook_endpoint_disabled, the endpoint (never its URL, which may hold a secret); for mail_storage_high and mail_storage_full (#1550), the tenant"
           properties:
-            type: { type: string, enum: [webhook_endpoint] }
+            type: { type: string, enum: [webhook_endpoint, tenant] }
             id: { type: string }
         title: { type: string, maxLength: 200 }
         body: { type: string, maxLength: 1000, description: "What happened and what to do, in words" }

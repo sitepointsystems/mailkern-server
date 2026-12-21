@@ -1,0 +1,44 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# One connection in the platform's own mail trace (#1551), for operators: its events and those of its messages that reached no tenant, as a timeline. Read-only. #}
+{% block content %}
+  <p class="muted mb-2"><a class="underline" href="{{ base }}">Platform mail trace</a></p>
+  <div class="mb-6 min-w-0">
+    <h1 class="break-all">A connection{% if connection.remote ?? '' %} from {{ connection.remote }}{% endif %}</h1>
+    <p class="muted mt-1"><code class="text-xs break-all" data-trace-id>{{ trace.trace_id }}</code> · {{ first_at|when }}</p>
+  </div>
+
+  {% if connection is not empty %}
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-3">Connection</h2>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-connection>
+      {% if connection.remote ?? '' %}<div><dt class="muted">From address</dt><dd><code class="text-xs">{{ connection.remote }}</code>{% if connection.listener ?? '' %} on {{ connection.listener }}{% endif %}</dd></div>{% endif %}
+      {% if connection.helo ?? '' %}<div><dt class="muted">Said hello as</dt><dd class="break-all">{{ connection.helo }}</dd></div>{% endif %}
+      {% if connection.tls ?? '' %}<div><dt class="muted">TLS</dt><dd>{{ connection.tls }}</dd></div>{% endif %}
+      {% if connection.auth ?? '' %}<div><dt class="muted">Login</dt><dd>{{ connection.auth }}</dd></div>{% endif %}
+    </dl>
+  </div></div>
+  {% endif %}
+
+  <div class="card mb-4"><div class="card-body">
+    <h2 class="mb-1">Timeline</h2>
+    <p class="muted mb-3 text-sm">Every event the platform's trace holds for this connection, in order, on the mail server's clock (UTC): its own, and those of its messages that reached no tenant. Open one to see what the server recorded.</p>
+    <ol class="space-y-2" data-timeline>
+      {% for e in timeline %}
+        <li class="border-l-2 pl-3 {{ e.bad ? 'border-bad-border' : 'border-ink-100' }}" data-event="{{ e.event }}"{% if e.bad %} data-bad{% endif %}>
+          <details>
+            <summary class="cursor-pointer text-sm">
+              <span class="muted tabular-nums">{{ e.at|date('H:i:s.v', 'UTC') }}</span>
+              <strong>{{ e.label }}</strong>{% if e.connection %} <span class="badge-gray">connection</span>{% endif %}
+              {% if e.says %}<span class="break-words" data-says>{{ e.says }}</span>{% endif %}
+            </summary>
+            <pre class="code mt-2 overflow-x-auto whitespace-pre text-xs" data-raw>{{ e.raw }}</pre>
+          </details>
+        </li>
+      {% endfor %}
+    </ol>
+    <p class="muted mt-3 text-xs">{{ timeline|length }} events, {{ first_at|date('j M Y, H:i:s', 'UTC') }} to {{ last_at|date('H:i:s', 'UTC') }} UTC. Kept 30 days.</p>
+  </div></div>
+{% endblock %}

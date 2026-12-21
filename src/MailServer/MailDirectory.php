@@ -298,6 +298,7 @@ final class MailDirectory
             ($row['kind'] ?? 'user') === 'shared',
             $this->quarantineCap($row['tenant_limits'] ?? null),
             self::storageCap($row['tenant_limits'] ?? null),
+            isset($row['send_limit_hour']) ? (int) $row['send_limit_hour'] : SendLimits::DEFAULT_PER_HOUR,
         );
     }
 

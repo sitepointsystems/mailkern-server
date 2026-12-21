@@ -35,6 +35,8 @@ final class MailChangeRecorder
         'mailbox.restored' => 'mailbox restored',
         'mailbox.app_password_revoked' => 'mailbox credentials',
         'mailbox.app_passwords_revoked' => 'mailbox credentials',
+        // #1550 S6: many mailboxes' quotas in one statement; the tenant's whole drop says it in one row
+        'mailbox.default_quota_applied' => 'tenant',
         'shared_mailbox.created' => 'shared created',
         'shared_mailbox.updated' => 'shared updated',
         'shared_mailbox.member_added' => 'sharing',
@@ -109,7 +111,8 @@ final class MailChangeRecorder
         'tenant.mail_hold_placed' => 'the litigation hold is read by the retention run at each run, not cached',
         'tenant.mail_hold_updated' => 'the litigation hold is read by the retention run at each run, not cached',
         'tenant.mail_hold_removed' => 'the litigation hold is read by the retention run at each run, not cached',
-        'tenant.retention_purged' => 'the purge changes no answer to mk-mail',
+        'tenant.mail_defaults_changed' => 'the default quota is copied into a mailbox at create, in the control plane; mk-mail never reads it',
+        'tenant.retention_purged' =>'the purge changes no answer to mk-mail',
         'tenant.store_erased' => 'mk-mail reported this itself',
         'spam_policy.dmarc_reports_on' => 'DMARC reports are sent by the control plane, not by mk-mail',
         'spam_policy.dmarc_reports_off' => 'DMARC reports are sent by the control plane, not by mk-mail',

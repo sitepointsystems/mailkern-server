@@ -284,6 +284,50 @@ func TestRestoreRefuses(t *testing.T) {
 	}
 }
 
+// The learned spam filter (#1556) is in format version 3 only, once, counted in the end marker and within its
+// bound; a version after 3 is refused. Each leaves no tenant and nothing in tmp/. (The round trip of a trained
+// filter is in package bayes.)
+func TestRestoreRefusesABadLearnedFilter(t *testing.T) {
+	v1 := `{"format":"mailkern-mail-backup","version":1,"tenant":"` + bkTenant + `","created":"2026-12-20T00:00:00Z"}`
+	v3 := strings.Replace(v1, `"version":1`, `"version":3`, 1)
+	v4 := strings.Replace(v1, `"version":1`, `"version":4`, 1)
+	end := func(files, size, bayes int) string {
+		return fmt.Sprintf(`{"mailboxes":0,"folders":0,"blobs":0,"quarantined":0,"files":%d,"bytes":%d,"bayes":%d}`, files, size, bayes)
+	}
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{"in version 1", tarOf(t, [2]string{backupManifest, v1}, [2]string{"bayes.db", "x"}, [2]string{backupEnd, end(1, 1, 1)})},
+		{"twice", tarOf(t, [2]string{backupManifest, v3}, [2]string{"bayes.db", "x"}, [2]string{"bayes.db", "y"}, [2]string{backupEnd, end(2, 2, 2)})},
+		{"not counted", tarOf(t, [2]string{backupManifest, v3}, [2]string{"bayes.db", "x"}, [2]string{backupEnd, end(1, 1, 0)})},
+		{"too large", tarOf(t, [2]string{backupManifest, v3}, [2]string{"bayes.db", strings.Repeat("x", MaxBayesBackup+1)}, [2]string{backupEnd, end(1, MaxBayesBackup+1, 1)})},
+		{"in a folder", tarOf(t, [2]string{backupManifest, v3}, [2]string{"mailboxes/bayes.db", "x"}, [2]string{backupEnd, end(1, 1, 0)})},
+		{"version 4", tarOf(t, [2]string{backupManifest, v4}, [2]string{backupEnd, end(0, 0, 0)})},
+	}
+	for _, c := range cases {
+		root := t.TempDir()
+		if _, err := RestoreTenant(root, bytes.NewReader(c.data), quiet()); err == nil {
+			t.Fatalf("%s: restored", c.name)
+		}
+		if _, err := os.Lstat(filepath.Join(root, "tenants", bkTenant)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: a tenant is left", c.name)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(root, "tmp")); len(entries) != 0 {
+			t.Fatalf("%s: left in tmp: %v", c.name, entries)
+		}
+	}
+	// The same stream with one bayes.db, counted, is restored, and the file is where the filter reads it.
+	root := t.TempDir()
+	rep, err := RestoreTenant(root, bytes.NewReader(tarOf(t, [2]string{backupManifest, v3}, [2]string{"bayes.db", "trained"}, [2]string{backupEnd, end(1, 7, 1)})), quiet())
+	if err != nil || rep.Bayes != 1 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	if got, err := reopenStore(t, &Store{root: root}).ReadBayes(bkTenant, 1<<20); err != nil || string(got) != "trained" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
 // A damaged folder index is restored as it is and named by the check; a blob missing from the backup is counted.
 func TestRestoreCheckNamesDamage(t *testing.T) {
 	src := newTestStore(t, nil)

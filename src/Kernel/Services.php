@@ -18,7 +18,6 @@ use Mailkern\Api\Users\UserController;
 use Mailkern\Audit\AuditLog;
 use Mailkern\Auth\ApiKeyAuthenticator;
 use Mailkern\Auth\SessionAuth;
-use Mailkern\Auth\SetPasswordLinks;
 use Mailkern\Auth\ViewAs;
 use Mailkern\Api\Notices\NoticeController;
 use Mailkern\Notices\NoticeEmailHandler;
@@ -28,7 +27,6 @@ use Mailkern\Retention\AppendOnlyPurge;
 use Mailkern\Retention\RetentionPurge;
 use Mailkern\Retention\RetentionPurgeHandler;
 use Mailkern\Retention\RetentionPurgeTask;
-use Mailkern\Users\PasswordTokenRepository;
 use Mailkern\Db\Connection;
 use Mailkern\Db\Migrator;
 use Mailkern\Deletion\ActorReferences;
@@ -372,7 +370,7 @@ final class Services
             $this->sessionAuth(),
             $this->mcpServer(),
             $this->snsIngestService(),
-            new UiRoutes($this->sessionAuth(), $this->api(), $this->view(), $this->pages(), $this->config->string('APP_ENV', 'production') === 'production', $this->setPasswordLinks(), $this->viewAs(), $this->domainConnect()->enabled(), new \Mailkern\Ui\FormOnce($this->redisProvider()), $this->clientPorts(), $this->clock, new \Mailkern\Ui\PlatformScanCache($this->redisProvider()), $this->mailServerExtensions()),
+            new UiRoutes($this->sessionAuth(), $this->api(), $this->view(), $this->pages(), $this->config->string('APP_ENV', 'production') === 'production', $this->viewAs(), $this->domainConnect()->enabled(), new \Mailkern\Ui\FormOnce($this->redisProvider()), $this->clientPorts(), $this->clock, new \Mailkern\Ui\PlatformScanCache($this->redisProvider()), $this->mailServerExtensions()),
             $this->internalApi(),
             new ClientSetup($this->mailDirectory(), $this->clientServers(), $this->setupProfiles(), $this->mailServerExtensions(), $this->extensionCalls()),
             new GoogleOAuthCallback($this->linkedAccountOAuth(), $this->rateLimiter(), $this->clock),
@@ -941,6 +939,24 @@ final class Services
         return new \Mailkern\MailServer\MailboxUsage($this->db(), $this->mailboxData());
     }
 
+    /** #1550 S6: the tenant's default quota applied to its mailboxes without one, with its preview. */
+    public function defaultQuotaApply(): \Mailkern\MailServer\DefaultQuotaApply
+    {
+        return new \Mailkern\MailServer\DefaultQuotaApply($this->db(), $this->tenantRepository(), $this->audit(), $this->mailboxUsage());
+    }
+
+    /** #1550: what a tenant holds over all its mailboxes, against its storage cap (mk-mail's tenant counter). */
+    public function tenantStorage(): \Mailkern\MailServer\TenantStorage
+    {
+        return new \Mailkern\MailServer\TenantStorage($this->db(), $this->mailboxData());
+    }
+
+    /** #1550 S4: the scheduled mail_storage.check, the notices at 90 % and 100 % of a tenant's storage cap. */
+    public function mailStorageCheck(): \Mailkern\MailServer\MailStorageCheck
+    {
+        return new \Mailkern\MailServer\MailStorageCheck($this->db(), $this->tenantRepository(), $this->tenantStorage(), $this->noticeService());
+    }
+
     public function mailboxData(): ?MailboxData
     {
         if ($this->mailboxData !== null) {
@@ -1444,17 +1460,7 @@ final class Services
 
     public function membershipService(): MembershipService
     {
-        return new MembershipService($this->db(), $this->membershipRepository(), $this->tenantRepository(), $this->userRepository(), $this->audit(), $this->confirmTokens(), $this->passwordTokenRepository());
-    }
-
-    public function passwordTokenRepository(): PasswordTokenRepository
-    {
-        return new PasswordTokenRepository($this->db());
-    }
-
-    public function setPasswordLinks(): SetPasswordLinks
-    {
-        return new SetPasswordLinks($this->db(), $this->passwordTokenRepository(), $this->userRepository(), $this->sessionAuth(), $this->audit(), $this->secrets(), $this->redisProvider(), $this->clock);
+        return new MembershipService($this->db(), $this->membershipRepository(), $this->tenantRepository(), $this->userRepository(), $this->audit(), $this->confirmTokens());
     }
 
     public function tenantService(): TenantService
@@ -1464,7 +1470,7 @@ final class Services
 
     public function userService(): UserService
     {
-        return new UserService($this->db(), $this->userRepository(), $this->sessionRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->membershipRepository(), $this->passwordTokenRepository(), $this->viewAsRepository(), $this->viewAs());
+        return new UserService($this->db(), $this->userRepository(), $this->sessionRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->membershipRepository(), $this->viewAsRepository(), $this->viewAs());
     }
 
     /** A person's profile picture (work item #737). */
@@ -1515,7 +1521,7 @@ final class Services
             (new SesConnectionController($this->sesConnectionService()))->handlers(),
             (new DomainController($this->domainService()))->handlers(),
             (new MailDomainController($this->mailDomainService()))->handlers(),
-            (new MailboxController($this->mailboxService(), $this->mailboxUsage()))->handlers(),
+            (new MailboxController($this->mailboxService(), $this->mailboxUsage(), $this->defaultQuotaApply()))->handlers(),
             (new MailboxAppPasswordController($this->mailboxAppPasswordService()))->handlers(),
             (new MailboxImportController($this->mailboxImportService()))->handlers(),
             (new ImportSettingsController($this->importSettingsService()))->handlers(),
@@ -1554,7 +1560,7 @@ final class Services
 
     public function usageService(): UsageService
     {
-        return new UsageService($this->db(), $this->tenantRepository(), $this->clock);
+        return new UsageService($this->db(), $this->tenantRepository(), $this->clock, $this->tenantStorage());
     }
 
     public function mcpServer(): Server
@@ -1587,7 +1593,7 @@ final class Services
     public function jobRegistry(): JobRegistry
     {
         $registry = new JobRegistry();
-        $registry->register(PruneJobsHandler::TYPE, fn (): PruneJobsHandler => new PruneJobsHandler($this->queue(), $this->db(), $this->clock, $this->config->int('JOBS_RETENTION_DAYS', 14), $this->passwordTokenRepository(), $this->viewAs(), $this->mailboxWebSessions()));
+        $registry->register(PruneJobsHandler::TYPE, fn (): PruneJobsHandler => new PruneJobsHandler($this->queue(), $this->db(), $this->clock, $this->config->int('JOBS_RETENTION_DAYS', 14), $this->viewAs(), $this->mailboxWebSessions()));
         $registry->register(RetentionPurgeHandler::TYPE, fn (): RetentionPurgeHandler => new RetentionPurgeHandler($this->retentionPurge()));
         $registry->register(QuarantineService::TRIM_JOB, fn (): \Mailkern\MailServer\QuarantineTrimHandler => new \Mailkern\MailServer\QuarantineTrimHandler($this->quarantineService()));
         $registry->register(Dispatcher::JOB,fn (): DispatchJob => new DispatchJob($this->dispatcher()));
@@ -1633,6 +1639,7 @@ final class Services
         $scheduler->add(new \Mailkern\MailServer\MailChangesPruneTask($this->mailChanges()));
         $scheduler->add(new \Mailkern\MailServer\CalendarCopyRuleRunTask($this->calendarCopyRuleService()));
         $scheduler->add(new \Mailkern\MailServer\MailStoreEraseTask($this->mailStoreErasures()));
+        $scheduler->add(new \Mailkern\MailServer\MailStorageCheckTask($this->mailStorageCheck())); // #1550 S4
         $scheduler->add(new \Mailkern\Messages\MessageDomainBackfillTask($this->db(), $this->encryptor(), $this->lookupHasher(), $this->logger()));
         return $scheduler;
     }

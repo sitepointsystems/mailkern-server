@@ -42,6 +42,12 @@ type Account struct {
 	// and virus_unscanned. Nil when the login did not say: the server then asks its Recipients
 	// (SenderVirusPolicies), else uses scan.DefaultSender.
 	Virus *scan.Sender
+	// StoreTenant and StoreMailbox are the mailbox's store ids from its login answer, for the outbound spool (#1553):
+	// an erased mailbox's waiting mail is erased with it. Empty without the control plane.
+	StoreTenant, StoreMailbox string
+	// SendLimitHour is the mailbox's own hourly send limit from its login answer (#1553), 0 when it has none or the
+	// control plane does not say: the outbound spool's local cap uses the lower of it and its own.
+	SendLimitHour int
 }
 
 // loggedIn reports whether the account is someone.

@@ -109,6 +109,45 @@ func TestTheTenantCounterIsTheSumOfItsMailboxes(t *testing.T) {
 	}
 }
 
+// A tenant whose first mailbox comes after the start count is counted when it is first checked, in the background,
+// and its cap then holds without a restart; before the start count is done, nothing is counted early.
+func TestATenantAfterTheStartCountIsCountedWhenFirstChecked(t *testing.T) {
+	t.Parallel()
+	quotas := &quotaMap{m: map[Mailbox]Quota{mbA: {TenantMessages: 2}, tuA2: {TenantMessages: 2}}}
+	early := newTestStore(t, nil)
+	early.SetQuotas(quotas)
+	if !open(t, early, mbA).Fits(1) {
+		t.Fatal("refused before any count")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if early.TenantStoredUsage(mbA.Tenant).Counted {
+		t.Fatal("a tenant was counted on its own before the start count was done")
+	}
+
+	s := newTestStore(t, nil)
+	s.SetQuotas(quotas)
+	if err := s.CountTenants(); err != nil { // the start count, on a store with no tenant yet
+		t.Fatal(err)
+	}
+	a, b := open(t, s, mbA), open(t, s, tuA2)
+	appendText(t, a, a.Inbox(), "one")
+	appendText(t, b, b.Inbox(), "two")
+	deadline := time.Now().Add(5 * time.Second)
+	for !s.TenantStoredUsage(mbA.Tenant).Counted {
+		if time.Now().After(deadline) {
+			t.Fatal("the new tenant was never counted: its cap would wait for a restart")
+		}
+		b.Fits(1) // a check starts the count
+		time.Sleep(10 * time.Millisecond)
+	}
+	if u := s.TenantStoredUsage(mbA.Tenant); u.Messages != 2 {
+		t.Fatalf("the late count: %+v, want 2 messages", u)
+	}
+	if b.Fits(1) || !b.TenantFull(1) {
+		t.Fatal("the new tenant's cap does not hold")
+	}
+}
+
 // The cap across mailboxes: with mailbox A filling the tenant, mailbox B, with room of its own, is refused; another
 // tenant is not; until the count is done nothing is refused for the cap; deleting mail in A lets B receive again.
 func TestTheTenantCapCoversEveryMailbox(t *testing.T) {

@@ -7,6 +7,7 @@ namespace Mailkern\Usage;
 use Mailkern\Db\Connection;
 use Mailkern\Kernel\Clock;
 use Mailkern\Kernel\Failure;
+use Mailkern\MailServer\TenantStorage;
 use Mailkern\Tenancy\Access;
 use Mailkern\Tenancy\Actor;
 use Mailkern\Tenancy\Scope;
@@ -38,6 +39,7 @@ final class UsageService
         private readonly Connection $db,
         private readonly TenantRepository $tenants,
         private readonly Clock $clock,
+        private readonly ?TenantStorage $storage = null,
     ) {
     }
 
@@ -123,6 +125,9 @@ final class UsageService
             'metrics' => UsageRecorder::METRICS,
             'totals' => $totals,
             'today' => $tenant === null ? null : $this->today($tenant, $today),
+            // #1550 S4: one tenant's mail storage against its cap, from mk-mail; null for every tenant at once, or
+            // when the mail server is not set or does not answer
+            'storage' => $tenant === null ? null : $this->storage?->report($tenant),
             'data' => array_map(static fn (array $r): array => [
                 'tenant_id' => (string) $r['tenant_public_id'],
                 'day' => substr((string) $r['day'], 0, 10),

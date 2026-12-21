@@ -587,6 +587,14 @@ func (s *session) rcpt(arg string) {
 			return
 		}
 		s.refuseRelay("not a local domain")
+	case RecipientUnreachable:
+		if s.cfg.Submission && spoolsFor(s.srv.outbound, s.account) {
+			// #1553: the control plane is down and the domain was not ours lately: outside mail, for the spool
+			s.log.Info("smtp rcpt counted as outside while the directory does not answer", "message_trace_id", s.env.TraceID)
+			s.outboundRcpt(p)
+			return
+		}
+		s.reply(Reply{451, "4.3.0", "Recipient cannot be checked now; try again later"}, CountRecipientTempFail)
 	case RecipientOverQuota:
 		s.reply(Reply{452, "4.2.2", "Mailbox full; try again later"}, CountRecipientOverQuota)
 	case RecipientStorageFull:
@@ -662,8 +670,9 @@ func (s *session) data(arg string) {
 		}
 	}
 	if len(env.Outbound) > 0 {
-		d = &outboundDelivery{local: d, relay: s.srv.outbound, log: s.log, events: env.events,
-			msg: OutboundMessage{TraceID: env.TraceID, Account: s.account.Address, APIKey: s.account.APIKey, From: strings.ToLower(env.From.Address()), SentAs: env.SentAs, To: addresses(env.Outbound)}}
+		d = &outboundDelivery{local: d, relay: s.srv.outbound, log: s.log, events: env.events, queued: &env.queued,
+			msg: OutboundMessage{TraceID: env.TraceID, Account: s.account.Address, APIKey: s.account.APIKey, From: strings.ToLower(env.From.Address()), SentAs: env.SentAs, To: addresses(env.Outbound),
+				Tenant: s.account.Tenant, SendLimitHour: s.account.SendLimitHour, StoreTenant: s.account.StoreTenant, StoreMailbox: s.account.StoreMailbox}}
 	}
 	if s.cfg.Submission {
 		// the virus scan of sent mail (V4): directly around the hand-over, so nothing goes out or is stored unscanned
@@ -729,6 +738,8 @@ func (s *session) data(arg string) {
 			r, count = refused.r, CountScanRefused
 		} else if err != nil {
 			r, count = deliveryReply(err), CountDeliveryRefused
+		} else if env.queued {
+			r, count = Reply{250, "2.0.0", QueuedText + env.TraceID}, CountDelivered
 		} else {
 			r, count = Reply{250, "2.0.0", "Ok: queued as " + env.TraceID}, CountDelivered
 		}

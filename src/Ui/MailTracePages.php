@@ -33,6 +33,7 @@ final class MailTracePages
         'rejected' => 'Rejected', 'stored' => 'Stored', 'quarantined' => 'Quarantined', 'released' => 'Released from quarantine', 'submitted' => 'Submitted',
         'outbound_handed' => 'Handed on for delivery', 'flagged_spam' => 'Marked as junk', 'flagged_ham' => 'Marked as not junk',
         'discarded' => 'Not delivered', 'rdns' => 'Reverse DNS', 'dnsbl' => 'Blocklists',
+        'outbound_spooled' => 'Waiting to be sent', 'outbound_refused_later' => 'Refused after waiting', 'outbound_expired' => 'Expired while waiting',
     ];
 
     /** The search's text fields and the most characters each takes (as the API does). */
@@ -403,7 +404,10 @@ final class MailTracePages
             'stored' => 'In ' . ($s('folder') ?: 'the inbox') . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : ''),
             'quarantined' => 'Held in quarantine' . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : ''),
             'released' => 'Released into ' . ($s('folder') ?: 'the inbox') . ($s('by') !== '' ? ' by ' . $s('by') : ''),
-            'outbound_handed' => $s('recipients') !== '' ? $s('recipients') . ' recipients' : '',
+            'outbound_handed' => ($s('recipients') !== '' ? $s('recipients') . ' recipients' : '') . ($s('spooled') === 'yes' ? ' (after waiting)' : ''),
+            'outbound_spooled' => 'The sending service did not answer; waiting' . ($s('recipients') !== '' ? ', ' . $s('recipients') . ' recipients' : ''),
+            'outbound_refused_later' => 'Not sent: refused when handed on' . ($s('code') !== '' ? ' (' . $s('code') . ')' : ''),
+            'outbound_expired' => 'Not sent: the sending service did not answer in time',
             'flagged_spam', 'flagged_ham' => self::describeFlag($data),
             'discarded' => $s('reason') === 'mailbox_erased' ? 'The mailbox was erased after the message was accepted for it' : '',
             default => '',

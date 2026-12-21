@@ -35,6 +35,8 @@ type Submission struct {
 type SubmitResult struct {
 	TraceID         string
 	Local, Outbound []string
+	// Spooled: the outside part waits in the outbound spool until the sending path answers (#1553).
+	Spooled bool
 }
 
 // RecipientsRefused is Submit's answer when a recipient was not taken: nothing was sent. Replies are by
@@ -100,6 +102,10 @@ func (s *Server) Submit(ctx context.Context, sub Submission) (SubmitResult, erro
 		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 		verdict := s.recipients.Lookup(lctx, p)
 		cancel()
+		if verdict == RecipientUnreachable && spoolsFor(s.outbound, sub.Account) {
+			// #1553: the control plane is down and the domain was not ours lately: outside mail, for the spool
+			verdict = RecipientNotLocal
+		}
 		switch verdict {
 		case RecipientAccept:
 			if !hasPath(env.Recipients, p) {
@@ -149,8 +155,9 @@ func (s *Server) Submit(ctx context.Context, sub Submission) (SubmitResult, erro
 		}
 	}
 	if len(env.Outbound) > 0 {
-		d = &outboundDelivery{local: d, relay: s.outbound, log: s.log, events: events,
-			msg: OutboundMessage{TraceID: res.TraceID, Account: sub.Account.Address, From: strings.ToLower(from.Address()), SentAs: sentAs, To: addresses(env.Outbound)}}
+		d = &outboundDelivery{local: d, relay: s.outbound, log: s.log, events: events, queued: &res.Spooled,
+			msg: OutboundMessage{TraceID: res.TraceID, Account: sub.Account.Address, From: strings.ToLower(from.Address()), SentAs: sentAs, To: addresses(env.Outbound),
+				Tenant: sub.Account.Tenant, SendLimitHour: sub.Account.SendLimitHour, StoreTenant: sub.Account.StoreTenant, StoreMailbox: sub.Account.StoreMailbox}}
 	}
 	d = s.newScanGate(ctx, d, sub.Account, res.TraceID, events, s.log) // the virus scan of sent mail (V4), as on DATA
 	check := newSenderCheck(d, sub.Account, sentAs, s.delegation, s.cfg.MaxMessageSize)
@@ -189,7 +196,11 @@ func (s *Server) Submit(ctx context.Context, sub Submission) (SubmitResult, erro
 		s.log.Info("jmap submission", "message_trace_id", res.TraceID, "code", r.Code)
 		return res, r
 	}
-	traceResult(events, Reply{250, "2.0.0", "Ok: queued as " + res.TraceID})
+	if res.Spooled {
+		traceResult(events, Reply{250, "2.0.0", QueuedText + res.TraceID})
+	} else {
+		traceResult(events, Reply{250, "2.0.0", "Ok: queued as " + res.TraceID})
+	}
 	s.logSentAs(res.TraceID, sub.Account, check.decision)
 	res.Local, res.Outbound = addresses(env.Recipients), addresses(env.Outbound)
 	s.log.Info("jmap submission", "message_trace_id", res.TraceID, "size", len(msg), "recipients", len(res.Local), "outbound_recipients", len(res.Outbound), "code", 250)

@@ -52,14 +52,16 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// fakeRecipients: in example.com, known@ and other@ exist; later.example.com cannot be checked now; every
-// other domain is not local.
+// fakeRecipients: in example.com, known@ and other@ exist; later.example.com cannot be checked now; unchecked.example.net
+// cannot be checked and was not seen as ours lately (#1553); every other domain is not local.
 type fakeRecipients struct{}
 
 func (fakeRecipients) Lookup(_ context.Context, p Path) RecipientVerdict {
 	switch {
 	case p.Domain == "later.example.com":
 		return RecipientTempFail
+	case p.Domain == "unchecked.example.net":
+		return RecipientUnreachable
 	case p.Domain != "example.com":
 		return RecipientNotLocal
 	case p.Local == "known" || p.Local == "other":

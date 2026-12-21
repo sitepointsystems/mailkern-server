@@ -45,6 +45,7 @@ final class Definitions
                 ['name' => 'status', 'label' => 'Status', 'type' => 'select', 'options' => ['active' => 'Active', 'suspended' => 'Suspended'], 'help' => 'A suspended tenant keeps its data and API keys but cannot send.'],
                 ['name' => 'daily_messages', 'in' => 'limits', 'label' => 'Daily message limit', 'type' => 'number', 'help' => 'Messages it may hand to SES per day (UTC). Leave empty for no limit. Over the limit, messages wait with the reason shown and go out the next day; none is dropped.'],
                 ['name' => 'quarantine_bytes', 'in' => 'limits', 'label' => 'Quarantine cap (bytes)', 'type' => 'number', 'help' => 'The most its quarantine may hold, from 1048576 (1 MiB) to 1099511627776 (1 TiB). Leave empty for the platform default (1 GiB unless set otherwise). Above it the oldest held messages are deleted.'],
+                ...self::storageCapFields('Leave empty for no cap.'),
                 ...self::retentionFields('Leave empty for Mailkern\'s default'),
                 ...self::softBounceFields('Leave empty for Mailkern\'s default'),
                 ...self::holdFields('any of its mailboxes', 'the tenant\'s name', true),
@@ -97,6 +98,37 @@ final class Definitions
     }
 
     /**
+     * The mail storage cap of a tenant's form (#1550): operators set it on any tenant, a parent on its child tenants;
+     * a child tenant's own people never reach this form. Blank is no cap.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function storageCapFields(string $blank): array
+    {
+        return [
+            ['name' => 'mail_storage_bytes', 'in' => 'limits', 'label' => 'Mail storage cap (bytes)', 'type' => 'number', 'help' => "The most all the mail in its mailboxes and shared mailboxes may take together, from 1048576 (1 MiB) to 1125899906842624 (1 PiB); 53687091200 is 50 GiB. $blank At the cap new mail waits and mail programs cannot add any until mail is deleted or the cap is raised; nothing stored is deleted."],
+            ['name' => 'mail_storage_messages', 'in' => 'limits', 'label' => 'Mail storage cap (messages)', 'type' => 'number', 'help' => "The most messages its mailboxes and shared mailboxes may hold together, from 1 to 1,000,000,000. $blank"],
+        ];
+    }
+
+    /**
+     * A mailbox's or shared mailbox's quota. On the create form (#1550) a blank field is left out of the request, so
+     * the tenant's default quota applies, and the form names that default (ResourcePages::withDefaultQuota); on the
+     * edit form blank is no limit.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function quotaFields(): array
+    {
+        return [
+            ['name' => 'bytes', 'in' => 'quota', 'label' => 'Quota in bytes', 'type' => 'text', 'max' => 16, 'on' => 'create', 'omit_blank' => true, 'default_quota' => 'bytes', 'help' => 'Empty for the tenant\'s default quota, or no limit when it has none. 1073741824 is 1 GiB; at most 1 TiB.'],
+            ['name' => 'messages', 'in' => 'quota', 'label' => 'Quota in messages', 'type' => 'text', 'max' => 9, 'on' => 'create', 'omit_blank' => true, 'default_quota' => 'messages', 'help' => 'Empty for the tenant\'s default, or no limit when it has none; at most 10,000,000.'],
+            ['name' => 'bytes', 'in' => 'quota', 'label' => 'Quota in bytes', 'type' => 'text', 'max' => 16, 'on' => 'edit', 'help' => 'Empty for no limit. 1073741824 is 1 GiB; at most 1 TiB.'],
+            ['name' => 'messages', 'in' => 'quota', 'label' => 'Quota in messages', 'type' => 'text', 'max' => 9, 'on' => 'edit', 'help' => 'Empty for no limit; at most 10,000,000.'],
+        ];
+    }
+
+    /**
      * The soft bounce rule of a tenant's form (#291): days, blank for "not set".
      *
      * @return list<array<string, mixed>>
@@ -133,6 +165,7 @@ final class Definitions
                 ['name' => 'name', 'label' => 'Name', 'type' => 'text', 'required' => true, 'max' => 120, 'help' => 'For example your customer\'s name. The child tenant sees its own name and nothing of this tenant.'],
                 ['name' => 'status', 'label' => 'Status', 'type' => 'select', 'options' => ['active' => 'Active', 'suspended' => 'Suspended'], 'help' => 'A suspended child tenant keeps its data and API keys but cannot send; its mail waits.'],
                 ['name' => 'daily_messages', 'in' => 'limits', 'label' => 'Daily message limit', 'type' => 'number', 'help' => 'Messages it may hand to SES per day (UTC). Leave empty for no limit of its own; this tenant\'s own limit covers it and every other child tenant together.'],
+                ...self::storageCapFields('Leave empty for no cap of its own. Each child tenant\'s cap covers its own mailboxes only, not this tenant\'s.'),
                 ...self::retentionFields('Leave empty to keep this tenant\'s setting, or Mailkern\'s default'),
                 ...self::softBounceFields('Leave empty to keep this tenant\'s setting, or Mailkern\'s default'),
                 ...self::holdFields('any of its mailboxes', 'the child tenant\'s name', true),
@@ -428,8 +461,7 @@ final class Definitions
                 ['name' => 'aliases', 'label' => 'Aliases', 'type' => 'list', 'rows' => 3, 'help' => "Other addresses whose mail lands in this mailbox, one per line; at most 20, each in one of this tenant's mail domains. They receive only: logins and sending use the mailbox's own address. Within a minute the mail server knows a change."],
                 ['name' => 'password', 'label' => 'Password', 'type' => 'password', 'required' => true, 'min' => 12, 'max' => 1024, 'on' => 'create', 'strength' => true, 'help' => 'At least 12 characters, not the address, the tenant\'s name, one character repeated or a plain sequence. Stored as a hash: nobody can read it back, not even here.'],
                 ['name' => 'password', 'label' => 'New password', 'type' => 'password', 'min' => 12, 'max' => 1024, 'on' => 'edit', 'strength' => true, 'help' => 'Leave empty to keep the current password. Mail clients signed in with the old one may keep working for up to 5 minutes.'],
-                ['name' => 'bytes', 'in' => 'quota', 'label' => 'Quota in bytes', 'type' => 'text', 'max' => 16, 'help' => 'Empty for no limit. 1073741824 is 1 GiB; at most 1 TiB.'],
-                ['name' => 'messages', 'in' => 'quota', 'label' => 'Quota in messages', 'type' => 'text', 'max' => 9, 'help' => 'Empty for no limit; at most 10,000,000.'],
+                ...self::quotaFields(),
                 ['name' => 'protocols', 'label' => 'May log in with', 'type' => 'checkboxes', 'options' => $protocols['options'], 'notices' => $protocols['notices'], 'default' => Mailbox::DEFAULT_PROTOCOLS, 'show_value' => false, 'help' => $protocols['help']],
                 ['name' => 'state', 'label' => 'State', 'type' => 'select', 'options' => ['active' => 'Active', 'paused' => 'Paused: no logins, mail still arrives'], 'default' => 'active'],
                 // A default is a placeholder, never a value the edit form fills in (QA "looked odd" list).
@@ -445,6 +477,10 @@ final class Definitions
             rowLinks: static fn (array $item, array $params): array => [['label' => 'App passwords', 'href' => '/tenants/' . rawurlencode($params['tenant'] ?? '') . '/mailboxes/' . rawurlencode((string) $item['id']) . '/app-passwords']],
             nameLink: static fn (array $item, array $params): ?string => $item['deleted_at'] === null ? '/tenants/' . rawurlencode($params['tenant'] ?? '') . '/mailboxes/' . rawurlencode((string) $item['id']) : null,
             rowActions: static fn (array $item, string $at): array => MailboxPages::actions($item, $at, 'list'),
+            // #1550: the tenant's default quota for new mailboxes, and its storage cap (MailboxPages::defaults)
+            headerLinks: static fn (string $base, array $can, string $state): array => $state === 'active'
+                ? [['key' => 'mail-defaults', 'label' => 'Mail defaults', 'href' => substr($base, 0, -strlen('/mailboxes')) . '/mail-defaults']]
+                : [],
         );
     }
 
@@ -469,8 +505,7 @@ final class Definitions
             fields: [
                 ['name' => 'address', 'label' => 'Address', 'type' => 'email', 'required' => true, 'max' => 254, 'on' => 'create', 'help' => "An address in one of this tenant's mail domains, like team@ or support@. It receives mail; nobody logs in with it. It cannot be changed later."],
                 ['name' => 'members', 'label' => 'Members', 'type' => 'list', 'rows' => 5, 'help' => "The addresses of this tenant's mailboxes that read it, one per line; at most 1,000. Their mail programs show it under Shared Folders, with every right but changing who else may see it. Within a minute the mail server knows a change."],
-                ['name' => 'bytes', 'in' => 'quota', 'label' => 'Quota in bytes', 'type' => 'text', 'max' => 16, 'help' => 'Empty for no limit. 1073741824 is 1 GiB; at most 1 TiB.'],
-                ['name' => 'messages', 'in' => 'quota', 'label' => 'Quota in messages', 'type' => 'text', 'max' => 9, 'help' => 'Empty for no limit; at most 10,000,000.'],
+                ...self::quotaFields(),
                 ...self::holdFields('this shared mailbox', 'the shared mailbox\'s address'),
             ],
             deleteEffect: 'Mail to the address is refused and its members no longer see it. Its messages stay: you can restore it from the Deleted tab.',

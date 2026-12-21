@@ -43,6 +43,8 @@ final class MailTrace
         'bounced',
         // the connect-time checks on port 25 (#1554): the client's reverse DNS, and the blocklists' answers
         'rdns', 'dnsbl',
+        // the outbound spool while the sending path does not answer (#1553): waiting, refused once handed over, expired
+        'outbound_spooled', 'outbound_refused_later', 'outbound_expired',
     ];
 
     /** The reverse DNS results (#1554): pass and mismatch (forward-confirmed or not), none, temperror. */
@@ -688,6 +690,116 @@ final class MailTrace
                 'data' => json_decode((string) $r['data'], false, 32, JSON_THROW_ON_ERROR),
             ], $rows),
         ];
+    }
+
+    /**
+     * The platform's own trace, for operators (#1551; docs/MAILSERVER.md, section 3): what stays in
+     * mail_connection_events, by connection, newest first by its first event. That is every connection's own events,
+     * and the messages that reached no tenant (refused before any accepted recipient: an unknown recipient, a
+     * scanner, a blocklist). Filters combine: an address one of its events is about (by its keyed hash), and when its
+     * first event was. Read-only: nothing here changes a row.
+     *
+     * @param array{address?: ?string, since?: ?\DateTimeImmutable, until?: ?\DateTimeImmutable} $filters
+     * @return Page<array{trace_id: string, first_at: string, last_at: string, events: int, messages: int, rejected: bool, remote_ip: ?string}>
+     */
+    public function platformSearch(array $filters, int $limit, ?string $cursor): Page
+    {
+        $where = [];
+        $params = [];
+        if (($filters['address'] ?? null) !== null) {
+            $where[] = "SUBSTRING_INDEX(trace_id, '.', 1) IN (SELECT SUBSTRING_INDEX(trace_id, '.', 1) FROM mail_connection_events WHERE address_hmac = ?)";
+            $params[] = $this->hasher->email(strtolower((string) $filters['address']));
+        }
+        $having = [];
+        $hparams = [];
+        foreach (['since' => 'first_at >= ?', 'until' => 'first_at < ?'] as $key => $sql) {
+            if (($filters[$key] ?? null) !== null) {
+                $having[] = $sql;
+                $hparams[] = $filters[$key]->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+            }
+        }
+        if ($cursor !== null) {
+            if (preg_match(self::PLATFORM_CURSOR, $cursor, $m) !== 1) {
+                throw Failure::field('/cursor', 'format', 'The cursor is not one this API returned.');
+            }
+            $having[] = '(first_at < ? OR (first_at = ? AND connection < ?))';
+            array_push($hparams, "$m[1] $m[2]", "$m[1] $m[2]", $m[3]);
+        }
+        $rows = $this->db->rows(
+            "SELECT SUBSTRING_INDEX(trace_id, '.', 1) AS connection, MIN(at) AS first_at, MAX(at) AS last_at, COUNT(*) AS events,"
+            . " COUNT(DISTINCT CASE WHEN INSTR(trace_id, '.') > 0 THEN trace_id END) AS messages, SUM(event = 'rejected') AS rejected"
+            . ' FROM mail_connection_events' . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where))
+            . ' GROUP BY connection' . ($having === [] ? '' : ' HAVING ' . implode(' AND ', $having))
+            . ' ORDER BY first_at DESC, connection DESC LIMIT ' . ($limit + 1),
+            [...$params, ...$hparams],
+        );
+        $next = null;
+        if (count($rows) > $limit) {
+            array_pop($rows);
+            $last = $rows[count($rows) - 1];
+            $next = str_replace(' ', 'T', (string) $last['first_at']) . '_' . $last['connection'];
+        }
+        $remote = [];
+        $connections = array_map(static fn (array $r): string => (string) $r['connection'], $rows);
+        if ($connections !== []) {
+            $in = implode(', ', array_fill(0, count($connections), '?'));
+            foreach ($this->db->rows("SELECT trace_id, data FROM mail_connection_events WHERE event = 'connected' AND trace_id IN ($in)", $connections) as $c) {
+                $data = json_decode((string) $c['data'], true, 8);
+                $ip = is_array($data) && is_string($data['remote_ip'] ?? null) && strlen($data['remote_ip']) <= 64 ? $data['remote_ip'] : null;
+                $remote[(string) $c['trace_id']] = $ip;
+            }
+        }
+        return new Page(array_map(static fn (array $r): array => [
+            'trace_id' => (string) $r['connection'],
+            'first_at' => self::api((string) $r['first_at']),
+            'last_at' => self::api((string) $r['last_at']),
+            'events' => (int) $r['events'],
+            'messages' => (int) $r['messages'],
+            'rejected' => (int) $r['rejected'] > 0,
+            'remote_ip' => $remote[(string) $r['connection']] ?? null,
+        ], $rows), $next);
+    }
+
+    /**
+     * Every event the platform's table holds for one connection, in order (#1551): its own and those of its messages
+     * that are still there. A message's trace id finds its connection. Null when the table holds none of it: it was
+     * never posted, or its 30 days have passed. The tenant an event named is never shown.
+     *
+     * @return array{trace_id: string, events: list<array<string, mixed>>}|null
+     */
+    public function platformGet(string $traceId): ?array
+    {
+        if (preg_match(self::TRACE_ID, $traceId) !== 1) {
+            return null;
+        }
+        $connection = self::connectionOf($traceId);
+        $rows = $this->db->rows(
+            'SELECT trace_id, seq, at, event, address_enc, data FROM mail_connection_events WHERE trace_id = ? OR trace_id LIKE ?'
+            . ' ORDER BY at, trace_id, seq',
+            [$connection, str_replace('_', '\_', $connection) . '.%'],
+        );
+        if ($rows === []) {
+            return null;
+        }
+        return [
+            'trace_id' => $connection,
+            'events' => array_map(fn (array $r): array => [
+                'trace_id' => (string) $r['trace_id'],
+                'seq' => (int) $r['seq'],
+                'at' => self::api((string) $r['at']),
+                'event' => (string) $r['event'],
+                'address' => $this->address($r),
+                'data' => json_decode((string) $r['data'], false, 32, JSON_THROW_ON_ERROR),
+            ], $rows),
+        ];
+    }
+
+    private const string PLATFORM_CURSOR = '/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}\.\d{6})_(tr_[A-Z2-7]{26})$/';
+
+    /** Whether the cursor has the form platformSearch returns. */
+    public static function validPlatformCursor(string $cursor): bool
+    {
+        return preg_match(self::PLATFORM_CURSOR, $cursor) === 1;
     }
 
     /** @param array<string, mixed> $r */

@@ -488,7 +488,8 @@ People, API keys and MCP manage them as the resources `mail_domains.*` and `mail
 - **The combination** (`DB.Classify`): for each token p(w) = b/(b+g) from the shares of spam and ham messages that held it, pulled towards 0.5 for tokens seen in few messages (Robinson's f(w), s = 0.45); the 150 tokens farthest from 0.5, and none within 0.1 of it, are combined with Fisher's method (chi-squared, as SpamBayes): near 1 is spam, near 0 ham, 0.5 no opinion.
 - **The floor:** no score until the tenant has trained 200 spam and 200 ham messages (`Floor`, each from 20 to 1,000,000).
 - **The rules** (`spam.BayesRules`, `spam.BayesHit`): `bayes_99` 3.5, `bayes_95` 2.5, `bayes_80` 1.5, `bayes_60` 0.5, and for ham `bayes_05` -0.5 and `bayes_00` -1.0. Guesses, as all scores are until real mail flows.
-- **Not built:** backups leave `bayes.db` out (a restored tenant trains again); no expiry of old tokens by age; the settings (floor, sizes) are the defaults, with no environment variable or tenant setting yet; the trainer's counts are not on `/healthz` (its log lines `bayes trained` and `bayes training failed` are).
+- **Backups (#1556):** `mk-admin backup` copies each tenant's `bayes.db` (backup format version 3, the entry `bayes.db`, counted as `bayes` in the end marker) and its restore puts it back, so a restored tenant keeps its training. A backup of versions 1 and 2 restores without one.
+- **Not built:** no expiry of old tokens by age; the settings (floor, sizes) are the defaults, with no environment variable or tenant setting yet; the trainer's counts are not on `/healthz` (its log lines `bayes trained` and `bayes training failed` are).
 
 ## The mail trace (`internal/trace`, M1.12)
 
@@ -537,7 +538,8 @@ People, API keys and MCP manage them as the resources `mail_domains.*` and `mail
 
 - **The log:** `outbound handed` with the trace id, the submission id and the counts; never the message or an address.
 - **Send limits and the pause (M2.6)** are kept by the control plane, not here: it counts the recipients per mailbox, hour and day, and pauses a mailbox for sending after three hours at its hourly limit or more than 200 new recipients in an hour. `mk-mail` only passes the answer on, as above.
-- **Not yet:** the outbound spool (with the control plane down the client gets `451`). Whether SES keeps our signature intact is unverified until a live send. Bounces come back as delivery reports (below, M2.5).
+- **The outbound spool (#1553).** While the control plane does not answer, a logged-in mailbox's message for outside recipients waits in `MK_MAIL_OUTBOUND_SPOOL_DIR` (default `spool/outbound` next to the inbound spool, `off` for none) and the client gets `250 2.0.0 Queued; …`. A worker hands it over under its own trace id once the control plane answers; what is refused then, or waits past 24 hours, comes back as a "Not sent" report. An API key's submission still gets `451`. `/healthz` shows it under `spool.outbound`; `mk-admin outbound-damaged` lists entries that could not be read. Details: docs/MAILSERVER.md section 1, "The outbound spool".
+- **Not yet:** whether SES keeps our signature intact is unverified until a live send. Bounces come back as delivery reports (below, M2.5).
 
 ## Delivery reports (`internal/reports`, `internal/dsn`, M2.5)
 

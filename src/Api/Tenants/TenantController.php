@@ -29,6 +29,7 @@ final class TenantController
             'tenants.permanent_delete_preview' => $this->preview(...),
             'tenants.delete_permanently' => $this->deletePermanently(...),
             // #1550: the owners' default mailbox quota
+            'tenants.mail_defaults_get' => fn (ApiRequest $r): ApiResult => ApiResult::resource($this->tenants->mailDefaults($r->actor, $r->param('tenant'))->toApi()),
             'tenants.mail_defaults_update' => fn (ApiRequest $r): ApiResult => ApiResult::resource($this->tenants->setMailDefaults($r->actor, $r->param('tenant'), $r->body)->toApi()),
         ];
     }

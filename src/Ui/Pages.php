@@ -140,10 +140,13 @@ final class Pages
         if (!$result->ok()) {
             return [];
         }
-        // A notice about an endpoint opens the endpoint's page (its state, streak and deliveries, and Resume).
+        // A notice about an endpoint opens the endpoint's page (its state, streak and deliveries, and Resume); one
+        // about the tenant's mail storage (#1550) its Usage tab, with the storage bar.
         return array_map(static fn (array $n): array => $n + [
-            'href' => '/tenants/' . rawurlencode($tenantPublicId) . '/webhooks'
-                . (($n['subject']['type'] ?? '') === 'webhook_endpoint' ? '/' . rawurlencode((string) $n['subject']['id']) : ''),
+            'href' => ($n['subject']['type'] ?? '') === 'tenant'
+                ? '/tenants/' . rawurlencode($tenantPublicId) . '/usage'
+                : '/tenants/' . rawurlencode($tenantPublicId) . '/webhooks'
+                    . (($n['subject']['type'] ?? '') === 'webhook_endpoint' ? '/' . rawurlencode((string) $n['subject']['id']) : ''),
             'dismiss' => '/tenants/' . rawurlencode($tenantPublicId) . '/notices/' . rawurlencode((string) $n['id']) . '/dismiss',
         ], array_values((array) $result->body['data']));
     }
@@ -261,6 +264,7 @@ final class Pages
             ['key' => 'audit', 'label' => 'Audit log', 'href' => '/audit'],
             ['key' => 'raw_events', 'label' => 'Feedback events', 'href' => '/raw-events'],
             ['key' => 'domain_icons', 'label' => 'Domain icons', 'href' => '/platform/domain-icons'],
+            ['key' => 'platform_mail_traces', 'label' => 'Platform mail trace', 'href' => '/platform/mail-traces'],
         ];
     }
 
