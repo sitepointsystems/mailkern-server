@@ -43,10 +43,13 @@ final class TenantRulesTest extends TestCase
 
     public function testLimitsAreAnObjectOfKnownLimitsStoredWhole(): void
     {
-        self::assertSame(['limits' => '{"daily_messages":5000}'], TenantRules::forUpdate(['limits' => ['daily_messages' => 5000]]));
-        self::assertSame(['limits' => '{"daily_messages":null}'], TenantRules::forUpdate(['limits' => ['daily_messages' => null]]), 'null: no limit');
-        self::assertSame(['limits' => '{"daily_messages":null}'], TenantRules::forUpdate(['limits' => []]), 'the limits are replaced as a whole');
-        self::assertSame(['name' => 'Acme', 'limits' => '{"daily_messages":1}'], TenantRules::forCreate(['name' => 'Acme', 'limits' => ['daily_messages' => 1]]));
+        // every known limit is stored (#1549 and #1550 added three); TenantService keeps those three when an update leaves them out
+        $rest = ',"quarantine_bytes":null,"mail_storage_bytes":null,"mail_storage_messages":null}';
+        self::assertSame(['limits' => '{"daily_messages":5000' . $rest], TenantRules::forUpdate(['limits' => ['daily_messages' => 5000]]));
+        self::assertSame(['limits' => '{"daily_messages":null' . $rest], TenantRules::forUpdate(['limits' => ['daily_messages' => null]]), 'null: no limit');
+        self::assertSame(['limits' => '{"daily_messages":null' . $rest], TenantRules::forUpdate(['limits' => []]), 'the limits are replaced as a whole');
+        self::assertSame(['name' => 'Acme', 'limits' => '{"daily_messages":1' . $rest], TenantRules::forCreate(['name' => 'Acme', 'limits' => ['daily_messages' => 1]]));
+        self::assertSame(['limits' => '{"daily_messages":null,"quarantine_bytes":null,"mail_storage_bytes":2097152,"mail_storage_messages":null}'], TenantRules::forUpdate(['limits' => ['mail_storage_bytes' => 2097152]]), 'a new limit is stored in its place');
     }
 
     /** @return iterable<string, array{0: mixed, 1: string, 2: string}> */

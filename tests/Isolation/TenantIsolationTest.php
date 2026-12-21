@@ -108,7 +108,9 @@ final class TenantIsolationTest extends AppTestCase
                 'todos.list', 'todo_tags.list' => ['time_zone' => 'Europe/Copenhagen'],
                 'todo_comments.create' => ['todo' => 'ev0f3a5c7e9b1d2f4a6c8e0b2d4f6a8c0e', 'text' => 'Sneaky'],
                 'todo_comments.update' => ['text' => 'Sneaky'],
-                'discovery.search' => ['case' => 'Sneaky'],
+                'discovery.search', 'discovery.export' => ['case' => 'Sneaky'],
+                'calendar_copy_rules.create' => ['calendar_a' => '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', 'calendar_b' => '1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'],
+                'tenants.mail_defaults_update' => ['quota' => ['bytes' => 1048576]],
                 default => [],
             };
             if (str_ends_with($op->id, '.update') && !in_array($op->id, ToolCatalog::WITHOUT_IF_MATCH, true)) {
@@ -367,6 +369,10 @@ final class TenantIsolationTest extends AppTestCase
             'todo_comments.create' => ['todo' => 'ev0f3a5c7e9b1d2f4a6c8e0b2d4f6a8c0e', 'text' => 'Sneaky'],
             'todo_comments.update' => ['text' => 'Sneaky'],
             'discovery.search', 'discovery.export' => ['case' => 'Sneaky'],
+            'domain_icons.remove_icons' => ['confirm' => true],
+            'calendar_copy_rules.create' => ['calendar_a' => '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', 'calendar_b' => '1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'],
+            'calendar_copy_rules.update' => ['state' => 'paused'],
+            'tenants.mail_defaults_update' => ['quota' => ['bytes' => 1048576]],
             default => ['name' => 'Sneaky'],
         };
     }
