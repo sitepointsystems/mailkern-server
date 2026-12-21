@@ -3,6 +3,7 @@ package pop3d
 import (
 	"context"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -197,6 +198,10 @@ func TestLogins(t *testing.T) {
 	waitFor(t, func() bool { return strings.Contains(ts.logs.String(), "pop3 session ended") })
 	if logs := ts.logs.String(); strings.Contains(logs, "wrong-password") || strings.Contains(logs, passOne) || !strings.Contains(logs, "pop3 login failed") {
 		t.Fatal(logs)
+	}
+	// The ban tool's fixed shape (#1689 S1), the same on smtp, imap and pop3.
+	if logs := ts.logs.String(); !regexp.MustCompile(`"msg":"pop3 login failed","trace_id":"[^"]+","remote_ip":"[0-9a-fA-F.:]+","attempt":3[,}]`).MatchString(logs) {
+		t.Fatalf("the failed login line is not in the ban tool's shape: %s", logs)
 	}
 
 	// The longest password fits on a line (a longer one makes the line too long).
