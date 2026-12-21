@@ -59,6 +59,13 @@ func TestAICapability(t *testing.T) {
 		t.Fatalf("sent %s", b)
 	}
 
+	// #1671: translate with segments, and its limit, are passed on as they are
+	withSegments := strings.Replace(aiCapAnswer, `"maxInstructionChars":1000`, `"maxInstructionChars":1000,"translateSegments":true,"maxSegments":500`, 1)
+	c, _, _ = newAIFake(t, 200, `{"capability":`+withSegments+`}`)
+	if v, err := c.AICapability(context.Background(), "one@example.com", linkedMailbox); err != nil || string(v) != withSegments {
+		t.Fatalf("segments: %v %s", err, v)
+	}
+
 	c, _, _ = newAIFake(t, 200, `{"capability":null}`)
 	if v, err := c.AICapability(context.Background(), "one@example.com", linkedMailbox); err != nil || v != nil {
 		t.Fatalf("no key: %v %s", err, v)
@@ -71,7 +78,9 @@ func TestAICapability(t *testing.T) {
 	for _, bad := range []string{`{}`, `{"capability":[]}`, `{"capability":{}}`, `{"capability":` + aiCapAnswer + `,"extra":1}`,
 		`{"capability":` + strings.Replace(aiCapAnswer, `"model":"mistralai/mistral-small-2603"`, `"model":""`, 1) + `}`,
 		`{"capability":` + strings.Replace(aiCapAnswer, `"translate":20000`, `"translate":0`, 1) + `}`,
-		`{"capability":` + strings.Replace(aiCapAnswer, `"styles"`, `"colours"`, 1) + `}`} {
+		`{"capability":` + strings.Replace(aiCapAnswer, `"styles"`, `"colours"`, 1) + `}`,
+		`{"capability":` + strings.Replace(aiCapAnswer, `"maxInstructionChars":1000`, `"maxInstructionChars":1000,"translateSegments":true`, 1) + `}`,
+		`{"capability":` + strings.Replace(aiCapAnswer, `"maxInstructionChars":1000`, `"maxInstructionChars":1000,"translateSegments":true,"maxSegments":0`, 1) + `}`} {
 		c, _, _ = newAIFake(t, 200, bad)
 		if _, err := c.AICapability(context.Background(), "one@example.com", linkedMailbox); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("%s: %v", bad, err)
