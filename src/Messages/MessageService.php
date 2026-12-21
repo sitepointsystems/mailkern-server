@@ -146,7 +146,9 @@ final class MessageService
             throw Failure::forbidden('mailbox_required', 'Only a mailbox of the mail server can do this.');
         }
         $envelope = array_intersect_key($input, ['from' => true, 'to' => true, 'raw' => true]);
-        return $this->sendRaw($actor, $actor->tenantPublicId, $envelope, $idempotencyKey, Scope::SMTP_SEND, 'mailbox');
+        // #1553: a message that waited in mk-mail's outbound spool carries the time the mailbox submitted it
+        $spooledAt = isset($input['spooled_at']) && is_string($input['spooled_at']) ? $input['spooled_at'] : null;
+        return $this->sendRaw($actor, $actor->tenantPublicId, $envelope, $idempotencyKey, Scope::SMTP_SEND, 'mailbox', $spooledAt);
     }
 
     /**
@@ -170,7 +172,7 @@ final class MessageService
      * @param array<string, mixed> $input
      * @return array{submission_id: string, created: bool, messages: list<Message>}
      */
-    private function sendRaw(Actor $actor, string $tenantPublicId, array $input, ?string $idempotencyKey, string $scope, string $kind): array
+    private function sendRaw(Actor $actor, string $tenantPublicId, array $input, ?string $idempotencyKey, string $scope, string $kind, ?string $spooledAt = null): array
     {
         $tenant = $this->sendingTenant($actor, $tenantPublicId, $scope);
         $key = MessageRules::idempotencyKey($idempotencyKey);
@@ -193,7 +195,7 @@ final class MessageService
         if (strlen($raw) > MessageRules::MAX_BYTES) {
             throw Failure::field('/raw', 'too_large', 'The message is larger than 10 MB.');
         }
-        return $this->submit($actor, $tenant, $domain, $submissionId, $key, $hash, $raw, $messageId, $clean['from'], $clean['to'], $clean['subject'], $clean['tags'], $clean['scheduled_at'], $kind);
+        return $this->submit($actor, $tenant, $domain, $submissionId, $key, $hash, $raw, $messageId, $clean['from'], $clean['to'], $clean['subject'], $clean['tags'], $clean['scheduled_at'], $kind, $spooledAt);
     }
 
     public function get(Actor $actor, string $tenantPublicId, string $publicId): Message
@@ -447,10 +449,10 @@ final class MessageService
      * @param array<string, string> $tags
      * @return array{submission_id: string, created: bool, messages: list<Message>}
      */
-    private function submit(Actor $actor, Tenant $tenant, Domain $domain, string $submissionId, ?string $key, string $hash, string $raw, string $messageId, string $from, array $recipients, string $subject, array $tags, ?string $scheduledAt, string $kind): array
+    private function submit(Actor $actor, Tenant $tenant, Domain $domain, string $submissionId, ?string $key, string $hash, string $raw, string $messageId, string $from, array $recipients, string $subject, array $tags, ?string $scheduledAt, string $kind, ?string $spooledAt = null): array
     {
         try {
-            return $this->db->transaction(function () use ($actor, $tenant, $domain, $submissionId, $key, $hash, $raw, $messageId, $from, $recipients, $subject, $tags, $scheduledAt, $kind): array {
+            return $this->db->transaction(function () use ($actor, $tenant, $domain, $submissionId, $key, $hash, $raw, $messageId, $from, $recipients, $subject, $tags, $scheduledAt, $kind, $spooledAt): array {
                 $body = $this->messages->addBody($submissionId, $tenant->id, $key, $hash, $raw, $messageId);
                 $created = [];
                 $queued = 0;
@@ -462,7 +464,11 @@ final class MessageService
                     $message = $this->messages->addMessage($tenant->id, $body['id'], $domain->id, $domain->sesConnectionId, $from, $to, $toHash, $this->hasher->domain(Email::domain($to)), $subject, $tags, $state, $reasons === [] ? null : 'suppressed:' . implode(',', $reasons), $scheduledAt, $actor);
                     if ($state === 'queued') {
                         $queued++;
-                        $this->messages->addEvent($tenant->id, $message->id, 'queued', $scheduledAt === null ? [] : ['scheduled_at' => Time::api($scheduledAt)]);
+                        $data = $scheduledAt === null ? [] : ['scheduled_at' => Time::api($scheduledAt)];
+                        if ($spooledAt !== null) {
+                            $data['spooled_at'] = $spooledAt; // when the mailbox really submitted it (#1553)
+                        }
+                        $this->messages->addEvent($tenant->id, $message->id, 'queued', $data);
                         $this->dispatcher->schedule($message->id, $tenant->id, $scheduledAt === null ? null : new \DateTimeImmutable($scheduledAt, new \DateTimeZone('UTC')));
                     } else {
                         $this->messages->addEvent($tenant->id, $message->id, 'suppressed', ['reasons' => $reasons]);
@@ -476,7 +482,7 @@ final class MessageService
                     'queued' => $queued,
                     'suppressed' => count($recipients) - $queued,
                     'size_bytes' => strlen($raw),
-                ]);
+                ] + ($spooledAt === null ? [] : ['spooled_at' => $spooledAt]));
                 if ($kind === 'smtp' || $kind === 'mailbox') {
                     // Usage (R9): SMTP messages, one per message created, committed with them; a mailbox's
                     // submission through the mail server is SMTP too.

@@ -26,6 +26,8 @@
 //	                                check the word index of each mailbox (or one) against its messages
 //	mk-admin search-rebuild [-store DIR] [-tenant ID [-mailbox ID]]
 //	                                make it anew from the messages
+//	mk-admin outbound-damaged [-dir DIR]
+//	                                list the outbound spool's damaged entries (#1553)
 //	mk-admin dev-cert [-dir DIR] [-days N] [-force]
 //	                                make a self-signed certificate for localhost and 127.0.0.1 (the local demo)
 //	mk-admin help                  print this list
@@ -96,6 +98,10 @@ const usage = `mk-admin: the mail server's administration tool
                                   while mk-mail runs
   mk-admin search-rebuild [-store DIR] [-tenant ID [-mailbox ID]]
                                   make the word index anew from the messages, then check it
+  mk-admin outbound-damaged [-dir DIR]
+                                  list the entries mk-mail moved to the outbound spool's damaged/ (DIR
+                                  default /var/lib/mailkern-mail/spool/outbound): never sent and never
+                                  deleted by mk-mail; changes nothing
   mk-admin dev-cert [-dir DIR] [-days N] [-force]
                                   make a self-signed certificate for localhost and 127.0.0.1 (the local
                                   demo only) in DIR (default var/dev-tls); a valid one is kept
@@ -132,6 +138,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return searchIndexes(args[1:], stdout, stderr, false)
 	case "search-rebuild":
 		return searchIndexes(args[1:], stdout, stderr, true)
+	case "outbound-damaged":
+		return outboundDamaged(args[1:], stdout, stderr)
 	case "dev-cert":
 		return devCert(args[1:], stdout, stderr, time.Now())
 	}

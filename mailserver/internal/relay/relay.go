@@ -23,6 +23,7 @@ import (
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/controlplane"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spool"
 )
 
 // Sender hands a message to the sending path.
@@ -36,6 +37,8 @@ type Relay struct {
 	send     Sender
 	log      *slog.Logger
 	now      func() time.Time
+	spool    *spool.Outbound // nil: no outbound spool, an unavailable sending path is a 451
+	sent     *hourCounter
 }
 
 // New makes the outbound path; hostname goes in the Received field.
@@ -43,8 +46,16 @@ func New(hostname string, send Sender, log *slog.Logger) (*Relay, error) {
 	if hostname == "" || strings.ContainsAny(hostname, " \t\r\n;()") || send == nil || log == nil {
 		return nil, errors.New("relay: a hostname, the sender and the log are required")
 	}
-	return &Relay{hostname: hostname, send: send, log: log, now: time.Now}, nil
+	return &Relay{hostname: hostname, send: send, log: log, now: time.Now, sent: newHourCounter()}, nil
 }
+
+// SetSpool lets the relay keep a mailbox's message in the outbound spool while the sending path does not answer
+// (#1553), for Spooler to hand over later. Call it before the relay is used.
+func (r *Relay) SetSpool(o *spool.Outbound) { r.spool = o }
+
+// Spools reports whether the relay has the outbound spool (smtpd.OutboundSpooler): RCPT on submission then counts a
+// recipient the control plane cannot check now, on a domain not seen as ours lately, as outside mail (#1553).
+func (r *Relay) Spools() bool { return r.spool != nil }
 
 // The replies the outbound path gives.
 var (
@@ -88,6 +99,9 @@ func (r *Relay) Relay(ctx context.Context, msg smtpd.OutboundMessage) error {
 		return reply
 	case err != nil:
 		r.log.Warn("outbound unavailable", "message_trace_id", msg.TraceID, "error", err.Error())
+		if r.spool != nil && msg.Account != "" && msg.APIKey == "" && errors.Is(err, controlplane.ErrUnavailable) {
+			return r.spoolMessage(msg, out)
+		}
 		return replyUnavailable
 	}
 	r.log.Info("outbound handed", "message_trace_id", msg.TraceID, "submission_id", res.SubmissionID, "created", res.Created,

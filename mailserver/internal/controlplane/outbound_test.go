@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const outboundTrace = "tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.1"
@@ -76,6 +77,19 @@ func TestOutbound(t *testing.T) {
 	}
 	if f.message != string(outboundReq().Message) {
 		t.Fatalf("body %q", f.message)
+	}
+}
+
+// #1553: a message that waited in the outbound spool says when it was submitted; one handed over at once does not.
+func TestOutboundSpooledAt(t *testing.T) {
+	f, c := newOutboundFake(t)
+	if _, err := c.Outbound(ctx, outboundReq()); err != nil || f.header.Values("Mailkern-Spooled-At") != nil {
+		t.Fatalf("%v %v", err, f.header)
+	}
+	r := outboundReq()
+	r.SpooledAt = time.Date(2026, 12, 21, 4, 5, 6, 700, time.FixedZone("x", 3600))
+	if _, err := c.Outbound(ctx, r); err != nil || f.header.Get("Mailkern-Spooled-At") != "2026-12-21T03:05:06Z" {
+		t.Fatalf("%v %v", err, f.header)
 	}
 }
 

@@ -43,6 +43,8 @@ final class MailTrace
         'bounced',
         // the connect-time checks on port 25 (#1554): the client's reverse DNS, and the blocklists' answers
         'rdns', 'dnsbl',
+        // the outbound spool while the sending path does not answer (#1553): waiting, refused once handed over, expired
+        'outbound_spooled', 'outbound_refused_later', 'outbound_expired',
     ];
 
     /** The reverse DNS results (#1554): pass and mismatch (forward-confirmed or not), none, temperror. */

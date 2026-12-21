@@ -44,6 +44,10 @@ type OutboundRequest struct {
 	// Bounce marks a delivery status notification for mail that waited past its deadline in the inbound spool
 	// (#1547): Account is the mailbox that stayed full, From is empty, and the header Mailkern-Bounce: 1 is sent.
 	Bounce bool
+	// SpooledAt is when a message that waited in mk-mail's outbound spool (#1553) was submitted, sent as the header
+	// Mailkern-Spooled-At: the control plane records that time in the ledger and the audit. Zero for a message
+	// handed over at once.
+	SpooledAt time.Time
 }
 
 // OutboundResult is the sending path's answer: each recipient queued for sending or suppressed (the tenant's
@@ -109,6 +113,9 @@ func (c *Client) Outbound(ctx context.Context, r OutboundRequest) (OutboundResul
 	}
 	if r.Bounce {
 		req.Header.Set("Mailkern-Bounce", "1")
+	}
+	if !r.SpooledAt.IsZero() {
+		req.Header.Set("Mailkern-Spooled-At", r.SpooledAt.UTC().Format(time.RFC3339))
 	}
 	req.Header.Set("Mailkern-Rcpt-To", strings.Join(r.To, ","))
 	req.Header.Set("Mailkern-Trace-Id", r.TraceID)

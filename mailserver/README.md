@@ -538,7 +538,8 @@ People, API keys and MCP manage them as the resources `mail_domains.*` and `mail
 
 - **The log:** `outbound handed` with the trace id, the submission id and the counts; never the message or an address.
 - **Send limits and the pause (M2.6)** are kept by the control plane, not here: it counts the recipients per mailbox, hour and day, and pauses a mailbox for sending after three hours at its hourly limit or more than 200 new recipients in an hour. `mk-mail` only passes the answer on, as above.
-- **Not yet:** the outbound spool (with the control plane down the client gets `451`). Whether SES keeps our signature intact is unverified until a live send. Bounces come back as delivery reports (below, M2.5).
+- **The outbound spool (#1553).** While the control plane does not answer, a logged-in mailbox's message for outside recipients waits in `MK_MAIL_OUTBOUND_SPOOL_DIR` (default `spool/outbound` next to the inbound spool, `off` for none) and the client gets `250 2.0.0 Queued; …`. A worker hands it over under its own trace id once the control plane answers; what is refused then, or waits past 24 hours, comes back as a "Not sent" report. An API key's submission still gets `451`. `/healthz` shows it under `spool.outbound`; `mk-admin outbound-damaged` lists entries that could not be read. Details: docs/MAILSERVER.md section 1, "The outbound spool".
+- **Not yet:** whether SES keeps our signature intact is unverified until a live send. Bounces come back as delivery reports (below, M2.5).
 
 ## Delivery reports (`internal/reports`, `internal/dsn`, M2.5)
 

@@ -131,6 +131,125 @@ func TestOutboundLocalCopyFails(t *testing.T) {
 	}
 }
 
+// #1553: a message the relay keeps in the outbound spool counts as accepted. The local copy is committed, and the
+// client gets 250 "Queued". When the local copy then fails, the spooled entry is taken out again (Undo) and the client
+// gets 451, so a retry sends nothing twice.
+func TestOutboundSpooledIsQueuedAndUndoneWhenTheLocalCopyFails(t *testing.T) {
+	undone := 0
+	out := &fakeOutbound{err: &Spooled{Undo: func() { undone++ }}}
+	s, c := outboundSession(t, out)
+	c.cmd("MAIL FROM:<known@example.com>", 250)
+	c.cmd("RCPT TO:<other@example.com>", 250)
+	c.cmd("RCPT TO:<friend@example.net>", 250)
+	c.cmd("DATA", 354)
+	c.send(outboundBody + ".\r\n")
+	c.expect(250, "2.0.0 Queued; it is sent when the sending service answers; queued as tr_")
+	if _, committed, _ := s.del.counts(); committed != 1 || undone != 0 {
+		t.Fatalf("committed %d, undone %d", committed, undone)
+	}
+	if s.Counters()[CountRelayed] != 1 {
+		t.Fatalf("counters %v", s.Counters())
+	}
+
+	s.del.commitErr = errors.New("the spool is full")
+	c.cmd("MAIL FROM:<known@example.com>", 250)
+	c.cmd("RCPT TO:<other@example.com>", 250)
+	c.cmd("RCPT TO:<friend@example.net>", 250)
+	c.cmd("DATA", 354)
+	c.send(outboundBody + ".\r\n")
+	c.expect(451)
+	if undone != 1 || !strings.Contains(s.logs.String(), "the spooled outbound copy was removed") {
+		t.Fatalf("undone %d; log %s", undone, s.logs.String())
+	}
+}
+
+// spoolingOutbound is a fakeOutbound whose relay has the outbound spool (OutboundSpooler).
+type spoolingOutbound struct {
+	fakeOutbound
+	on bool
+}
+
+func (s *spoolingOutbound) Spools() bool { return s.on }
+
+// #1553, decision A: while the control plane is down, a recipient on a domain not seen as ours lately is outside mail
+// for a mailbox's submission when the relay spools; without the spool, and on port 25, it is still 451.
+func TestOutboundUnreachableRecipientGoesOutWhenTheRelaySpools(t *testing.T) {
+	out := &spoolingOutbound{on: true}
+	out.err = &Spooled{}
+	s := newSubmitServer(t, false, nil)
+	s.SetOutbound(out)
+	c := s.startTLS(t)
+	c.cmd("AUTH PLAIN "+plain(submitUser, submitPass), 235)
+	c.cmd("MAIL FROM:<known@example.com>", 250)
+	c.cmd("RCPT TO:<someone@unchecked.example.net>", 250)
+	c.cmd("RCPT TO:<someone@later.example.com>", 451, "4.3.0") // a domain seen as ours: still 451
+	c.cmd("DATA", 354)
+	c.send(outboundBody + ".\r\n")
+	c.expect(250, "Queued")
+	if len(out.msgs) != 1 || strings.Join(out.msgs[0].To, ",") != "someone@unchecked.example.net" {
+		t.Fatalf("%+v", out.msgs)
+	}
+	if !strings.Contains(s.logs.String(), "counted as outside") {
+		t.Fatal("not logged")
+	}
+
+	// the relay without the spool: 451 as before
+	out.on = false
+	c.cmd("MAIL FROM:<known@example.com>", 250)
+	c.cmd("RCPT TO:<someone@unchecked.example.net>", 451, "4.3.0")
+}
+
+func TestUnreachableRecipientIsDeferredOnPort25(t *testing.T) {
+	srv, _ := newTestServer(t, nil, nil, nil)
+	srv.SetOutbound(&spoolingOutbound{on: true})
+	c := ehlo(t, srv)
+	c.cmd("MAIL FROM:<sender@example.org>", 250)
+	c.cmd("RCPT TO:<someone@unchecked.example.net>", 451, "4.3.0")
+	if srv.Counters()[CountRecipientTempFail] != 1 {
+		t.Fatalf("counters %v", srv.Counters())
+	}
+}
+
+func TestSubmitUnreachableRecipientGoesOutWhenTheRelaySpools(t *testing.T) {
+	s := newSubmitServer(t, false, nil)
+	out := &spoolingOutbound{on: true}
+	out.err = &Spooled{}
+	s.SetOutbound(out)
+	res, err := s.Submit(context.Background(), Submission{Account: submitter, To: []string{"someone@unchecked.example.net"}, Message: []byte("Subject: x\r\n\r\nx\r\n")})
+	if err != nil || !res.Spooled || len(res.Outbound) != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	// the relay without the spool: 451
+	out.on = false
+	_, err = s.Submit(context.Background(), Submission{Account: submitter, To: []string{"someone@unchecked.example.net"}, Message: []byte("Subject: x\r\n\r\nx\r\n")})
+	var refused *RecipientsRefused
+	if !errors.As(err, &refused) || refused.Replies["someone@unchecked.example.net"].Code != 451 {
+		t.Fatalf("%v", err)
+	}
+}
+
+// Only a mailbox's mail is spooled: an API key's, a relay without the spool or without Spools at all is not.
+func TestSpoolsFor(t *testing.T) {
+	on, off := &spoolingOutbound{on: true}, &spoolingOutbound{}
+	for _, tc := range []struct {
+		o    Outbound
+		a    Account
+		want bool
+	}{
+		{on, submitter, true},
+		{on, Account{APIKey: "key_1", Tenant: "t1"}, false},
+		{on, Account{APIKey: "key_1", Address: "known@example.com"}, false},
+		{on, Account{}, false},
+		{off, submitter, false},
+		{&fakeOutbound{}, submitter, false},
+		{nil, submitter, false},
+	} {
+		if got := spoolsFor(tc.o, tc.a); got != tc.want {
+			t.Errorf("%T %+v: %v", tc.o, tc.a, got)
+		}
+	}
+}
+
 func TestOutboundLimits(t *testing.T) {
 	out := &fakeOutbound{}
 	s, c := outboundSession(t, out)

@@ -18,7 +18,9 @@ import (
 // At RCPT (docs/MAILSERVER.md, section 1, "When the control plane is down"):
 //   - a mailbox gets 250, or 451 while its tenant is suspended;
 //   - an unknown address in a local domain 550 5.1.1, another domain "not local";
-//   - a control plane that does not answer 451 4.3.0, never a 550, unless the mailbox was seen in the last hour.
+//   - a control plane that does not answer 451 4.3.0, never a 550, unless the mailbox was seen in the last hour;
+//     when its domain was not seen as ours in that hour either, the verdict is RecipientUnreachable, which a
+//     mailbox's submission with the outbound spool takes as outside mail (#1553) and everything else as 451.
 //
 // The bare <Postmaster> gets 451 4.3.0 until aliases name a postmaster (the aliases slice); postmaster@ a domain is
 // looked up like any address.
@@ -82,6 +84,10 @@ func (d *Directory) Lookup(ctx context.Context, p smtpd.Path) smtpd.RecipientVer
 		return smtpd.RecipientNotLocal
 	case errors.Is(err, ErrUnknownRecipient):
 		return smtpd.RecipientUnknown
+	case !d.client.SeenLocal(p.Domain):
+		// #1553: the control plane does not answer and the domain was not ours in the last hour; a mailbox's
+		// submission may count it as outside and spool it, port 25 still says 451
+		return smtpd.RecipientUnreachable
 	}
 	return smtpd.RecipientTempFail
 }

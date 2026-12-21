@@ -335,7 +335,8 @@ func newSubmitPath(hostname string, recipients smtpd.Recipients, deliverer smtpd
 }
 
 func (j *jmapSubmitter) Submit(ctx context.Context, acc jmapd.Account, from string, rcpts []string, msg []byte) (jmapd.SubmitOutcome, error) {
-	account := smtpd.Account{Address: strings.ToLower(acc.Address), Aliases: acc.Aliases, Tenant: acc.Tenant}
+	account := smtpd.Account{Address: strings.ToLower(acc.Address), Aliases: acc.Aliases, Tenant: acc.Tenant,
+		StoreTenant: acc.Mailbox.Tenant, StoreMailbox: acc.Mailbox.ID} // the store ids: an erasure takes its waiting outbound mail too (#1553)
 	res, err := j.srv.Submit(ctx, smtpd.Submission{Account: account, From: strings.ToLower(from), To: rcpts, Message: msg})
 	var refused *smtpd.RecipientsRefused
 	var reply smtpd.Reply
@@ -352,7 +353,7 @@ func (j *jmapSubmitter) Submit(ctx context.Context, acc jmapd.Account, from stri
 	case err != nil:
 		return jmapd.SubmitOutcome{}, err
 	}
-	return jmapd.SubmitOutcome{TraceID: res.TraceID, Local: res.Local, Outbound: res.Outbound}, nil
+	return jmapd.SubmitOutcome{TraceID: res.TraceID, Local: res.Local, Outbound: res.Outbound, Spooled: res.Spooled}, nil
 }
 
 // jmapListener is the JMAP listener, open and ready to serve.

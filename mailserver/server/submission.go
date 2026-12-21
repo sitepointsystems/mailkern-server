@@ -57,7 +57,8 @@ func (c controlPlaneSubmitLogins) Authenticate(ctx context.Context, username, pa
 	case err == nil && m.Paused:
 		return smtpd.Account{}, &smtpd.Refused{Reason: "mailbox_paused"}
 	case err == nil:
-		return smtpd.Account{Address: m.Address, Aliases: m.Aliases, Tenant: m.TenantID, Virus: &m.VirusSent}, nil
+		return smtpd.Account{Address: m.Address, Aliases: m.Aliases, Tenant: m.TenantID, Virus: &m.VirusSent, SendLimitHour: m.SendLimitHour,
+			StoreTenant: m.Store.Tenant, StoreMailbox: m.Store.ID}, nil
 	case errors.Is(err, controlplane.ErrBadLogin):
 		return smtpd.Account{}, smtpd.ErrBadLogin
 	case errors.As(err, &refused):

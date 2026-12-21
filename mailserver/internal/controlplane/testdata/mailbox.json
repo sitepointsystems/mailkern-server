@@ -13,5 +13,6 @@
   "sender_rules": {"mailbox": {"allow": ["friend@news.example"], "block": []}, "tenant": {"allow": [], "block": ["spam.example"]}},
   "aliases": ["hello@mail.example.com", "sales@shop.example"],
   "quarantine_cap_bytes": 1073741824,
-  "tenant_storage": {"bytes": 0, "messages": 0}
+  "tenant_storage": {"bytes": 0, "messages": 0},
+  "send_limit_hour": 500
 }

@@ -733,6 +733,57 @@ final class InternalApiTest extends AppTestCase
     }
 
     /**
+     * #1553: a message that waited in mk-mail's outbound spool says when the mailbox submitted it. The ledger's queued
+     * event and the audit record that time; a repeat of the trace id with the header stores nothing new; a header that
+     * is not a time, older than 7 days or ahead is a 422; every refusal of today is unchanged. The mailbox answer
+     * names the mailbox's own hourly send limit for the spool's local cap.
+     */
+    public function testOutboundSpooledAt(): void
+    {
+        $tenant = $this->tenant('Spooled tenant');
+        $this->readyToSend($tenant);
+        $directory = $this->services->mailDirectory();
+        $directory->addDomain($tenant, 'news-published.example', Actor::system());
+        $mailbox = $directory->addMailbox($tenant, 'one@news-published.example', self::MAILBOX_PASSWORD, Actor::system(), 5_000_000, null, ['imap', 'smtp']);
+        $message = "From: one@news-published.example\r\nTo: friend@example.net\r\nSubject: mailkern spooled\r\n\r\nmailkern-body-text\r\n";
+        $now = new \DateTimeImmutable($this->db->now(), new \DateTimeZone('UTC'));
+        $at = $now->modify('-3 hours');
+        $headers = ['Mailkern-Rcpt-To' => 'friend@example.net', 'Mailkern-Spooled-At' => $at->setTimezone(new \DateTimeZone('+01:00'))->format(DATE_RFC3339)];
+
+        $r = $this->outbound($message, $headers);
+        self::assertSame(201, $r->status, $r->body);
+        $this->assertMatches('internalOutbound', 201, $r->body);
+        $want = $at->format('Y-m-d\TH:i:s\Z');
+        $detail = json_decode((string) $this->db->value("SELECT e.detail FROM delivery_events e JOIN messages m ON m.id = e.message_id WHERE m.tenant_id = ? AND e.type = 'queued'", [$tenant->id]), true, 8, JSON_THROW_ON_ERROR);
+        self::assertSame($want, $detail['spooled_at'] ?? null);
+        $audit = json_decode((string) $this->db->value("SELECT detail FROM audit_events WHERE tenant_id = ? AND action = 'messages.submitted'", [$tenant->id]), true, 8, JSON_THROW_ON_ERROR);
+        self::assertSame([$want, 'mailbox'], [$audit['spooled_at'] ?? null, $audit['kind'] ?? null]);
+
+        // handed over again after a crash: the same submission, nothing new
+        $again = $this->outbound($message, $headers);
+        self::assertSame([201, $r->data()['submission_id'], false], [$again->status, $again->data()['submission_id'], $again->data()['created']]);
+        self::assertSame(1, (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ?', [$tenant->id]));
+
+        foreach (['yesterday', '2026-13-01T00:00:00Z', $now->modify('-8 days')->format(DATE_RFC3339), $now->modify('+1 hour')->format(DATE_RFC3339)] as $i => $bad) {
+            $no = $this->outbound($message, ['Mailkern-Spooled-At' => $bad, 'Mailkern-Trace-Id' => 'tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.' . (10 + $i)] + $headers);
+            self::assertSame([422, 'invalid_spooled_at'], [$no->status, $no->data()['code'] ?? null], "$bad: $no->body");
+            $this->assertMatches('internalOutbound', 422, $no->body);
+        }
+        // a paused mailbox is refused as before, spooled or not
+        $this->db->execute("UPDATE mailboxes SET state = 'paused' WHERE id = ?", [$mailbox->id]);
+        $paused = $this->outbound($message, ['Mailkern-Trace-Id' => 'tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.20'] + $headers);
+        self::assertSame([403, 'sender_not_allowed'], [$paused->status, $paused->data()['code'] ?? null], $paused->body);
+        self::assertSame(1, (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ?', [$tenant->id]));
+
+        // the mailbox answer carries its own hourly send limit
+        $this->db->execute("UPDATE mailboxes SET state = 'active', send_limit_hour = 40 WHERE id = ?", [$mailbox->id]);
+        $answer = $this->internal('GET', '/internal/v1/recipients/one@news-published.example');
+        self::assertSame(200, $answer->status, $answer->body);
+        $this->assertMatches('internalRecipient', 200, $answer->body);
+        self::assertSame(40, $answer->data()['send_limit_hour'] ?? null);
+    }
+
+    /**
      * A message a mailbox submitted for other domains (M2.3) goes into the sending path as the mailbox: its domain
      * must be a verified sending domain of the tenant, suppressions apply, and a repeat of the same trace id stores
      * nothing new.

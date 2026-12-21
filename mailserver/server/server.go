@@ -63,6 +63,10 @@
 //	MK_MAIL_SPOOL_MAX_BYTES                the spool's cap in bytes, default 1 GiB, at most 64 GiB
 //	MK_MAIL_SPOOL_MAX_FILES                the spool's cap in messages, default 10000, at most 1000000
 //	MK_MAIL_SPOOL_AGE_ALARM                the age above which entries are reported, default 15m, at most 24h
+//	MK_MAIL_OUTBOUND_SPOOL_DIR             with the control plane: where a mailbox's mail for other domains waits
+//	                                       while the control plane does not answer (#1553), default "outbound" next
+//	                                       to the inbound spool; "off" keeps none (a 451 then, as before).
+//	                                       /healthz shows it under spool.outbound
 //	MK_MAIL_SCAN_ADDR                      the virus scanner, ClamAV's clamd (package scan, docs/VIRUS-SCANNING.md):
 //	                                       tcp://host:port or unix:///path; default none, nothing is scanned. Mail
 //	                                       received on port 25 is scanned when a recipient's tenant has scanning on.
@@ -589,6 +593,8 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	var mail mailSetup
 	var smtpRecipients smtpd.Recipients // SMTP's, for submission too
 	var smtpSpool smtpd.Deliverer
+	var outSpool *spool.Outbound
+	var outSpooler *relay.Spooler
 	listeners := []string{}
 	hostname := getenv(envHostname)
 	if hostname == "" {
@@ -720,6 +726,17 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 				client = ms.client
 			}
 			ms.agent.SetBounces(newBounceMailer(inbound, client, hostname, log))
+		}
+		if r, ok := ms.outbound.(*relay.Relay); ok && ms.client != nil {
+			// The outbound spool (#1553): a mailbox's mail for other domains waits here while the control plane does
+			// not answer, and the spooler hands it over once it does.
+			if outSpool, outSpooler, err = openOutboundSpool(getenv, spoolCfg.Dir, r, ms.client, newBounceMailer(inbound, nil, hostname, log), journal, hostname, log); err != nil {
+				log.Error("the outbound spool settings are not valid", "error", err.Error())
+				return 1
+			}
+			if outSpool != nil {
+				spoolStatus = func() any { return withOutbound{Status: inbound.Status(), Outbound: outSpool.Status()} }
+			}
 		}
 		if smtpLn, err = net.Listen("tcp", smtpAddr); err != nil {
 			log.Error("cannot listen on the SMTP address", "addr", smtpAddr, "error", err.Error())
@@ -1240,6 +1257,15 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	} else {
 		close(iconsDone)
 	}
+	outSpoolDone := make(chan struct{})
+	if outSpooler != nil {
+		go func() {
+			defer close(outSpoolDone)
+			outSpooler.Run(ctx)
+		}()
+	} else {
+		close(outSpoolDone)
+	}
 	indexerDone := make(chan struct{})
 	var searchStatus func() any
 	if mail.indexer != nil {
@@ -1301,6 +1327,9 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	if mail.store != nil && mail.client != nil {
 		mail.store.SetAccountStorages(cal.accountStorages())
 		eraser = erasure.New(mail.store, mail.client, log)
+		if outSpool != nil {
+			eraser.SetWaiting(outSpool.RemoveStore)
+		}
 		eraser.Start(ctx)
 		go func() {
 			defer close(eraseDone)
@@ -1333,6 +1362,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	<-importsDone
 	<-pullDone
 	<-iconsDone
+	<-outSpoolDone
 	<-feedDone
 	<-eraseDone
 	<-indexerDone
