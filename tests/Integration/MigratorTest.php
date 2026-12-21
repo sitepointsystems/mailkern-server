@@ -192,6 +192,16 @@ final class MigratorTest extends TestCase
         self::assertSame("enum('webhook_endpoint_disabled','mail_storage_high','mail_storage_full')", $kind);
     }
 
+    /** #1648: 0066 adds the session kind, the platform and the device name, every old row a browser session; its rollback undoes it. */
+    public function testTheDeviceSessionsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0066_mailbox_device_sessions');
+        $kind = (string) $this->db->value("SELECT column_type FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_web_sessions' AND column_name = 'kind'", [self::DATABASE]);
+        self::assertSame("enum('browser','device')", $kind);
+        $default = (string) $this->db->value("SELECT column_default FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_web_sessions' AND column_name = 'kind'", [self::DATABASE]);
+        self::assertSame("'browser'", $default);
+    }
+
     private function assertAddsAndRollsBack(string $name): void
     {
         $file = "$this->dir/$name.sql";

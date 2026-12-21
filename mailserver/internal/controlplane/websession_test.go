@@ -96,7 +96,7 @@ func itoa(n int) string {
 func TestWebSignIn(t *testing.T) {
 	f, c := newWebFake(t)
 	f.answer("/internal/v1/web-sessions", http.StatusCreated, string(fixture(t, "web-signin.json")))
-	tok, s, err := c.WebSignIn(ctx, "one@mail.example.com", "mailkern-mailbox-password", "192.0.2.7")
+	tok, s, err := c.WebSignIn(ctx, "one@mail.example.com", "mailkern-mailbox-password", "192.0.2.7", WebClient{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,14 +128,14 @@ func TestWebSignIn(t *testing.T) {
 		{201, string(fixture(t, "web-session.json")), func(e error) bool { return errors.Is(e, ErrUnavailable) }}, // no token
 	} {
 		f.answer("/internal/v1/web-sessions", tc.status, tc.body)
-		if _, _, err := c.WebSignIn(ctx, "one@mail.example.com", "mailkern-mailbox-password", ""); !tc.want(err) {
+		if _, _, err := c.WebSignIn(ctx, "one@mail.example.com", "mailkern-mailbox-password", "", WebClient{}); !tc.want(err) {
 			t.Fatalf("%d %s: %v", tc.status, tc.body, err)
 		}
 	}
 	// out of the limits: no call at all
 	f.answer("/internal/v1/web-sessions", http.StatusCreated, string(fixture(t, "web-signin.json")))
 	for _, up := range [][2]string{{"", "x"}, {"one@mail.example.com", ""}, {strings.Repeat("a", 255), "x"}, {"one@mail.example.com", strings.Repeat("p", 1025)}} {
-		if _, _, err := c.WebSignIn(ctx, up[0], up[1], ""); !errors.Is(err, ErrBadLogin) {
+		if _, _, err := c.WebSignIn(ctx, up[0], up[1], "", WebClient{}); !errors.Is(err, ErrBadLogin) {
 			t.Fatal(err)
 		}
 	}
@@ -144,27 +144,27 @@ func TestWebSignIn(t *testing.T) {
 func TestWebCheckAndSignOut(t *testing.T) {
 	f, c := newWebFake(t)
 	f.answer("/internal/v1/web-sessions/check", http.StatusOK, string(fixture(t, "web-session.json")))
-	s, err := c.WebCheck(ctx, webToken)
+	s, err := c.WebCheck(ctx, webToken, WebClient{})
 	if err != nil || s.Mailbox.Address != "one@mail.example.com" {
 		t.Fatalf("%+v %v", s, err)
 	}
 	if b := f.body("/internal/v1/web-sessions/check"); b["token"] != webToken || len(b) != 1 {
 		t.Fatalf("%v", b)
 	}
-	if _, err := c.WebCheck(ctx, "mks_notatoken"); !errors.Is(err, ErrNoSession) {
+	if _, err := c.WebCheck(ctx, "mks_notatoken", WebClient{}); !errors.Is(err, ErrNoSession) {
 		t.Fatal(err)
 	}
 	f.answer("/internal/v1/web-sessions/check", http.StatusUnauthorized, problem(401, "unauthenticated", ""))
-	if _, err := c.WebCheck(ctx, webToken); !errors.Is(err, ErrNoSession) {
+	if _, err := c.WebCheck(ctx, webToken, WebClient{}); !errors.Is(err, ErrNoSession) {
 		t.Fatal(err)
 	}
 	f.answer("/internal/v1/web-sessions/check", http.StatusForbidden, problem(403, "tenant_suspended", ""))
 	var r *Refused
-	if _, err := c.WebCheck(ctx, webToken); !errors.As(err, &r) || r.Code != "tenant_suspended" {
+	if _, err := c.WebCheck(ctx, webToken, WebClient{}); !errors.As(err, &r) || r.Code != "tenant_suspended" {
 		t.Fatal(err)
 	}
 	f.answer("/internal/v1/web-sessions/check", http.StatusOK, string(fixture(t, "web-signin.json")))
-	if _, err := c.WebCheck(ctx, webToken); !errors.Is(err, ErrUnavailable) {
+	if _, err := c.WebCheck(ctx, webToken, WebClient{}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a check's answer carries no token: %v", err)
 	}
 

@@ -106,12 +106,20 @@ final class InternalApi
             'internalTraceEvents' => fn (Request $r, array $p): Response => $this->traceEvents($r),
             'internalInboundReports' => fn (Request $r, array $p): Response => $this->inboundReport($r),
             'internalWebSignIn' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSignIn', function (\stdClass $b): Response {
-                $in = $this->webSessions->signIn((string) $b->username, (string) $b->password);
+                $in = $this->webSessions->signIn((string) $b->username, (string) $b->password, isset($b->platform) ? (string) $b->platform : null, isset($b->device_name) ? (string) $b->device_name : null);
                 return Response::json(201, ['token' => $in['token'], 'session' => $in['session'], 'mailbox' => $in['mailbox']->toInternal()]);
             }),
             'internalWebSessionCheck' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSessionCheck', function (\stdClass $b): Response {
-                $s = $this->webSessions->check((string) $b->token);
+                $s = $this->webSessions->check((string) $b->token, isset($b->platform) ? (string) $b->platform : null);
                 return Response::json(200, ['session' => $s['session'], 'mailbox' => $s['mailbox']->toInternal()]);
+            }),
+            // the webmail's "Signed-in devices" (#1648)
+            'internalWebSessions' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSessions', fn (\stdClass $b): Response => Response::json(200, [
+                'sessions' => $this->webSessions->sessions((string) $b->token),
+            ])),
+            'internalWebSessionEnd' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSessionEnd', function (\stdClass $b): Response {
+                $this->webSessions->endSession((string) $b->token, (string) $b->id);
+                return Response::empty();
             }),
             'internalWebSignOut' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSignOut', function (\stdClass $b): Response {
                 $this->webSessions->signOut((string) $b->token);

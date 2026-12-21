@@ -284,6 +284,8 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /jmap/auth/app-passwords", s.webAuthed(s.authAppPasswords))
 		mux.Handle("POST /jmap/auth/app-passwords", s.webAuthed(s.authCreateAppPassword))
 		mux.Handle("DELETE /jmap/auth/app-passwords/{id}", s.webAuthed(s.authRevokeAppPassword))
+		mux.Handle("GET /jmap/auth/sessions", s.webAuthed(s.authSessions))
+		mux.Handle("DELETE /jmap/auth/sessions/{id}", s.webAuthed(s.authEndSession))
 		s.accountRoutes(mux)
 	}
 	s.apnsRoutes(mux)

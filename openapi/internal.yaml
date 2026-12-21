@@ -418,6 +418,11 @@ paths:
                 username: { type: string, minLength: 1, maxLength: 254 }
                 password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
                 remote_ip: { type: string, maxLength: 45 }
+                platform:
+                  type: string
+                  pattern: '^[a-z][a-z0-9-]{0,15}$'
+                  description: '#1648. The platform of the client''s `MailkernApp/<platform>` user agent marker; with it the session is a device session, which time never ends.'
+                device_name: { type: string, maxLength: 100, description: '#1648. What the app calls the device; only with platform.' }
       responses:
         '201':
           description: Signed in.
@@ -436,14 +441,21 @@ paths:
       summary: The live session of a browser's token and its mailbox
       description: |
         #687. mk-mail checks a cookie's token and caches the answer for at most 60 seconds. 401 when the session is
-        unknown or ended (12 hours idle, 14 days old, signed out, the password changed, the mailbox deleted); 403 with
-        the login's codes while the mailbox may not log in (the session stays).
+        unknown or ended (a browser session 12 hours idle or 14 days old; any session signed out, the password changed,
+        the mailbox deleted); 403 with the login's codes while the mailbox may not log in (the session stays). #1648: a
+        device session never ends by time; a live browser session checked with a `platform` becomes a device session.
       x-mailkern-access: service
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/WebToken' }
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                platform: { type: string, pattern: '^[a-z][a-z0-9-]{0,15}$' }
       responses:
         '200':
           description: The session is live.
@@ -597,6 +609,65 @@ paths:
                 id: { type: string, minLength: 1, maxLength: 40 }
       responses:
         '204': { description: Revoked. }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/list:
+    post:
+      operationId: internalWebSessions
+      summary: The signed-in devices and browsers of the session's mailbox
+      description: |
+        #1648. The live sessions of the mailbox: devices first, each by last use, then browser sessions. The token's own
+        session is `current`. Never a token or its hash.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebToken' }
+      responses:
+        '200':
+          description: The list.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [sessions]
+                properties:
+                  sessions: { type: array, maxItems: 40, items: { $ref: '#/components/schemas/WebSessionListed' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/end:
+    post:
+      operationId: internalWebSessionEnd
+      summary: Sign one session of the session's mailbox out
+      description: |
+        #1648. For "Sign out" next to a device in the webmail's list: another device, a browser, or this session itself.
+        404 `not_found` for an id that is not one of this mailbox's live sessions. mk-mail forgets the session at once
+        when it is its own; another mk-mail lets it go within its one-minute cache.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, id]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                id: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        '204': { description: Signed out. }
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -1604,11 +1675,27 @@ components:
     WebSessionInfo:
       type: object
       additionalProperties: false
-      required: [id, expires_at, idle_seconds]
+      required: [id, kind, expires_at, idle_seconds]
       properties:
         id: { type: string, maxLength: 40 }
+        kind:
+          type: string
+          enum: [browser, device]
+          description: '#1648. A device session never ends by time: its expires_at is 400 days from now, for the cookie, and so is its idle_seconds.'
         expires_at: { type: string, format: date-time }
         idle_seconds: { type: integer, minimum: 1 }
+    WebSessionListed:
+      type: object
+      additionalProperties: false
+      required: [id, kind, platform, device_name, created_at, last_seen_at, current]
+      properties:
+        id: { type: string, maxLength: 40 }
+        kind: { type: string, enum: [browser, device] }
+        platform: { type: [string, 'null'], maxLength: 16 }
+        device_name: { type: [string, 'null'], maxLength: 100 }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time, description: 'Written at most every 5 minutes.' }
+        current: { type: boolean, description: 'The session of the token asked with.' }
     WebSession:
       type: object
       additionalProperties: false
