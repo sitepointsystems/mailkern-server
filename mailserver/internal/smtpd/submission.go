@@ -371,7 +371,9 @@ func (s *session) login(mech, user, pass string) {
 		s.traceAuth(mech, "ok", s.account)
 		s.reply(Reply{235, "2.7.0", "Authentication successful"}, CountAuthOK)
 	case err == nil || errors.Is(err, ErrBadLogin):
-		s.log.Info("smtp auth", "mechanism", mech, "result", "failed")
+		// The ban tool's line (fail2ban, #1689 S1): the same fixed shape as "imap login failed" and "pop3 login
+		// failed": msg, then trace_id (from s.log), then remote_ip, then attempt. Never the user name or password.
+		s.log.Info("smtp login failed", "remote_ip", addrString(s.remote), "attempt", s.authFails+1, "mechanism", mech)
 		s.traceAuth(mech, "failed", Account{}) // never the user name that failed
 		if s.hasIP {
 			f.fail(sourceFailKey(s.key), now)

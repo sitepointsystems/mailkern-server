@@ -570,7 +570,6 @@ Read the old server's settings first (accounts, aliases, lists, catch-alls, scri
 - **Forwarding to an outside address or a mailing list.** Mailkern sends only through the tenant's SES, and SES refuses mail whose From is not a verified identity, so a forward of an outside sender's mail cannot go that way.
 - **A catch-all** for a mail domain, nor a header with the original recipient on the delivered copy (only `Received: … for <rcpt>`).
 - **STARTTLS on port 25 from the certificate files.** Port 25 offers STARTTLS only with the ACME certificate.
-- **The client address on submission's failed-login log line** (`smtp auth … result=failed`), which a ban tool needs. IMAP and POP3 already log it.
 - **An IMAP import** to copy mailboxes in (MAILSERVER.md, M8).
 
 If the old server uses any of these, that is built first.

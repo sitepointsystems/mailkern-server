@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -163,6 +164,11 @@ func TestTooManyFailedLoginsEndTheSession(t *testing.T) {
 	}
 	if !strings.Contains(logs, `"msg":"imap login failed"`) || !strings.Contains(logs, `"attempt":2`) {
 		t.Fatalf("no numbered failure: %s", logs)
+	}
+	// The ban tool's fixed shape (#1689 S1), the same on smtp, imap and pop3. The test's connection is a pipe, so
+	// remote_ip is empty here; on a real connection it is the client address.
+	if !regexp.MustCompile(`"msg":"imap login failed","trace_id":"[^"]+","remote_ip":"[0-9a-fA-F.:]*","attempt":2[,}]`).MatchString(logs) {
+		t.Fatalf("the failed login line is not in the ban tool's shape: %s", logs)
 	}
 	if strings.Contains(logs, "nope-nope-nope") || strings.Contains(logs, userOne) {
 		t.Fatalf("a failed login's user name or password is in the log: %s", logs)

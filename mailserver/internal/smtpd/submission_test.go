@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -136,6 +137,24 @@ func (s *submitServer) startTLS(t *testing.T) *client {
 	c.upgrade(s.clientTLS)
 	c.cmd("EHLO client.example.org", 250, "AUTH PLAIN LOGIN")
 	return c
+}
+
+// #1689 S1: a failed login on submission writes one line a ban tool (fail2ban) can match, with the client
+// address and without the user name or the password, in the same fixed shape as "imap login failed".
+func TestSubmissionFailedLoginLineHasTheClientAddress(t *testing.T) {
+	s := newSubmitServer(t, false, nil)
+	c := spfClient(t, s.Server) // a session from 192.0.2.7, up to EHLO
+	c.cmd("STARTTLS", 220)
+	c.upgrade(s.clientTLS)
+	c.cmd("EHLO client.example.org", 250, "AUTH PLAIN LOGIN")
+	c.cmd("AUTH PLAIN "+plain(submitUser, "wrong-password-s1"), 535, "5.7.8")
+	logs := s.logs.String()
+	if !regexp.MustCompile(`"msg":"smtp login failed","trace_id":"tr_[^"]+","remote_ip":"192\.0\.2\.7","attempt":1,"mechanism":"PLAIN"}`).MatchString(logs) {
+		t.Fatalf("no failed login line with the client address: %s", logs)
+	}
+	if strings.Contains(logs, "wrong-password-s1") || strings.Contains(logs, submitUser) {
+		t.Fatalf("a failed login's user name or password is in the log: %s", logs)
+	}
 }
 
 func plain(user, pass string) string {
@@ -280,6 +299,14 @@ func TestSubmissionAuthRefusals(t *testing.T) {
 	}
 	if n := s.waits.of(time.Second); n != 3 {
 		t.Fatalf("%d waits after failures", n)
+	}
+	// Each failed login writes the ban tool's line (#1689 S1), in the same fixed shape as imap and pop3. The test's
+	// connection is a pipe, so remote_ip is empty here; on a real connection it is the client address.
+	for _, attempt := range []string{"1", "2", "3"} {
+		line := `"msg":"smtp login failed","trace_id":"[^"]+","remote_ip":"[0-9a-fA-F.:]*","attempt":` + attempt + `[,}]`
+		if !regexp.MustCompile(line).MatchString(logs) {
+			t.Fatalf("no failed login line %s in the ban tool's shape: %s", attempt, logs)
+		}
 	}
 	// AUTH inside a transaction, and on port 25.
 	d := s.startTLS(t)
