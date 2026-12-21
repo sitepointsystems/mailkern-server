@@ -142,6 +142,12 @@ final class TenantAiPages
             }
         }
         $provider = $chosen['provider'] ?? (string) $s['provider'];
+        // the picker's options by provider, each provider's models in OpenRouter's order (#1661)
+        $groups = [];
+        foreach ($models ?? [] as $m) {
+            $groups[(string) $m['provider']][] = $m;
+        }
+        uksort($groups, static fn (int|string $a, int|string $b): int => strnatcasecmp((string) $a, (string) $b));
         return $this->pages->page($ctx, 'tenant_ai/index.twig', [
             'title' => 'AI assist of ' . $parent['name'],
             'active_nav' => Pages::tenantNav($ctx, $tenant),
@@ -150,6 +156,8 @@ final class TenantAiPages
             'can_write' => $ctx->can(Scope::TENANT_AI_WRITE, $tenant),
             'settings' => $s,
             'models' => $models,
+            'model_groups' => $groups,
+            'model_ids' => array_column($models ?? [], 'id'),
             'chosen' => $chosen,
             'provider' => $provider,
             'statement' => TenantAiSettings::statement($provider),
