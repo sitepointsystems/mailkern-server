@@ -110,6 +110,24 @@ docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin ver
   - `damaged`: folders that did not load. The exit status is 1 when any did.
 - **Owner: when.** Once after the first deploy, and then monthly. Write the date and the report's counts in `mailserver/README.md` under "Backups".
 
+## The backup gate before real mail (go-live plan #1689, stage 1 step 2; #1694)
+
+No real mail is copied into the production `mk-mail` until all four hold, in this order. Every step on the host is the owner's.
+
+1. **The cron line is in place:** the root crontab holds the line of "Backups" above, unchanged, and the next run's line in `/var/log/mailkern-mail-backup.log` names every tenant with exit status 0.
+2. **The volume is in the host backup:** the next host backup after that run has the mail volume's `backups/` on the Storage Box (the host backup mirrors every Docker volume, "What the host backup copies" above). Check that the newest `mailkern-mail-<tenant id>-….tar.gz` is there.
+3. **`verify-backup` passes** on each tenant's newest file, as in "Checking a backup" above: exit 0, `missing` 0, no `damaged`.
+4. **A restore is tried on a copy,** never on the live volume: an empty volume of its own, with the live volume mounted read-only beside it:
+
+   ```
+   docker volume create mailkern-mail-drill
+   docker run --rm --entrypoint /mk-admin -v <mail volume>:/live:ro -v mailkern-mail-drill:/var/lib/mailkern-mail <mk-mail image> restore /live/backups/<file>
+   ```
+
+   The empty volume is mounted where the image keeps the store, so Docker gives it the image's owner (user 10001) and the restore can write. Repeat the `docker run` for each tenant's file. Each report must show the `messages` of that file's backup line, `missing` 0 and no `damaged`, and the exit status must be 0. Then remove the copy with `docker volume rm mailkern-mail-drill`, and write the date and the counts in `mailserver/README.md` under "Backups".
+
+`TestRestoreDrillOnACopyOfTheVolume` in `mailserver/cmd/mk-admin/drill_test.go` runs the same drill on every test run: it copies a store, backs up the copy with the cron line's command, verifies each file with its scratch store on the volume, restores every tenant into an empty store and compares the folders, messages (bytes and flags), held mail and contacts with the copy. It also checks that neither the live store nor the copy's store is changed.
+
 ## Restoring
 
 `mk-admin restore` puts one tenant from a backup file into a store that does not hold it.
@@ -246,7 +264,7 @@ These are optional, each off while empty (#684 passes them through the compose f
 
 Web push: mk-mail posts each push message to the push service the browser chose (such as `fcm.googleapis.com`, `updates.push.services.mozilla.com` or `web.push.apple.com`) on port 443, so the container needs outbound https. It never posts to a private, loopback or link-local address, whatever the subscription says. The two variables are not passed to the mk-mail service in `docker-compose.yml` yet: turning push on in production is a compose change (two `environment:` lines) for the owner, with the key kept with the other secrets of the deployment. Phones (APNs, FCM) come later, with Apple's and Google's push keys.
 
-Calendars and contacts: a mailbox's "CalDAV and CardDAV" checkbox (protocol `caldav`) allows both. The proxy forwards `X-Forwarded-Proto: https` to JMAP, CalDAV and CardDAV; without it, a login is refused. Address books and calendars, with the todos and their comments, are not in `mk-admin backup` yet.
+Calendars and contacts: a mailbox's "CalDAV and CardDAV" checkbox (protocol `caldav`) allows both. The proxy forwards `X-Forwarded-Proto: https` to JMAP, CalDAV and CardDAV; without it, a login is refused. Address books and calendars, with the todos and their comments, are in `mk-admin backup` since #1146 ("Calendars and contacts (format version 2)" above).
 
 ### 2. The ports
 
