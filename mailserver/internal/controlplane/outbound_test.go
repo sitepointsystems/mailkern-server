@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const outboundTrace = "tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.1"
@@ -76,6 +77,52 @@ func TestOutbound(t *testing.T) {
 	}
 	if f.message != string(outboundReq().Message) {
 		t.Fatalf("body %q", f.message)
+	}
+}
+
+// #1553: a message that waited in the outbound spool says when it was submitted; one handed over at once does not.
+func TestOutboundSpooledAt(t *testing.T) {
+	f, c := newOutboundFake(t)
+	if _, err := c.Outbound(ctx, outboundReq()); err != nil || f.header.Values("Mailkern-Spooled-At") != nil {
+		t.Fatalf("%v %v", err, f.header)
+	}
+	r := outboundReq()
+	r.SpooledAt = time.Date(2026, 12, 21, 4, 5, 6, 700, time.FixedZone("x", 3600))
+	if _, err := c.Outbound(ctx, r); err != nil || f.header.Get("Mailkern-Spooled-At") != "2026-12-21T03:05:06Z" {
+		t.Fatalf("%v %v", err, f.header)
+	}
+}
+
+// #1547: a bounce names the full mailbox, sends an empty Mail-From and Mailkern-Bounce: 1; with a sender, a key or
+// without the mailbox it is not sent at all.
+func TestOutboundBounce(t *testing.T) {
+	f, c := newOutboundFake(t)
+	r := outboundReq()
+	r.From, r.Bounce = "", true
+	if _, err := c.Outbound(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if h := f.header; h.Get("Mailkern-Bounce") != "1" || h.Get("Mailkern-Account") != "one@mail.example.com" || h.Values("Mailkern-Mail-From") == nil || h.Get("Mailkern-Mail-From") != "" {
+		t.Fatalf("headers %v", h)
+	}
+	if _, err := c.Outbound(ctx, outboundReq()); err != nil || f.header.Values("Mailkern-Bounce") != nil {
+		t.Fatalf("%v %v", err, f.header)
+	}
+	withFrom := r
+	withFrom.From = "one@mail.example.com"
+	key := r
+	key.Account, key.APIKey = "", "key_01J00000000000000000000000"
+	noAccount := r
+	noAccount.Account = ""
+	plain := outboundReq()
+	plain.From = ""
+	for _, bad := range []OutboundRequest{withFrom, key, noAccount, plain} {
+		if _, err := c.Outbound(ctx, bad); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	if f.calls != 2 {
+		t.Fatalf("%d calls", f.calls)
 	}
 }
 

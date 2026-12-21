@@ -3,6 +3,7 @@ package smtpd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strconv"
@@ -55,6 +56,37 @@ type OutboundMessage struct {
 	To []string
 	// Message is the message with CRLF line ends, Date and Message-ID present, at most MaxOutboundBytes.
 	Message []byte
+	// Tenant is the account's tenant, and SendLimitHour the mailbox's own hourly send limit from its login answer (0:
+	// none known), for the outbound spool's local cap (#1553).
+	Tenant                    string
+	StoreTenant, StoreMailbox string
+	SendLimitHour             int
+}
+
+// Spooled is what Relay returns when the sending path did not answer and the message waits in the outbound spool
+// (#1553) instead: it counts as accepted, so the local copy is committed and the client gets 250 "Queued". Undo takes
+// it out of the spool again when that local commit fails, so a 451 never leaves a copy waiting to go out.
+type Spooled struct {
+	Undo func()
+}
+
+func (*Spooled) Error() string { return "smtpd: the message waits in the outbound spool" }
+
+// QueuedText is the 250's text for a message that waits in the outbound spool (decision O8 of #1553), before its
+// trace id.
+const QueuedText = "Queued; it is sent when the sending service answers; queued as "
+
+// OutboundSpooler is an Outbound that keeps a mailbox's message in the outbound spool while the sending path does
+// not answer (#1553). Only then does a RecipientUnreachable count as outside mail.
+type OutboundSpooler interface {
+	Spools() bool
+}
+
+// spoolsFor reports whether a recipient the directory cannot check now may go out as outside mail for this account:
+// a mailbox (not an API key, whose mail is never spooled) on an outbound path with the spool on.
+func spoolsFor(o Outbound, a Account) bool {
+	sp, ok := o.(OutboundSpooler)
+	return ok && sp.Spools() && a.Address != "" && a.APIKey == ""
 }
 
 // SetOutbound lets a submission server accept recipients on other domains and relay their messages through o.
@@ -71,6 +103,7 @@ type outboundDelivery struct {
 	over   bool
 	log    *slog.Logger
 	events *trace.Trace
+	queued *bool // set when the message waits in the outbound spool (#1553)
 }
 
 func (o *outboundDelivery) Write(p []byte) (int, error) {
@@ -96,7 +129,24 @@ func (o *outboundDelivery) Commit(ctx context.Context) error {
 		return outboundTooLarge
 	}
 	o.msg.Message = o.buf.Bytes()
-	if err := o.relay.Relay(ctx, o.msg); err != nil {
+	var spooled *Spooled
+	if err := o.relay.Relay(ctx, o.msg); errors.As(err, &spooled) {
+		o.events.Add(trace.OutboundSpooled, "", "", map[string]any{"recipients": len(o.msg.To)})
+		if o.local != nil {
+			if err := o.local.Commit(ctx); err != nil {
+				// the spooled copy goes again, so the client's retry sends nothing twice
+				if spooled.Undo != nil {
+					spooled.Undo()
+				}
+				o.log.Warn("smtp local copy failed; the spooled outbound copy was removed", "message_trace_id", o.msg.TraceID, "error", err.Error())
+				return err
+			}
+		}
+		if o.queued != nil {
+			*o.queued = true
+		}
+		return nil
+	} else if err != nil {
 		o.Abort()
 		return err
 	}

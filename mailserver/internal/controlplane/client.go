@@ -154,6 +154,22 @@ type Mailbox struct {
 	// Aliases are the mailbox's live aliases, lower case (M5.2b): the other addresses it may send as, on submission
 	// and as JMAP identities. None from a control plane before it.
 	Aliases []string
+	// QuarantineCapBytes is the tenant's quarantine cap (#1549); 0 is no cap (a control plane before it). Above 1.5
+	// times it, mk-mail's backstop files a spam copy into Junk and refuses a virus copy (QuarantineBackstop).
+	QuarantineCapBytes int64
+	// TenantStorage is the tenant's cap on all the mail in its mailboxes (#1550); zero fields are no cap (a control
+	// plane before it). A message must fit the mailbox's own quota and this cap (store.TenantUsage).
+	TenantStorage store.Quota
+	// SendLimitHour is the mailbox's own hourly send limit (#1553), 0 for none and from a control plane before it: the
+	// outbound spool's local cap while the control plane is away uses the lower of it and its own.
+	SendLimitHour int
+}
+
+// QuarantineBackstop is the held total at which mk-mail stops holding copies for the tenant (#1549, K3): 1.5 times the
+// cap; 0 when there is no cap. The control plane evicts the oldest copies above the cap itself, so mk-mail only
+// reaches this while it is away or behind.
+func (m Mailbox) QuarantineBackstop() int64 {
+	return m.QuarantineCapBytes + m.QuarantineCapBytes/2
 }
 
 // MaxAliases is the most aliases a mailbox answer may name (MailRules::MAX_ALIASES in the control plane).
@@ -207,6 +223,9 @@ type Client struct {
 	domains    *cache[Domain]
 	dkim       *cache[[]dkim.Key]
 	principals *cache[*PrincipalSet]
+
+	// seen are the domains the control plane last said are ours, and when (#1553, localseen.go)
+	seen seenDomains
 }
 
 // New checks the configuration and makes the client. Errors never show the token.
@@ -301,8 +320,14 @@ func (c *Client) Recipient(ctx context.Context, address string) (Mailbox, error)
 	switch {
 	case err == nil:
 		c.recipients.put(address, entry[Mailbox]{val: m, at: now, fresh: recipientFresh})
+		c.seen.mark(domainOf(address), now)
 	case errors.Is(err, ErrNotLocal) || errors.Is(err, ErrUnknownRecipient):
 		c.recipients.put(address, entry[Mailbox]{err: err, at: now, fresh: negativeFresh})
+		if errors.Is(err, ErrUnknownRecipient) {
+			c.seen.mark(domainOf(address), now)
+		} else {
+			c.seen.forget(domainOf(address))
+		}
 	default:
 		if e, ok := c.recipients.get(address); ok && e.err == nil && now.Sub(e.at) < staleMax {
 			return e.val, nil // the control plane is down: a mailbox seen in the last hour still gets its mail
@@ -333,8 +358,10 @@ func (c *Client) Domain(ctx context.Context, name string) (Domain, error) {
 	switch {
 	case err == nil:
 		c.domains.put(name, entry[Domain]{val: d, at: now, fresh: domainFresh})
+		c.seen.mark(name, now)
 	case errors.Is(err, ErrNotLocal):
 		c.domains.put(name, entry[Domain]{err: err, at: now, fresh: negativeFresh})
+		c.seen.forget(name)
 	default:
 		if e, ok := c.domains.get(name); ok && e.err == nil && now.Sub(e.at) < staleMax {
 			return e.val, nil
@@ -401,6 +428,7 @@ func (c *Client) login(ctx context.Context, username, password, protocol, remote
 	switch {
 	case err == nil:
 		c.auth.put(key, entry[Mailbox]{val: m, at: now})
+		c.seen.mark(strings.ToLower(domainOf(m.Address)), now) // a mailbox's own domain is ours (an API key's answer has no address)
 	case errors.Is(err, ErrBadLogin) || errors.As(err, &refused):
 		c.auth.drop(key)
 	default:
@@ -566,7 +594,31 @@ type wireMailbox struct {
 	SenderRules *wireRules `json:"sender_rules"`
 	// Aliases are the mailbox's live aliases (M5.2b); absent from a control plane before it: none.
 	Aliases []string `json:"aliases"`
+	// SendLimitHour is the mailbox's own hourly send limit (#1553), null for none; absent from a control plane before it.
+	SendLimitHour *int `json:"send_limit_hour"`
+	// QuarantineCapBytes is the tenant's quarantine cap (#1549); absent from a control plane before it: no cap.
+	QuarantineCapBytes *int64 `json:"quarantine_cap_bytes"`
+	// TenantStorage is the tenant's cap on all the mail in its mailboxes (#1550); absent from a control plane before
+	// it, or 0: no cap.
+	TenantStorage *struct {
+		Bytes    int64 `json:"bytes"`
+		Messages int64 `json:"messages"`
+	} `json:"tenant_storage"`
 }
+
+// The largest tenant storage cap (#1550, Tenant::STORAGE_CAP_BYTES_MAX and _MESSAGES_MAX in the control plane).
+const (
+	maxStorageCapBytes    = 1 << 50
+	maxStorageCapMessages = 1_000_000_000
+	// maxSendLimitHour is the largest hourly send limit (SendLimits in the control plane, #1553).
+	maxSendLimitHour = 10_000
+)
+
+// The range of a tenant's quarantine cap (#1549, Tenant::QUARANTINE_CAP_MIN and _MAX in the control plane).
+const (
+	minQuarantineCap = 1 << 20
+	maxQuarantineCap = 1 << 40
+)
 
 // checkAliases checks an aliases answer: at most MaxAliases distinct lower-case addresses local@domain.
 func checkAliases(aliases []string) error {
@@ -755,6 +807,27 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 	if err := checkAliases(w.Aliases); err != nil {
 		return Mailbox{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	var quarantineCap int64
+	if w.QuarantineCapBytes != nil {
+		if *w.QuarantineCapBytes < minQuarantineCap || *w.QuarantineCapBytes > maxQuarantineCap {
+			return Mailbox{}, fmt.Errorf("%w: a quarantine cap out of range", ErrUnavailable)
+		}
+		quarantineCap = *w.QuarantineCapBytes
+	}
+	sendLimit := 0
+	if w.SendLimitHour != nil {
+		if *w.SendLimitHour < 1 || *w.SendLimitHour > maxSendLimitHour {
+			return Mailbox{}, fmt.Errorf("%w: a send limit out of range", ErrUnavailable)
+		}
+		sendLimit = *w.SendLimitHour
+	}
+	var storageCap store.Quota
+	if w.TenantStorage != nil {
+		if w.TenantStorage.Bytes < 0 || w.TenantStorage.Bytes > maxStorageCapBytes || w.TenantStorage.Messages < 0 || w.TenantStorage.Messages > maxStorageCapMessages {
+			return Mailbox{}, fmt.Errorf("%w: a tenant storage cap out of range", ErrUnavailable)
+		}
+		storageCap = store.Quota{Bytes: w.TenantStorage.Bytes, Messages: int(w.TenantStorage.Messages)}
+	}
 	tag := ""
 	if w.SubjectTag != nil {
 		if !spam.ValidSubjectTag(*w.SubjectTag) {
@@ -767,6 +840,7 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 		Quota:     store.Quota{Bytes: w.Quota.Bytes, Messages: w.Quota.Messages},
 		Protocols: protocols, Paused: w.State == "paused", AcceptsMail: *w.AcceptsMail,
 		Spam: policy, SubjectTag: tag, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases,
+		QuarantineCapBytes: quarantineCap, TenantStorage: storageCap, SendLimitHour: sendLimit,
 	}, nil
 }
 

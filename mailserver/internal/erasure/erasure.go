@@ -89,6 +89,9 @@ type Eraser struct {
 	log  *slog.Logger
 	wait time.Duration
 
+	// waiting removes the target's entries from the outbound spool (#1553); nil without one
+	waiting func(tenant, mailbox string) (int, error)
+
 	mu      sync.Mutex
 	base    context.Context
 	running map[store.Mailbox]chan struct{} // closed when that target's erasure is done or stopped
@@ -99,6 +102,10 @@ type Eraser struct {
 func New(st *store.Store, cp Control, log *slog.Logger) *Eraser {
 	return &Eraser{st: st, cp: cp, log: log, wait: answerWait, base: context.Background(), running: map[store.Mailbox]chan struct{}{}}
 }
+
+// SetWaiting makes every erasure first remove its target's mail waiting in the outbound spool (#1553): f gets the
+// store ids, mailbox empty for a tenant's, and says how many it removed. Call it before Start.
+func (e *Eraser) SetWaiting(f func(tenant, mailbox string) (int, error)) { e.waiting = f }
 
 // Start goes on with the erasures a stop of mk-mail cut short, and ties every erasure carried on in the background to
 // ctx.
@@ -213,9 +220,18 @@ func (e *Eraser) finish(target store.Mailbox) <-chan struct{} {
 		}()
 		for delay := time.Second; ; delay = min(2*delay, maxBackoff) {
 			var err error
-			if target.ID == "" {
+			if e.waiting != nil {
+				// the target's mail still waiting in the outbound spool goes with it (#1553), never handed over
+				var n int
+				if n, err = e.waiting(target.Tenant, target.ID); n > 0 {
+					e.log.Info("erasure: waiting outbound mail removed", "tenant_erasure", target.ID == "", "outbound_waiting", n)
+				}
+			}
+			switch {
+			case err != nil:
+			case target.ID == "":
 				err = e.st.FinishTenantErasure(target.Tenant)
-			} else {
+			default:
 				err = e.st.FinishRemoval(target)
 			}
 			if err == nil {

@@ -29,7 +29,8 @@ use Mailkern\Tenants\TenantRepository;
 final class QuarantineService
 {
     public const string PREFIX = 'hld';
-    public const array STATES = ['held', 'released', 'deleted', 'expired'];
+    /** evicted (#1549): deleted because the tenant's quarantine was over its cap, oldest first. */
+    public const array STATES = ['held', 'released', 'deleted', 'expired', 'evicted'];
 
     /**
      * Why a message is held (V5; docs/VIRUS-SCANNING.md section 8), kept in the row's verdict: quarantine for the spam
@@ -45,6 +46,12 @@ final class QuarantineService
     /** Who expired a message, in decided_by. */
     public const string EXPIRED_BY = 'retention';
 
+    /** Who evicted a message, in decided_by (#1549). */
+    public const string EVICTED_BY = 'quarantine cap';
+
+    /** The job that trims one tenant's quarantine after a trace batch brought it new held copies (#1549). */
+    public const string TRIM_JOB = 'quarantine.trim';
+
     public function __construct(
         private readonly Connection $db,
         private readonly TenantRepository $tenants,
@@ -52,7 +59,16 @@ final class QuarantineService
         private readonly SenderRuleService $rules,
         private readonly AuditLog $audit,
         private readonly ?HeldMail $mail,
+        // #1549: the platform's cap for a tenant without its own (MAILSERVER_QUARANTINE_CAP_BYTES)
+        private readonly int $capDefault = Tenant::QUARANTINE_CAP_DEFAULT,
     ) {
+    }
+
+    /** The quarantine.trim job's tenant (#1549): trims it, if it still exists. */
+    public function trimTenant(int $tenantId): int
+    {
+        $tenant = $this->tenants->byId($tenantId);
+        return $tenant === null || $tenant->isInactive() ? 0 : $this->trim($tenant);
     }
 
     /**
@@ -224,7 +240,7 @@ final class QuarantineService
         $this->db->transaction(function () use ($actor, $tenant, $publicId): void {
             $row = $this->db->row(self::SELECT . ' WHERE q.tenant_id = ? AND q.public_id = ? FOR UPDATE', [$tenant->id, $publicId])
                 ?? throw Failure::notFound('held message');
-            if ($row['state'] === 'deleted' || $row['state'] === 'expired') {
+            if ($row['state'] === 'deleted' || $row['state'] === 'expired' || $row['state'] === 'evicted') {
                 return;
             }
             if ($row['state'] === 'released') {
@@ -284,6 +300,125 @@ final class QuarantineService
             $expired += $done ? 1 : 0;
         }
         return $expired;
+    }
+
+    /**
+     * The quarantine's cap per tenant (#1549; docs/MAILSERVER.md section 4): while the held copies' sizes add up to more
+     * than the tenant's cap (its own quarantine_bytes, else the platform default), the oldest is deleted the way
+     * expire() deletes one (mk-mail removes the file, locked as a release locks it) and its row says evicted, decided by
+     * the quarantine cap. At most EXPIRE_BATCH a run, so a large excess goes down over several runs; mk-mail away or
+     * refusing stops the run and nothing is marked. Called after a trace batch brought the tenant new held copies (the
+     * quarantine.trim job) and in the hourly retention run.
+     *
+     * @return int how many were evicted
+     */
+    public function trim(Tenant $tenant): int
+    {
+        if ($this->mail === null) {
+            return 0;
+        }
+        $cap = $tenant->quarantineCapBytes() ?? $this->capDefault;
+        $over = (int) $this->db->value("SELECT COALESCE(SUM(size), 0) FROM mail_quarantine WHERE tenant_id = ? AND state = 'held'", [$tenant->id]) - $cap;
+        if ($over <= 0) {
+            return 0;
+        }
+        $evicted = 0;
+        $mail = $this->mail;
+        $rows = $this->db->rows("SELECT id, size FROM mail_quarantine WHERE tenant_id = ? AND state = 'held' ORDER BY held_at, id LIMIT " . self::EXPIRE_BATCH, [$tenant->id]);
+        foreach ($rows as $candidate) {
+            if ($over <= 0) {
+                break;
+            }
+            /** @var ?bool $done */
+            $done = $this->db->transaction(function () use ($candidate, $mail): ?bool {
+                // a row a release holds is waited for, then skipped as no longer held: a release is never evicted
+                $row = $this->db->row(self::SELECT . " WHERE q.id = ? AND q.state = 'held' FOR UPDATE", [(int) $candidate['id']]);
+                if ($row === null) {
+                    return false; // released, deleted or expired meanwhile
+                }
+                try {
+                    $answer = $mail->post('delete', ['tenant' => (string) $row['tenant_store_id'], 'mailbox' => (string) $row['mailbox_store_id'], 'blob' => (string) $row['blob_id']]);
+                } catch (MailServerUnavailable) {
+                    return null;
+                }
+                if ($answer['status'] !== 200 || !is_bool($answer['body']['deleted'] ?? null)) {
+                    return null;
+                }
+                $this->decide($row, 'evicted', self::EVICTED_BY);
+                return true;
+            });
+            if ($done === null) {
+                break; // the mail server is away or refused: the next run goes on
+            }
+            $over -= (int) $candidate['size']; // gone either way: evicted now, or decided by someone else meanwhile
+            $evicted += $done ? 1 : 0;
+        }
+        return $evicted;
+    }
+
+    /**
+     * What the tenant's quarantine holds now against its cap (#1549, K6): the held copies' bytes and count, and the
+     * cap in bytes. Only held rows count.
+     *
+     * @return array{bytes: int, messages: int, cap_bytes: int}
+     */
+    public function usage(Tenant $tenant): array
+    {
+        $row = $this->db->row("SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS messages FROM mail_quarantine WHERE tenant_id = ? AND state = 'held'", [$tenant->id]) ?? [];
+        return ['bytes' => (int) ($row['bytes'] ?? 0), 'messages' => (int) ($row['messages'] ?? 0), 'cap_bytes' => $tenant->quarantineCapBytes() ?? $this->capDefault];
+    }
+
+    /**
+     * The read-only count before the cap's deploy (#1549, K5; bin/mailkern mail:quarantine-usage): every tenant that
+     * holds anything, how much against its cap, and the tenants over it, biggest excess first. Tenant public ids and
+     * numbers only, never an address or a name. Nothing is changed.
+     *
+     * @return array{tenants: int, over: int, over_bytes: int, rows: list<array{tenant: string, bytes: int, messages: int, cap_bytes: int, over_bytes: int}>}
+     */
+    public function usageReport(): array
+    {
+        $held = $this->db->rows("SELECT tenant_id, COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS messages FROM mail_quarantine WHERE state = 'held' GROUP BY tenant_id ORDER BY tenant_id");
+        $rows = [];
+        $overBytes = 0;
+        foreach ($held as $h) {
+            $tenant = $this->tenants->byId((int) $h['tenant_id']);
+            if ($tenant === null) {
+                continue;
+            }
+            $cap = $tenant->quarantineCapBytes() ?? $this->capDefault;
+            $over = max(0, (int) $h['bytes'] - $cap);
+            $overBytes += $over;
+            $rows[] = ['tenant' => $tenant->publicId, 'bytes' => (int) $h['bytes'], 'messages' => (int) $h['messages'], 'cap_bytes' => $cap, 'over_bytes' => $over];
+        }
+        $overRows = array_values(array_filter($rows, static fn (array $r): bool => $r['over_bytes'] > 0));
+        usort($overRows, static fn (array $a, array $b): int => [$b['over_bytes'], $a['tenant']] <=> [$a['over_bytes'], $b['tenant']]);
+        return ['tenants' => count($rows), 'over' => count($overRows), 'over_bytes' => $overBytes, 'rows' => $overRows];
+    }
+
+    /**
+     * usageReport() as the lines bin/mailkern mail:quarantine-usage prints.
+     *
+     * @param array{tenants: int, over: int, over_bytes: int, rows: list<array{tenant: string, bytes: int, messages: int, cap_bytes: int, over_bytes: int}>} $report
+     * @return list<string>
+     */
+    public static function usageReportLines(array $report): array
+    {
+        $lines = ["Tenants holding quarantined mail: {$report['tenants']}.\n",
+            "Over their quarantine cap: {$report['over']}, together {$report['over_bytes']} bytes over.\n"];
+        foreach ($report['rows'] as $r) {
+            $lines[] = "  {$r['tenant']}: {$r['bytes']} bytes in {$r['messages']} messages, cap {$r['cap_bytes']}, over by {$r['over_bytes']}.\n";
+        }
+        return $lines;
+    }
+
+    /**
+     * The tenant's usage as the API answers it (#1549): for quarantine.list's `usage`.
+     *
+     * @return array{bytes: int, messages: int, cap_bytes: int}
+     */
+    public function usageFor(Actor $actor, string $tenantPublicId): array
+    {
+        return $this->usage($this->tenant($actor, $tenantPublicId, Scope::QUARANTINE_READ));
     }
 
     private const string SELECT ='SELECT q.*, m.public_id AS mailbox_public_id, m.address AS mailbox_address, m.store_id AS mailbox_store_id,'

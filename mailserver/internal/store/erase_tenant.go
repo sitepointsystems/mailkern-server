@@ -289,6 +289,7 @@ func (s *Store) FinishTenantErasure(tenant string) error {
 		if err := s.fs.Rename(live, gone); err != nil {
 			return fmt.Errorf("store: %w", err)
 		}
+		s.forgetHeld(tenant) // #1549: its held files are gone with it
 		if err := s.fs.SyncDir(tenants); err != nil {
 			return fmt.Errorf("store: %w", err)
 		}
@@ -319,6 +320,7 @@ func (s *Store) FinishTenantErasure(tenant string) error {
 			delete(s.handles, mb)
 		}
 	}
+	s.forgetTenantUsage(tenant) // #1550: none of its mailboxes is left
 	s.handlesMu.Unlock()
 	e.Done = s.now().UTC().Truncate(time.Second)
 	e.Counts.Seconds = e.Done.Sub(e.Since).Seconds()

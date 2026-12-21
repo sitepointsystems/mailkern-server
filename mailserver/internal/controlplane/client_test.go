@@ -439,6 +439,68 @@ func TestDirectory(t *testing.T) {
 	}
 }
 
+// #1553: while the control plane is down, a domain it said is ours in the last hour stays 451 (RecipientTempFail);
+// any other domain is RecipientUnreachable, which a mailbox's submission with the outbound spool takes as outside.
+func TestDirectoryUnreachableDomains(t *testing.T) {
+	f, c := newFake(t)
+	d := NewDirectory(c)
+	// mail.example.com is seen as ours through an unknown recipient (the domain is local), other.example.org is not
+	if got := d.Lookup(ctx, smtpd.Path{Local: "nobody", Domain: "mail.example.com"}); got != smtpd.RecipientUnknown {
+		t.Fatal(got)
+	}
+	if got := d.Lookup(ctx, smtpd.Path{Local: "one", Domain: "other.example.org"}); got != smtpd.RecipientNotLocal {
+		t.Fatal(got)
+	}
+	f.setDown(true)
+	f.advance(negativeFresh) // the cached "not local" answer for one@other.example.org is no longer fresh
+	for _, tc := range []struct {
+		p    smtpd.Path
+		want smtpd.RecipientVerdict
+	}{
+		{smtpd.Path{Local: "new", Domain: "Mail.Example.com"}, smtpd.RecipientTempFail},
+		{smtpd.Path{Local: "one", Domain: "other.example.org"}, smtpd.RecipientUnreachable},
+		{smtpd.Path{Local: "one", Domain: "never.example.net"}, smtpd.RecipientUnreachable},
+		{smtpd.Path{Local: "Postmaster", Postmaster: true}, smtpd.RecipientTempFail},
+	} {
+		if got := d.Lookup(ctx, tc.p); got != tc.want {
+			t.Fatalf("%v: %v, want %v", tc.p, got, tc.want)
+		}
+	}
+	// an hour later the domain is no longer known as ours: unreachable too
+	f.advance(staleMax)
+	if got := d.Lookup(ctx, smtpd.Path{Local: "new", Domain: "mail.example.com"}); got != smtpd.RecipientUnreachable {
+		t.Fatal(got)
+	}
+	// a mailbox's answer and a domain's answer mark the domain as well
+	f.setDown(false)
+	c.Recipient(ctx, "one@mail.example.com")
+	f.setDown(true)
+	f.advance(recipientFresh)
+	if !c.SeenLocal("MAIL.example.com") {
+		t.Fatal("a mailbox's answer did not mark its domain")
+	}
+	if c.SeenLocal("other.example.org") || c.SeenLocal("") {
+		t.Fatal("a domain that is not ours counts as seen")
+	}
+}
+
+func TestSeenDomainsCap(t *testing.T) {
+	var s seenDomains
+	at := time.Date(2026, 12, 21, 4, 0, 0, 0, time.UTC)
+	for i := 0; i < MaxEntries; i++ {
+		s.mark("d"+strconv.Itoa(i)+".example", at)
+	}
+	s.mark("new.example", at.Add(time.Minute))
+	if !s.seen("new.example", at.Add(time.Minute)) || len(s.at) != 1 {
+		t.Fatalf("a full map was not emptied for the new domain: %d", len(s.at))
+	}
+	s.mark("again.example", at.Add(time.Minute))
+	s.forget("again.example")
+	if s.seen("again.example", at.Add(time.Minute)) {
+		t.Fatal("forgotten domain still seen")
+	}
+}
+
 func TestCacheCap(t *testing.T) {
 	c := newCache[int](3)
 	at := time.Date(2026, 12, 5, 20, 0, 0, 0, time.UTC)
@@ -514,6 +576,82 @@ func TestTheSpamPolicyDecodes(t *testing.T) {
 			continue
 		}
 		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
+// The tenant's quarantine cap in the recipients answer (#1549): 1 MiB to 1 TiB; absent from an older control plane
+// is no cap; the backstop is 1.5 times it.
+func TestTheQuarantineCapDecodes(t *testing.T) {
+	m, err := DecodeMailbox(fixture(t, "mailbox.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.QuarantineCapBytes != 1<<30 || m.QuarantineBackstop() != 3<<29 {
+		t.Fatalf("%d %d", m.QuarantineCapBytes, m.QuarantineBackstop())
+	}
+	base := string(fixture(t, "mailbox.json"))
+	field := `,
+  "quarantine_cap_bytes": 1073741824`
+	if !strings.Contains(base, field) {
+		t.Fatal("the fixture has no quarantine_cap_bytes")
+	}
+	if m, err := DecodeMailbox([]byte(strings.Replace(base, field, "", 1))); err != nil || m.QuarantineCapBytes != 0 || m.QuarantineBackstop() != 0 {
+		t.Fatalf("without the field: %d %v", m.QuarantineCapBytes, err)
+	}
+	for _, bad := range []string{"0", "1048575", "1099511627777", `"1073741824"`, "1.5"} {
+		if _, err := DecodeMailbox([]byte(strings.Replace(base, "1073741824", bad, 1))); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
+// #1553: the mailbox's own hourly send limit, for the outbound spool's local cap; absent (an older control plane) is
+// 0, none known, and a value out of range makes the answer unusable.
+func TestTheSendLimitHourDecodes(t *testing.T) {
+	base := string(fixture(t, "mailbox.json"))
+	field := `,
+  "send_limit_hour": 500`
+	if !strings.Contains(base, field) {
+		t.Fatal("the fixture has no send_limit_hour")
+	}
+	if m, err := DecodeMailbox([]byte(base)); err != nil || m.SendLimitHour != 500 {
+		t.Fatalf("%d %v", m.SendLimitHour, err)
+	}
+	if m, err := DecodeMailbox([]byte(strings.Replace(base, field, "", 1))); err != nil || m.SendLimitHour != 0 {
+		t.Fatalf("without the field: %d %v", m.SendLimitHour, err)
+	}
+	for _, bad := range []string{"0", "10001", `"500"`, "1.5", "-1"} {
+		if _, err := DecodeMailbox([]byte(strings.Replace(base, `"send_limit_hour": 500`, `"send_limit_hour": `+bad, 1))); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
+// #1550: the tenant's storage cap in the recipients answer; absent (an older control plane) or 0 is no cap, and a
+// value out of range makes the answer unusable.
+func TestTheTenantStorageCapDecodes(t *testing.T) {
+	base := string(fixture(t, "mailbox.json"))
+	field := `"tenant_storage": {"bytes": 0, "messages": 0}`
+	if !strings.Contains(base, field) {
+		t.Fatal("the fixture has no tenant_storage")
+	}
+	m, err := DecodeMailbox([]byte(strings.Replace(base, field, `"tenant_storage": {"bytes": 52428800, "messages": 1000}`, 1)))
+	if err != nil || m.TenantStorage.Bytes != 50<<20 || m.TenantStorage.Messages != 1000 {
+		t.Fatalf("%+v %v", m.TenantStorage, err)
+	}
+	absent := strings.Replace(base, ",\n  "+field, "", 1)
+	if absent == base {
+		t.Fatal("tenant_storage is not the fixture's last field")
+	}
+	for name, doc := range map[string]string{"zero": base, "absent": absent, "null": strings.Replace(base, field, `"tenant_storage": null`, 1)} {
+		if m, err := DecodeMailbox([]byte(doc)); err != nil || m.TenantStorage.Bytes != 0 || m.TenantStorage.Messages != 0 {
+			t.Fatalf("%s: %+v %v", name, m.TenantStorage, err)
+		}
+	}
+	for _, bad := range []string{`{"bytes": -1, "messages": 0}`, `{"bytes": 1125899906842625, "messages": 0}`, `{"bytes": 0, "messages": 1000000001}`, `{"bytes": "1", "messages": 0}`} {
+		if _, err := DecodeMailbox([]byte(strings.Replace(base, field, `"tenant_storage": `+bad, 1))); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("%s: %v", bad, err)
 		}
 	}
@@ -645,7 +783,8 @@ func FuzzDecodeMailbox(f *testing.F) {
 		}
 		if !m.Store.Valid() || m.Quota.Bytes < 0 || m.Quota.Bytes > maxQuotaBytes || m.Quota.Messages < 0 || m.Quota.Messages > maxQuotaMessages ||
 			!strings.Contains(m.Address, "@") || len(m.Address) > maxAddress || m.Spam.Validate() != nil || spam.CheckLists(m.Lists) != nil ||
-			checkAliases(m.Aliases) != nil || !validSent(m.VirusSent) || m.VirusSent.Scan && m.Virus.Action == "" {
+			checkAliases(m.Aliases) != nil || !validSent(m.VirusSent) || m.VirusSent.Scan && m.Virus.Action == "" ||
+			m.TenantStorage.Bytes < 0 || m.TenantStorage.Bytes > maxStorageCapBytes || m.TenantStorage.Messages < 0 || m.TenantStorage.Messages > maxStorageCapMessages {
 			t.Fatalf("%+v", m)
 		}
 		for _, p := range m.Protocols {

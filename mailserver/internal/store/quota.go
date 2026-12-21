@@ -22,6 +22,10 @@ type Quota struct {
 	// them; empty for a mailbox on its own. A member not open yet is opened by the check that needs it, unless it
 	// has never been made (it holds nothing then) or is being removed (its room is given back).
 	Pool []Mailbox
+	// TenantBytes and TenantMessages are the mailbox's tenant's cap on all its mail (#1550); 0 has no limit. They are
+	// checked against the tenant's counter (tenant_usage.go), not by adding up the tenant's mailboxes.
+	TenantBytes    int64
+	TenantMessages int
 }
 
 // QuotaSource gives each mailbox's quota: the mailbox file now, the control plane later.
@@ -84,6 +88,9 @@ func (h *Handle) poolUsage(q Quota) (bytes, messages int64) {
 // within reports whether that much more mail stays within q, the pool's other members included. The caller holds
 // h.mu.
 func (h *Handle) within(q Quota, bytes int64, messages int) bool {
+	if !h.withinTenant(Quota{Bytes: q.TenantBytes, Messages: q.TenantMessages}, bytes, messages) {
+		return false // #1550: the tenant's cap, whatever room the mailbox has
+	}
 	if q.Bytes <= 0 && q.Messages <= 0 {
 		return true
 	}

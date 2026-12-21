@@ -125,6 +125,9 @@ final class TenantService
             throw Failure::conflict('deleted', 'This tenant is deleted. Restore it before creating tenants in it.');
         }
         $clean = TenantRules::forCreate($input);
+        if (isset($clean['limits'])) {
+            $clean['limits'] = self::keepStorageCap($input, self::keepQuarantineCap($actor, $input, $clean['limits'], null), null);
+        }
         return $this->db->transaction(function () use ($actor, $parent, $clean): Tenant {
             $child = $this->tenants->create(['parent_tenant_id' => $parent->id, 'name' => $clean['name'], 'status' => $clean['status'] ?? 'active', 'limits' => $clean['limits'] ?? null, 'retention' => $clean['retention'] ?? null, 'soft_bounces' => $clean['soft_bounces'] ?? null], $actor);
             $this->audit->record($actor, $child->id, 'tenant.created', 'tenant', $child->publicId, ['name' => $child->name]);
@@ -236,13 +239,16 @@ final class TenantService
             throw Failure::preconditionRequired('version_required', 'Send the version you edited (If-Match header with the ETag) so a concurrent change is not overwritten.');
         }
         $clean = TenantRules::forUpdate($input);
-        return $this->db->transaction(function () use ($actor, $tenant, $version, $clean, $parent): Tenant {
+        return $this->db->transaction(function () use ($actor, $tenant, $version, $clean, $parent, $input): Tenant {
             $current = $this->tenants->lock($tenant->id) ?? throw Failure::notFound('tenant');
             if ($current->isDeleted()) {
                 throw Failure::conflict('deleted', 'This tenant is deleted. Restore it before editing it.');
             }
             if ($current->version !== $version) {
                 throw Failure::preconditionFailed("The tenant changed since version $version; it is at version {$current->version}. Load it again.");
+            }
+            if (isset($clean['limits'])) {
+                $clean['limits'] = self::keepStorageCap($input, self::keepQuarantineCap($actor, $input, $clean['limits'], $current->quarantineCapBytes()), $current);
             }
             // M8.3: the litigation hold on every mailbox of the tenant, with its own audit event
             // #969: lifted only from a level above whoever placed it, with the tenant's name typed in
@@ -272,6 +278,107 @@ final class TenantService
                 $detail['status'] = $clean['status'];
             }
             $this->record($actor, $current, 'updated', $detail, $parent);
+            return $this->tenants->byId($current->id) ?? throw Failure::notFound('tenant');
+        });
+    }
+
+    /**
+     * The quarantine's cap (#1549) protects the platform's disk: only operators set it. Anyone else (a parent on its
+     * child) keeps the value that is there; sending a different one is refused. Leaving it out keeps it, for everyone,
+     * so the child form's other limits can be saved without it.
+     *
+     * @param array<string, mixed> $input
+     * @return string the limits JSON to store
+     */
+    private static function keepQuarantineCap(Actor $actor, array $input, string $limits, ?int $current): string
+    {
+        /** @var array<string, mixed> $clean */
+        $clean = json_decode($limits, true, 4, JSON_THROW_ON_ERROR);
+        $given = is_array($input['limits'] ?? null) && array_key_exists('quarantine_bytes', $input['limits']);
+        if ($given && $actor->operator) {
+            return $limits;
+        }
+        if ($given && $clean['quarantine_bytes'] !== $current) {
+            throw Failure::forbidden('operator_required', 'Only platform operators can set the quarantine cap.');
+        }
+        $clean['quarantine_bytes'] = $current; // left out (any form but the operators' tenant form): kept
+        return json_encode($clean, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * The mail storage cap (#1550) is set like the daily limit: by operators on any tenant and by a parent on its
+     * children (a child's own people cannot reach tenants.update). Leaving a key out keeps it, as the quarantine cap's
+     * does, so an older client that sends daily_messages only never wipes a cap.
+     *
+     * @param array<string, mixed> $input
+     * @return string the limits JSON to store
+     */
+    private static function keepStorageCap(array $input, string $limits, ?Tenant $current): string
+    {
+        /** @var array<string, mixed> $clean */
+        $clean = json_decode($limits, true, 4, JSON_THROW_ON_ERROR);
+        $given = is_array($input['limits'] ?? null) ? $input['limits'] : [];
+        foreach (['mail_storage_bytes' => $current?->storageCapBytes(), 'mail_storage_messages' => $current?->storageCapMessages()] as $key => $was) {
+            if (!array_key_exists($key, $given)) {
+                $clean[$key] = $was;
+            }
+        }
+        return json_encode($clean, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * The tenant as its owners see it for the default mailbox quota and the storage cap (#1550, the Mail defaults
+     * card and the mailbox create form): mailboxes:read, as tenants.get is for operators only.
+     */
+    public function mailDefaults(Actor $actor, string $tenantPublicId): Tenant
+    {
+        $tenant = $this->tenants->find($tenantPublicId) ?? throw Failure::notFound('tenant');
+        Access::requireTenant($actor, $tenant->id, 'tenant');
+        Access::requireScope($actor, Scope::MAILBOXES_READ, $tenant->id);
+        return $tenant;
+    }
+
+    /**
+     * The tenant's default mailbox quota (#1550, decision Q3), set by its owners (mailboxes:write): copied into each
+     * mailbox and shared mailbox created without a quota of its own, and never into one that exists. A default above
+     * the tenant's cap is refused, as it could never be reached.
+     *
+     * @param array<string, mixed> $input {"quota": {"bytes": ?int, "messages": ?int}}; a key left out is kept
+     */
+    public function setMailDefaults(Actor $actor, string $tenantPublicId, array $input): Tenant
+    {
+        $tenant = $this->tenants->find($tenantPublicId) ?? throw Failure::notFound('tenant');
+        Access::requireTenant($actor, $tenant->id, 'tenant');
+        Access::requireScope($actor, Scope::MAILBOXES_WRITE, $tenant->id);
+        $clean = TenantRules::forMailDefaults($input);
+        return $this->db->transaction(function () use ($actor, $tenant, $clean): Tenant {
+            $current = $this->tenants->lock($tenant->id) ?? throw Failure::notFound('tenant');
+            if ($current->isDeleted()) {
+                throw Failure::conflict('deleted', 'This tenant is deleted. Restore it before editing it.');
+            }
+            $set = [];
+            $detail = [];
+            foreach (['mail_default_quota_bytes' => $current->mailDefaultQuotaBytes, 'mail_default_quota_messages' => $current->mailDefaultQuotaMessages] as $column => $was) {
+                if (array_key_exists($column, $clean) && $clean[$column] !== $was) {
+                    $set[$column] = $clean[$column];
+                    $detail[substr($column, strlen('mail_default_quota_'))] = ['from' => $was, 'to' => $clean[$column]];
+                }
+            }
+            $bytes = array_key_exists('mail_default_quota_bytes', $clean) ? $clean['mail_default_quota_bytes'] : $current->mailDefaultQuotaBytes;
+            $messages = array_key_exists('mail_default_quota_messages', $clean) ? $clean['mail_default_quota_messages'] : $current->mailDefaultQuotaMessages;
+            if ($bytes !== null && $current->storageCapBytes() !== null && $bytes > $current->storageCapBytes()) {
+                throw Failure::field('/quota/bytes', 'above_tenant_cap', "The default quota cannot be above the tenant's mail storage cap (" . number_format($current->storageCapBytes()) . ' bytes).');
+            }
+            if ($messages !== null && $current->storageCapMessages() !== null && $messages > $current->storageCapMessages()) {
+                throw Failure::field('/quota/messages', 'above_tenant_cap', "The default quota cannot be above the tenant's cap on stored messages (" . number_format($current->storageCapMessages()) . ').');
+            }
+            if ($set === []) {
+                return $current;
+            }
+            if (!$this->tenants->update($current->id, $current->version, $set)) {
+                throw Failure::preconditionFailed('The tenant changed while you saved. Load it again.');
+            }
+            $this->audit->record($actor, $current->id, 'tenant.mail_defaults_changed', 'tenant', $current->publicId, ['quota' => $detail]);
             return $this->tenants->byId($current->id) ?? throw Failure::notFound('tenant');
         });
     }

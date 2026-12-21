@@ -124,6 +124,8 @@ type Submitter interface {
 type SubmitOutcome struct {
 	TraceID         string
 	Local, Outbound []string
+	// Spooled: the outside recipients' part waits in the outbound spool until the sending path answers (#1553).
+	Spooled bool
 }
 
 // SubmitRefusal is a message not sent: Recipients names the recipients refused, with the SMTP reply each had;
@@ -830,6 +832,10 @@ func (c *call) createSubmission(m *mailAcct, obj map[string]json.RawMessage) (su
 	reply := "250 2.0.0 Ok: queued as " + out.TraceID
 	for _, r := range out.Local {
 		sub.status[r] = deliveryStatus{SMTPReply: reply, Delivered: "queued", Displayed: "unknown"}
+	}
+	if out.Spooled {
+		// the sending path did not answer: the outside part waits in mk-mail's outbound spool (#1553), still pending
+		reply = "250 2.0.0 Queued; it is sent when the sending service answers; queued as " + out.TraceID
 	}
 	for _, r := range out.Outbound {
 		sub.status[r] = deliveryStatus{SMTPReply: reply, Delivered: "queued", Displayed: "unknown"}

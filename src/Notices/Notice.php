@@ -19,7 +19,12 @@ use Mailkern\Kernel\Time;
 final readonly class Notice
 {
     public const string PREFIX = 'ntc';
-    public const array KINDS = ['webhook_endpoint_disabled'];
+    public const array KINDS = ['webhook_endpoint_disabled', self::STORAGE_HIGH, self::STORAGE_FULL];
+    /** The tenant's mail storage at 90 % and at 100 % of its cap (#1550); their subject is the tenant. */
+    public const string STORAGE_HIGH = 'mail_storage_high';
+    public const string STORAGE_FULL = 'mail_storage_full';
+    public const array STORAGE_KINDS = [self::STORAGE_HIGH, self::STORAGE_FULL];
+    public const string SUBJECT_TENANT = 'tenant';
     public const array STATES = ['open', 'dismissed', 'resolved'];
     public const array EMAIL_STATES = ['pending', 'sent', 'skipped'];
 

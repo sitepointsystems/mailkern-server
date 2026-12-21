@@ -534,6 +534,7 @@ final class ResourcePages
      */
     private function withOptions(UiContext $ctx, array $params, array $fields, array $values): array
     {
+        $fields = $this->withDefaultQuota($ctx, $params, $fields);
         foreach ($fields as $i => $field) {
             if (!isset($field['options_from']) || !is_array($field['options_from'])) {
                 continue;
@@ -558,6 +559,41 @@ final class ResourcePages
             if ($options === []) {
                 $fields[$i]['none'] = (string) ($from['none'] ?? 'Nothing to choose from yet.');
             }
+        }
+        return $fields;
+    }
+
+    /**
+     * The quota fields of a mailbox's or shared mailbox's create form (#1550): what a new one gets when they are left
+     * empty, the tenant's default quota (tenants.mail_defaults_get), as their placeholder and in their help. Without
+     * a default, or when it cannot be read, they keep their own help.
+     *
+     * @param array<string, string> $params
+     * @param list<array<string, mixed>> $fields
+     * @return list<array<string, mixed>>
+     */
+    private function withDefaultQuota(UiContext $ctx, array $params, array $fields): array
+    {
+        $default = null;
+        foreach ($fields as $i => $field) {
+            if (!isset($field['default_quota']) || !isset($params['tenant'])) {
+                continue;
+            }
+            if ($default === null) {
+                $read = $ctx->call('tenants.mail_defaults_get', ['tenant' => $params['tenant']]);
+                $default = $read->ok() ? (array) ($read->body['mail_default_quota'] ?? []) : [];
+            }
+            $value = $default[(string) $field['default_quota']] ?? null;
+            if (!is_int($value) || $value <= 0) {
+                $fields[$i]['help'] = $field['default_quota'] === 'bytes'
+                    ? 'Empty for no limit: this tenant has no default quota. 1073741824 is 1 GiB; at most 1 TiB.'
+                    : 'Empty for no limit: this tenant has no default. At most 10,000,000.';
+                continue;
+            }
+            $fields[$i]['placeholder'] = number_format($value) . ' (the default)';
+            $fields[$i]['help'] = $field['default_quota'] === 'bytes'
+                ? 'Empty for this tenant\'s default quota, ' . number_format($value) . ' bytes (' . View::bytes($value) . '). 1073741824 is 1 GiB; at most 1 TiB.'
+                : 'Empty for this tenant\'s default, ' . number_format($value) . ' messages. At most 10,000,000.';
         }
         return $fields;
     }

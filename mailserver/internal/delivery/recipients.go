@@ -67,6 +67,9 @@ func (r *Recipients) Lookup(ctx context.Context, p smtpd.Path) smtpd.RecipientVe
 		return smtpd.RecipientTempFail
 	}
 	if !h.Fits(1) {
+		if h.TenantFull(1) {
+			return smtpd.RecipientStorageFull // #1550: tenant_storage_full, told apart from a full mailbox
+		}
 		return smtpd.RecipientOverQuota
 	}
 	return smtpd.RecipientAccept
@@ -88,6 +91,21 @@ func (r *Recipients) VirusPolicy(ctx context.Context, p smtpd.Path) (scan.Policy
 		return d.VirusPolicy(ctx, p)
 	}
 	return scan.Policy{}, false
+}
+
+// QuarantineFull tells whether the recipient's tenant's quarantine is past its backstop (#1549,
+// smtpd.QuarantineBackstop): 1.5 times the cap the directory last gave, against the store's held total. A recipient
+// the directory cannot place, or a directory without caps, is never full.
+func (r *Recipients) QuarantineFull(_ context.Context, p smtpd.Path) bool {
+	caps, ok := r.dir.(QuarantineCaps)
+	if !ok {
+		return false
+	}
+	mb, ok := r.dir.Resolve(p.Address())
+	if !ok {
+		return false
+	}
+	return QuarantineFull(r.store, mb.Tenant, caps.QuarantineCap(mb.Tenant))
 }
 
 // SenderVirusPolicy is the policy for the mail a mailbox sends when the directory knows it (V4): the submission

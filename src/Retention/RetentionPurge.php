@@ -173,6 +173,8 @@ final class RetentionPurge
 
         // 6. Held messages past quarantine_days (M6.3): the mail server deletes each, the row says expired.
         $counts['quarantine_expired'] = $this->quarantine?->expire($tenant, $retention['quarantine_days'], $now) ?? 0;
+        // 7. Held messages above the tenant's quarantine cap (#1549): the oldest are evicted the same way.
+        $counts['quarantine_evicted'] = $this->quarantine?->trim($tenant) ?? 0;
 
         if (array_sum($counts) > 0) {
             $this->audit->record(Actor::system(), $tenant->id, 'tenant.retention_purged', 'tenant', $tenant->publicId, $counts + [

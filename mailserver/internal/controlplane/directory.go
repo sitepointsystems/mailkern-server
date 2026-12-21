@@ -18,7 +18,9 @@ import (
 // At RCPT (docs/MAILSERVER.md, section 1, "When the control plane is down"):
 //   - a mailbox gets 250, or 451 while its tenant is suspended;
 //   - an unknown address in a local domain 550 5.1.1, another domain "not local";
-//   - a control plane that does not answer 451 4.3.0, never a 550, unless the mailbox was seen in the last hour.
+//   - a control plane that does not answer 451 4.3.0, never a 550, unless the mailbox was seen in the last hour;
+//     when its domain was not seen as ours in that hour either, the verdict is RecipientUnreachable, which a
+//     mailbox's submission with the outbound spool takes as outside mail (#1553) and everything else as 451.
 //
 // The bare <Postmaster> gets 451 4.3.0 until aliases name a postmaster (the aliases slice); postmaster@ a domain is
 // looked up like any address.
@@ -27,11 +29,21 @@ type Directory struct {
 
 	mu     sync.Mutex
 	quotas map[store.Mailbox]store.Quota
+	// caps are each tenant's quarantine cap from its mailboxes' last answer (#1549), by tenant store id
+	caps map[string]int64
 }
 
 // NewDirectory wraps the client.
 func NewDirectory(c *Client) *Directory {
-	return &Directory{client: c, quotas: map[store.Mailbox]store.Quota{}}
+	return &Directory{client: c, quotas: map[store.Mailbox]store.Quota{}, caps: map[string]int64{}}
+}
+
+// QuarantineCap is the tenant's quarantine cap from its mailboxes' last answer (#1549); 0, no cap, before the first
+// or from a control plane that does not send one.
+func (d *Directory) QuarantineCap(tenant string) int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.caps[tenant]
 }
 
 // Client is the underlying client, for logins.
@@ -43,8 +55,12 @@ func (d *Directory) recipient(ctx context.Context, address string) (Mailbox, err
 		d.mu.Lock()
 		if len(d.quotas) >= MaxEntries {
 			clear(d.quotas) // filled again by the next lookups; a quota is always looked up before it is needed
+			clear(d.caps)
 		}
-		d.quotas[m.Store] = m.Quota
+		q := m.Quota
+		q.TenantBytes, q.TenantMessages = m.TenantStorage.Bytes, m.TenantStorage.Messages // #1550: the tenant's cap
+		d.quotas[m.Store] = q
+		d.caps[m.Store.Tenant] = m.QuarantineCapBytes
 		d.mu.Unlock()
 	}
 	return m, err
@@ -68,6 +84,10 @@ func (d *Directory) Lookup(ctx context.Context, p smtpd.Path) smtpd.RecipientVer
 		return smtpd.RecipientNotLocal
 	case errors.Is(err, ErrUnknownRecipient):
 		return smtpd.RecipientUnknown
+	case !d.client.SeenLocal(p.Domain):
+		// #1553: the control plane does not answer and the domain was not ours in the last hour; a mailbox's
+		// submission may count it as outside and spool it, port 25 still says 451
+		return smtpd.RecipientUnreachable
 	}
 	return smtpd.RecipientTempFail
 }

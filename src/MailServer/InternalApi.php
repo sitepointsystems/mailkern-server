@@ -509,10 +509,23 @@ final class InternalApi
         if (preg_match('/^tr_[A-Z2-7]{26}\.[1-9][0-9]{0,6}$/', $trace) !== 1) {
             return Problem::response(400, 'bad_envelope', 'Bad envelope', 'Mailkern-Trace-Id must be a message trace id.');
         }
-        if (($account === '') === ($apiKey === '') || strlen($account) > 254 || strlen($apiKey) > 64 || $from === '' || strlen($from) > 254 || $rcpt === '' || strlen($rcpt) > 13000) {
+        $bounce = trim((string) $r->header('mailkern-bounce'));
+        if ($bounce !== '' && $bounce !== '1') {
+            return Problem::response(400, 'bad_envelope', 'Bad envelope', 'Mailkern-Bounce is 1 or absent.');
+        }
+        // A bounce (#1547) comes from the null sender, so its Mail-From may be empty, and only then.
+        $fromOk = $bounce === '1' ? $from === '' && $account !== '' : $from !== '';
+        if (($account === '') === ($apiKey === '') || strlen($account) > 254 || strlen($apiKey) > 64 || !$fromOk || strlen($from) > 254 || $rcpt === '' || strlen($rcpt) > 13000) {
             return Problem::response(400, 'bad_envelope', 'Bad envelope', 'One of Mailkern-Account and Mailkern-Api-Key, and Mailkern-Mail-From and Mailkern-Rcpt-To, are required.');
         }
         $to = array_values(array_filter(array_map('trim', explode(',', $rcpt)), static fn (string $a): bool => $a !== ''));
+        $spooledAt = $this->spooledAt((string) $r->header('mailkern-spooled-at'));
+        if ($spooledAt === false) {
+            return Problem::response(422, 'invalid_spooled_at', 'Invalid spooled time', 'Mailkern-Spooled-At must be an RFC 3339 time within the last 7 days.');
+        }
+        if ($bounce === '1') {
+            return $this->outboundBounce($account, $to, $r->body, Message::TRACE_KEY_PREFIX . $trace);
+        }
         if ($apiKey !== '') {
             return $this->outboundForKey($apiKey, $from, $to, $r->body, Message::TRACE_KEY_PREFIX . $trace);
         }
@@ -540,15 +553,41 @@ final class InternalApi
         // The mailbox's send limits and pause (M2.6) are checked and counted in the same transaction as the send, so a
         // send that fails takes its count back; a refusal commits the pause or the hour's flag it wrote. A repeated
         // call (the same trace id) was counted the first time. A message sent as an alias counts as the mailbox's.
-        $sent = $this->db->transaction(function () use ($actor, $mailbox, $from, $to, $r, $key): array|SendRefusal {
+        $sent = $this->db->transaction(function () use ($actor, $mailbox, $from, $to, $r, $key, $spooledAt): array|SendRefusal {
             $repeat = $this->db->value('SELECT id FROM message_bodies WHERE tenant_id = ? AND idempotency_key = ?', [$mailbox->tenantId, $key]) !== null;
             $refusal = $repeat ? null : $this->limits->take($mailbox->id, $mailbox->tenantId, $to);
-            return $refusal ?? $this->messages->sendFromMailbox($actor, ['from' => $from, 'to' => $to, 'raw' => $r->body], $key);
+            return $refusal ?? $this->messages->sendFromMailbox($actor, ['from' => $from, 'to' => $to, 'raw' => $r->body] + ($spooledAt === null ? [] : ['spooled_at' => $spooledAt]), $key);
         });
         if ($sent instanceof SendRefusal) {
             return Problem::response($sent->status(), $sent->code, $sent->code === SendRefusal::PAUSED ? 'Paused for sending' : 'Send limit reached', $sent->detail);
         }
         return self::outboundAnswer($sent);
+    }
+
+    /**
+     * Mailkern-Spooled-At (#1553): when a message that waited in mk-mail's outbound spool was submitted, as UTC
+     * Y-m-d\TH:i:s\Z; null when the header is absent, false when it is not an RFC 3339 time, more than 7 days old (the
+     * spool's longest wait) or more than 5 minutes ahead.
+     */
+    private function spooledAt(string $header): string|false|null
+    {
+        $header = trim($header);
+        if ($header === '') {
+            return null;
+        }
+        if (strlen($header) > 32 || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/', $header) !== 1) {
+            return false;
+        }
+        try {
+            $at = (new \DateTimeImmutable($header))->setTimezone(new \DateTimeZone('UTC'));
+            $now = new \DateTimeImmutable($this->db->now(), new \DateTimeZone('UTC'));
+        } catch (\Exception) {
+            return false;
+        }
+        if ($at < $now->modify('-7 days') || $at > $now->modify('+5 minutes')) {
+            return false;
+        }
+        return $at->format('Y-m-d\TH:i:s\Z');
     }
 
     /**
@@ -582,6 +621,24 @@ final class InternalApi
             throw Failure::forbidden('sender_not_allowed', 'This API key is deleted or expired, or may not send by SMTP.');
         }
         return self::outboundAnswer($this->smtp->submit($actor, ['from' => $from, 'to' => $to, 'raw' => $raw], $idempotencyKey));
+    }
+
+    /**
+     * A delivery status notification for mail that waited past its deadline in mk-mail's inbound spool (#1547): the
+     * account is the mailbox that stayed full, whose tenant sends it. The mailbox may be paused and need not use SMTP
+     * (the mail is not its own), and its send limits are neither asked nor counted; its tenant must be live. It goes
+     * out from MAILER-DAEMON at the mailbox's mail domain, as the system (MessageService::sendBounce).
+     *
+     * @param list<string> $to
+     */
+    private function outboundBounce(string $account, array $to, string $raw, string $idempotencyKey): Response
+    {
+        $mailbox = $this->directory->mailbox($account);
+        if ($mailbox === null || !$mailbox->tenantActive) {
+            throw Failure::forbidden('sender_not_allowed', $mailbox === null ? 'There is no such mailbox.' : 'The tenant of this mailbox is suspended.');
+        }
+        $from = 'mailer-daemon@' . strtolower(substr($mailbox->address, (int) strrpos($mailbox->address, '@') + 1));
+        return self::outboundAnswer($this->messages->sendBounce($mailbox->tenantPublicId, ['from' => $from, 'to' => $to, 'raw' => $raw], $idempotencyKey));
     }
 
     /** @param array{submission_id: string, created: bool, messages: list<\Mailkern\Messages\Message>} $sent */

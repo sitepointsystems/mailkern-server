@@ -60,6 +60,12 @@ final readonly class Mailbox
         public array $aliases = [],
         /** A shared mailbox (M8.2b): it receives mail and its members reach it, but it never logs in itself. */
         public bool $shared = false,
+        /** The tenant's quarantine cap in bytes (#1549): its own, else the platform default; mk-mail's backstop. */
+        public int $quarantineCapBytes = \Mailkern\Tenants\Tenant::QUARANTINE_CAP_DEFAULT,
+        /** @var array{bytes: int, messages: int} the tenant's mail storage cap (#1550); 0: no cap */
+        public array $tenantStorage = ['bytes' => 0, 'messages' => 0],
+        /** The mailbox's own hourly send limit (#1553): mk-mail's outbound spool caps what it keeps at the lower of it and 100. */
+        public int $sendLimitHour = SendLimits::DEFAULT_PER_HOUR,
     ) {
     }
 
@@ -70,7 +76,7 @@ final readonly class Mailbox
     public function withAddress(string $address): self
     {
         return new self($this->id, $this->publicId, $this->tenantId, $this->tenantPublicId, $this->tenantStoreId, $address, $this->storeId,
-            $this->quotaBytes, $this->quotaMessages, $this->protocols, $this->state, $this->tenantActive, $this->spamPolicy, $this->senderRules, $this->aliases, $this->shared);
+            $this->quotaBytes, $this->quotaMessages, $this->protocols, $this->state, $this->tenantActive, $this->spamPolicy, $this->senderRules, $this->aliases, $this->shared, $this->quarantineCapBytes, $this->tenantStorage, $this->sendLimitHour);
     }
 
     /** Whether the mailbox may send as the address (M5.2b): its own, or one of its live aliases. */
@@ -97,6 +103,9 @@ final readonly class Mailbox
             'virus_policy' => $this->spamPolicy->virusToInternal(),
             'sender_rules' => $this->senderRules,
             'aliases' => $this->aliases,
+            'quarantine_cap_bytes' => $this->quarantineCapBytes,
+            'tenant_storage' => $this->tenantStorage,
+            'send_limit_hour' => $this->sendLimitHour,
         ];
     }
 }

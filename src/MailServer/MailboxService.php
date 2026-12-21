@@ -90,14 +90,15 @@ final class MailboxService
             $perHour = $clean['send_limit_hour'] ?? SendLimits::DEFAULT_PER_HOUR;
             $perDay = $clean['send_limit_day'] ?? SendLimits::DEFAULT_PER_DAY;
             self::checkLimits($perHour, $perDay);
+            $quota = TenantQuota::atCreate($tenant, $clean); // #1550: the tenant's default when none is given
             $created = $this->mailboxes->create([
                 'mail_domain_id' => $domain->id,
                 'local_part' => $clean['local_part'],
                 'address' => $clean['address'],
                 'store_id' => MailDirectory::storeId(),
                 'password_hash' => $hash,
-                'quota_bytes' => $clean['quota_bytes'] ?? null,
-                'quota_messages' => $clean['quota_messages'] ?? null,
+                'quota_bytes' => $quota['quota_bytes'],
+                'quota_messages' => $quota['quota_messages'],
                 'protocols' => self::protocolSet($protocols),
                 'state' => $clean['state'] ?? 'active',
                 'send_limit_hour' => $perHour,
@@ -179,6 +180,7 @@ final class MailboxService
         $found = $this->mailboxes->find($publicId, $tenant->id) ?? throw Failure::notFound('mailbox');
         $offered = $this->offeredProtocols();
         $clean = MailRules::forMailboxUpdate($input, $found->address, $tenant->name, $offered);
+        TenantQuota::refuseAboveCap($tenant, $clean['quota_bytes'] ?? null, $clean['quota_messages'] ?? null); // #1550
         $hash = isset($clean['password']) ? password_hash($clean['password'], PASSWORD_ARGON2ID) : null;
         unset($clean['password']);
         return $this->db->transaction(function () use ($actor, $tenant, $found, $version, $clean, $hash, $offered): MailboxRecord {

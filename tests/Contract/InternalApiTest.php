@@ -733,6 +733,57 @@ final class InternalApiTest extends AppTestCase
     }
 
     /**
+     * #1553: a message that waited in mk-mail's outbound spool says when the mailbox submitted it. The ledger's queued
+     * event and the audit record that time; a repeat of the trace id with the header stores nothing new; a header that
+     * is not a time, older than 7 days or ahead is a 422; every refusal of today is unchanged. The mailbox answer
+     * names the mailbox's own hourly send limit for the spool's local cap.
+     */
+    public function testOutboundSpooledAt(): void
+    {
+        $tenant = $this->tenant('Spooled tenant');
+        $this->readyToSend($tenant);
+        $directory = $this->services->mailDirectory();
+        $directory->addDomain($tenant, 'news-published.example', Actor::system());
+        $mailbox = $directory->addMailbox($tenant, 'one@news-published.example', self::MAILBOX_PASSWORD, Actor::system(), 5_000_000, null, ['imap', 'smtp']);
+        $message = "From: one@news-published.example\r\nTo: friend@example.net\r\nSubject: mailkern spooled\r\n\r\nmailkern-body-text\r\n";
+        $now = new \DateTimeImmutable($this->db->now(), new \DateTimeZone('UTC'));
+        $at = $now->modify('-3 hours');
+        $headers = ['Mailkern-Rcpt-To' => 'friend@example.net', 'Mailkern-Spooled-At' => $at->setTimezone(new \DateTimeZone('+01:00'))->format(DATE_RFC3339)];
+
+        $r = $this->outbound($message, $headers);
+        self::assertSame(201, $r->status, $r->body);
+        $this->assertMatches('internalOutbound', 201, $r->body);
+        $want = $at->format('Y-m-d\TH:i:s\Z');
+        $detail = json_decode((string) $this->db->value("SELECT e.detail FROM delivery_events e JOIN messages m ON m.id = e.message_id WHERE m.tenant_id = ? AND e.type = 'queued'", [$tenant->id]), true, 8, JSON_THROW_ON_ERROR);
+        self::assertSame($want, $detail['spooled_at'] ?? null);
+        $audit = json_decode((string) $this->db->value("SELECT detail FROM audit_events WHERE tenant_id = ? AND action = 'messages.submitted'", [$tenant->id]), true, 8, JSON_THROW_ON_ERROR);
+        self::assertSame([$want, 'mailbox'], [$audit['spooled_at'] ?? null, $audit['kind'] ?? null]);
+
+        // handed over again after a crash: the same submission, nothing new
+        $again = $this->outbound($message, $headers);
+        self::assertSame([201, $r->data()['submission_id'], false], [$again->status, $again->data()['submission_id'], $again->data()['created']]);
+        self::assertSame(1, (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ?', [$tenant->id]));
+
+        foreach (['yesterday', '2026-13-01T00:00:00Z', $now->modify('-8 days')->format(DATE_RFC3339), $now->modify('+1 hour')->format(DATE_RFC3339)] as $i => $bad) {
+            $no = $this->outbound($message, ['Mailkern-Spooled-At' => $bad, 'Mailkern-Trace-Id' => 'tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.' . (10 + $i)] + $headers);
+            self::assertSame([422, 'invalid_spooled_at'], [$no->status, $no->data()['code'] ?? null], "$bad: $no->body");
+            $this->assertMatches('internalOutbound', 422, $no->body);
+        }
+        // a paused mailbox is refused as before, spooled or not
+        $this->db->execute("UPDATE mailboxes SET state = 'paused' WHERE id = ?", [$mailbox->id]);
+        $paused = $this->outbound($message, ['Mailkern-Trace-Id' => 'tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.20'] + $headers);
+        self::assertSame([403, 'sender_not_allowed'], [$paused->status, $paused->data()['code'] ?? null], $paused->body);
+        self::assertSame(1, (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ?', [$tenant->id]));
+
+        // the mailbox answer carries its own hourly send limit
+        $this->db->execute("UPDATE mailboxes SET state = 'active', send_limit_hour = 40 WHERE id = ?", [$mailbox->id]);
+        $answer = $this->internal('GET', '/internal/v1/recipients/one@news-published.example');
+        self::assertSame(200, $answer->status, $answer->body);
+        $this->assertMatches('internalRecipient', 200, $answer->body);
+        self::assertSame(40, $answer->data()['send_limit_hour'] ?? null);
+    }
+
+    /**
      * A message a mailbox submitted for other domains (M2.3) goes into the sending path as the mailbox: its domain
      * must be a verified sending domain of the tenant, suppressions apply, and a repeat of the same trace id stores
      * nothing new.
@@ -824,6 +875,66 @@ final class InternalApiTest extends AppTestCase
         $mailboxes->hardDelete($operator, $tenant->publicId, $mailbox->publicId, (string) $preview['confirm_token']);
         self::assertSame(0, (int) $this->db->value("SELECT COUNT(*) FROM messages WHERE created_by_type = 'mailbox' AND created_by_id IS NOT NULL"));
         self::assertSame(['one@news-published.example'], array_values(array_unique(array_map('strval', $this->db->column('SELECT created_by_label FROM messages WHERE tenant_id = ?', [$tenant->id])))));
+    }
+
+    /**
+     * #1547: a bounce for mail that waited past its deadline in mk-mail's spool. With Mailkern-Bounce and an empty
+     * Mail-From it goes out through the full mailbox's tenant from MAILER-DAEMON at its domain, recorded as the
+     * system's, even while the mailbox is paused, and without counting in the mailbox's limits; without the flag an
+     * empty Mail-From stays 400, and a suppressed sender stays suppressed. A hard bounce of it makes no mailbox report.
+     */
+    public function testOutboundBounce(): void
+    {
+        $tenant = $this->tenant('Bounce tenant');
+        $this->readyToSend($tenant);
+        $directory = $this->services->mailDirectory();
+        $directory->addDomain($tenant, 'news-published.example', Actor::system());
+        $mailbox = $directory->addMailbox($tenant, 'one@news-published.example', self::MAILBOX_PASSWORD, Actor::system(), 5_000_000, null, ['imap']);
+        $this->services->suppressionService()->create($this->operatorActor(), $tenant->publicId, ['email' => 'gone@example.org']);
+        $dsn = "From: Mail Delivery System <MAILER-DAEMON@news-published.example>\r\nTo: <friend@example.net>\r\nSubject: Undelivered mail\r\n"
+            . "Auto-Submitted: auto-replied\r\n\r\nmailkern-bounce-text\r\n";
+        $bounce = fn (array $headers, string $trace): Response => $this->outbound($dsn, $headers + [
+            'Mailkern-Bounce' => '1', 'Mailkern-Mail-From' => '', 'Mailkern-Rcpt-To' => 'friend@example.net', 'Mailkern-Trace-Id' => "tr_BBCDEFGHIJKLMNOPQRSTUVWXYZ.$trace",
+        ]);
+
+        // without the flag, an empty envelope sender is refused as before
+        $plain = $this->outbound($dsn, ['Mailkern-Mail-From' => '', 'Mailkern-Trace-Id' => 'tr_BBCDEFGHIJKLMNOPQRSTUVWXYZ.9']);
+        self::assertSame([400, 'bad_envelope'], [$plain->status, $plain->data()['code'] ?? null], $plain->body);
+        // with the flag, a Mail-From is refused, and so is a bad flag
+        $withFrom = $bounce(['Mailkern-Mail-From' => 'one@news-published.example'], '8');
+        self::assertSame(400, $withFrom->status, $withFrom->body);
+        self::assertSame(400, $bounce(['Mailkern-Bounce' => 'yes'], '8')->status);
+
+        // the mailbox is paused and may not use SMTP: its bounce is still sent, as the system's, from MAILER-DAEMON
+        $this->db->execute("UPDATE mailboxes SET state = 'paused' WHERE id = ?", [$mailbox->id]);
+        $hourBefore = (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ? AND created_by_type = ?', [$tenant->id, 'mailbox']);
+        $r = $bounce([], '1');
+        self::assertSame(201, $r->status, $r->body);
+        $this->assertMatches('internalOutbound', 201, $r->body);
+        $row = $this->db->row('SELECT id, from_email, created_by_type FROM messages WHERE tenant_id = ?', [$tenant->id]);
+        self::assertSame(['mailer-daemon@news-published.example', 'system'], [(string) ($row['from_email'] ?? ''), (string) ($row['created_by_type'] ?? '')]);
+        self::assertSame($hourBefore, (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE tenant_id = ? AND created_by_type = ?', [$tenant->id, 'mailbox']));
+        self::assertSame(0, (int) $this->db->value('SELECT COALESCE(SUM(recipients), 0) FROM mailbox_send_hours WHERE mailbox_id = ?', [$mailbox->id]), 'the mailbox\'s limits are not counted');
+
+        // a repeat of the same trace id is the same submission
+        $again = $bounce([], '1');
+        self::assertSame([201, $r->data()['submission_id'], false], [$again->status, $again->data()['submission_id'], $again->data()['created']]);
+
+        // a suppressed sender is suppressed
+        $sup = $bounce(['Mailkern-Rcpt-To' => 'gone@example.org'], '2');
+        self::assertSame([201, [['to' => 'gone@example.org', 'state' => 'suppressed']]], [$sup->status, $sup->data()['recipients']], $sup->body);
+
+        // a hard bounce of the bounce makes no mailbox report: the row is not the mailbox's
+        $this->services->mailboxReports()->handle([
+            'event_type' => 'message.hard_bounced', 'tenant_id' => $tenant->id, 'message_id' => (int) $row['id'], 'created_at' => '2026-12-20 12:00:00',
+            'payload' => ['occurred_at' => '2026-12-20T12:00:00Z', 'detail' => ['status' => '5.1.1', 'diagnostic' => 'smtp; 550 5.1.1 unknown']],
+        ]);
+        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM mailbox_reports'));
+
+        // a suspended tenant: refused
+        $this->db->execute("UPDATE tenants SET status = 'suspended' WHERE id = ?", [$tenant->id]);
+        $gone = $bounce([], '3');
+        self::assertSame([403, 'sender_not_allowed'], [$gone->status, $gone->data()['code'] ?? null], $gone->body);
     }
 
     /**

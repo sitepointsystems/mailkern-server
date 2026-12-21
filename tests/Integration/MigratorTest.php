@@ -184,6 +184,14 @@ final class MigratorTest extends TestCase
         self::assertSame([['t' => 'mailboxes', 'n' => 'YES'], ['t' => 'tenants', 'n' => 'YES']], array_map(static fn (array $r): array => ['t' => (string) $r['t'], 'n' => (string) $r['n']], $nullable));
     }
 
+    /** #1550: 0065 adds the default quota columns and widens the notice kinds, and its rollback undoes both. */
+    public function testTheTenantMailDefaultsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0065_tenant_mail_defaults');
+        $kind = (string) $this->db->value("SELECT column_type FROM information_schema.columns WHERE table_schema = ? AND table_name = 'notices' AND column_name = 'kind'", [self::DATABASE]);
+        self::assertSame("enum('webhook_endpoint_disabled','mail_storage_high','mail_storage_full')", $kind);
+    }
+
     private function assertAddsAndRollsBack(string $name): void
     {
         $file = "$this->dir/$name.sql";

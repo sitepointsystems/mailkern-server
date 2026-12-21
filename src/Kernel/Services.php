@@ -454,7 +454,20 @@ final class Services
 
     public function mailDirectory(): MailDirectory
     {
-        return new MailDirectory($this->db(), $this->clock);
+        return new MailDirectory($this->db(), $this->clock, $this->quarantineCapDefault());
+    }
+
+    /**
+     * The platform's quarantine cap per tenant in bytes (#1549), for a tenant without its own: MAILSERVER_QUARANTINE_CAP_BYTES,
+     * 1 MiB to 1 TiB, default 1 GiB. A value outside stops the start, like any bad setting.
+     */
+    public function quarantineCapDefault(): int
+    {
+        $cap = $this->config->int('MAILSERVER_QUARANTINE_CAP_BYTES', \Mailkern\Tenants\Tenant::QUARANTINE_CAP_DEFAULT);
+        if ($cap < \Mailkern\Tenants\Tenant::QUARANTINE_CAP_MIN || $cap > \Mailkern\Tenants\Tenant::QUARANTINE_CAP_MAX) {
+            throw new ConfigException('MAILSERVER_QUARANTINE_CAP_BYTES must be a number of bytes from 1048576 (1 MiB) to 1099511627776 (1 TiB), or empty for 1 GiB.');
+        }
+        return $cap;
     }
 
     /** The mail server's change feed (#1548): what changed, for mk-mail to drop its cached answers within a poll. */
@@ -852,7 +865,7 @@ final class Services
     /** The tenant's quarantine (M1.11 part 3): the list here, the messages in mk-mail's store. */
     public function quarantineService(): QuarantineService
     {
-        return new QuarantineService($this->db(), $this->tenantRepository(), $this->mailTrace(), $this->senderRuleService(), $this->audit(), $this->heldMail());
+        return new QuarantineService($this->db(), $this->tenantRepository(), $this->mailTrace(), $this->senderRuleService(), $this->audit(), $this->heldMail(), $this->quarantineCapDefault());
     }
 
     /**
@@ -924,6 +937,24 @@ final class Services
     public function mailboxUsage(): \Mailkern\MailServer\MailboxUsage
     {
         return new \Mailkern\MailServer\MailboxUsage($this->db(), $this->mailboxData());
+    }
+
+    /** #1550 S6: the tenant's default quota applied to its mailboxes without one, with its preview. */
+    public function defaultQuotaApply(): \Mailkern\MailServer\DefaultQuotaApply
+    {
+        return new \Mailkern\MailServer\DefaultQuotaApply($this->db(), $this->tenantRepository(), $this->audit(), $this->mailboxUsage());
+    }
+
+    /** #1550: what a tenant holds over all its mailboxes, against its storage cap (mk-mail's tenant counter). */
+    public function tenantStorage(): \Mailkern\MailServer\TenantStorage
+    {
+        return new \Mailkern\MailServer\TenantStorage($this->db(), $this->mailboxData());
+    }
+
+    /** #1550 S4: the scheduled mail_storage.check, the notices at 90 % and 100 % of a tenant's storage cap. */
+    public function mailStorageCheck(): \Mailkern\MailServer\MailStorageCheck
+    {
+        return new \Mailkern\MailServer\MailStorageCheck($this->db(), $this->tenantRepository(), $this->tenantStorage(), $this->noticeService());
     }
 
     public function mailboxData(): ?MailboxData
@@ -1040,7 +1071,13 @@ final class Services
     /** The mail trace (M1.13): ingestion from mk-mail and the tenant's reading. */
     public function mailTrace(): MailTrace
     {
-        return new MailTrace($this->db(), $this->mailDirectory(), $this->lookupHasher(), $this->encryptor(), $this->clock, $this->usageRecorder());
+        // #1549: a batch that brought a tenant new held copies queues that tenant's quarantine trim (one queued at a time)
+        $trim = function (array $tenantIds): void {
+            foreach ($tenantIds as $id) {
+                $this->queue()->enqueue(QuarantineService::TRIM_JOB, ['tenant_id' => $id], ['tenant_id' => $id, 'unique_key' => QuarantineService::TRIM_JOB . ':' . $id, 'max_attempts' => 1]);
+            }
+        };
+        return new MailTrace($this->db(), $this->mailDirectory(), $this->lookupHasher(), $this->encryptor(), $this->clock, $this->usageRecorder(), $trim);
     }
 
     public function internalApi(): ?InternalApi
@@ -1484,7 +1521,7 @@ final class Services
             (new SesConnectionController($this->sesConnectionService()))->handlers(),
             (new DomainController($this->domainService()))->handlers(),
             (new MailDomainController($this->mailDomainService()))->handlers(),
-            (new MailboxController($this->mailboxService(), $this->mailboxUsage()))->handlers(),
+            (new MailboxController($this->mailboxService(), $this->mailboxUsage(), $this->defaultQuotaApply()))->handlers(),
             (new MailboxAppPasswordController($this->mailboxAppPasswordService()))->handlers(),
             (new MailboxImportController($this->mailboxImportService()))->handlers(),
             (new ImportSettingsController($this->importSettingsService()))->handlers(),
@@ -1523,7 +1560,7 @@ final class Services
 
     public function usageService(): UsageService
     {
-        return new UsageService($this->db(), $this->tenantRepository(), $this->clock);
+        return new UsageService($this->db(), $this->tenantRepository(), $this->clock, $this->tenantStorage());
     }
 
     public function mcpServer(): Server
@@ -1558,6 +1595,7 @@ final class Services
         $registry = new JobRegistry();
         $registry->register(PruneJobsHandler::TYPE, fn (): PruneJobsHandler => new PruneJobsHandler($this->queue(), $this->db(), $this->clock, $this->config->int('JOBS_RETENTION_DAYS', 14), $this->viewAs(), $this->mailboxWebSessions()));
         $registry->register(RetentionPurgeHandler::TYPE, fn (): RetentionPurgeHandler => new RetentionPurgeHandler($this->retentionPurge()));
+        $registry->register(QuarantineService::TRIM_JOB, fn (): \Mailkern\MailServer\QuarantineTrimHandler => new \Mailkern\MailServer\QuarantineTrimHandler($this->quarantineService()));
         $registry->register(Dispatcher::JOB,fn (): DispatchJob => new DispatchJob($this->dispatcher()));
         $registry->register(WebhookService::JOB, fn (): WebhookDeliveryJob => new WebhookDeliveryJob($this->webhookService()));
         $registry->register(NoticeEmailHandler::TYPE, fn (): NoticeEmailHandler => new NoticeEmailHandler($this->db(), $this->noticeRepository(), $this->tenantRepository(), $this->messageService(), $this->audit()));
@@ -1601,6 +1639,7 @@ final class Services
         $scheduler->add(new \Mailkern\MailServer\MailChangesPruneTask($this->mailChanges()));
         $scheduler->add(new \Mailkern\MailServer\CalendarCopyRuleRunTask($this->calendarCopyRuleService()));
         $scheduler->add(new \Mailkern\MailServer\MailStoreEraseTask($this->mailStoreErasures()));
+        $scheduler->add(new \Mailkern\MailServer\MailStorageCheckTask($this->mailStorageCheck())); // #1550 S4
         $scheduler->add(new \Mailkern\Messages\MessageDomainBackfillTask($this->db(), $this->encryptor(), $this->lookupHasher(), $this->logger()));
         return $scheduler;
     }

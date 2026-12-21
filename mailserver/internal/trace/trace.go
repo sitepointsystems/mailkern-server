@@ -47,6 +47,10 @@ const (
 	// Discarded is a copy that was not delivered and never will be (#1570): Tenant, mailbox, reason (mailbox_erased:
 	// the mailbox was erased after the message was accepted for it).
 	Discarded = "discarded"
+	// Bounced is a copy that waited past its deadline in the spool and will not be delivered (#1547): Tenant and
+	// mailbox when it has one, status (5.2.2 or 5.1.1), reason (mailbox_full, unknown_recipient), sent (local,
+	// outbound or none) and why when none.
+	Bounced = "bounced"
 	// FlaggedSpam and FlaggedHam are a user's Junk and Not-junk actions (M6.2, the learning filter's training
 	// signal): Tenant, mailbox, from, to, via, protocol, and message_trace_id when the action's trace is not the
 	// message's own.
@@ -58,13 +62,23 @@ const (
 	// DNSBL is the blocklists' answers about a port 25 client (#1554): zones (zone, listed, codes, ms, error), action
 	// (none, log, score, reject).
 	DNSBL = "dnsbl"
+	// OutboundSpooled is a submitted message whose outside part waits in the outbound spool, because the sending path
+	// did not answer (#1553): recipients. Once handed over later the trace gets outbound_handed with spooled: true;
+	// refused then, outbound_refused_later (status, code); past its age, outbound_expired (recipients).
+	OutboundSpooled      = "outbound_spooled"
+	OutboundRefusedLater = "outbound_refused_later"
+	OutboundExpired      = "outbound_expired"
 )
+
+// OutboundSeq is the seq of the outbound spool's last word on a message (#1553): one event, the same on a repeat
+// after a crash. It sits above the delivery's recipients and below a release's 2^21.
+const OutboundSeq = DeliverySeq + 1<<19
 
 var known = map[string]bool{
 	Connected: true, TLS: true, Helo: true, Auth: true, MailFrom: true, SPF: true, Rcpt: true, DataReceived: true,
 	DKIM: true, DMARC: true, SpamVerdict: true, Accepted: true, Rejected: true, Stored: true, Quarantined: true,
 	Submitted: true, OutboundHanded: true, FlaggedSpam: true, FlaggedHam: true, VirusVerdict: true, Discarded: true,
-	RDNS: true, DNSBL: true,
+	Bounced: true, RDNS: true, DNSBL: true, OutboundSpooled: true, OutboundRefusedLater: true, OutboundExpired: true,
 }
 
 // FlagSeqBase is the first seq of the users' Junk and Not-junk actions in a message's trace (M6.2), above the

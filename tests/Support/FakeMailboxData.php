@@ -28,7 +28,7 @@ final class FakeMailboxData implements MailboxData
     }
 
     /**
-     * The usage calls (#945), kept apart from $calls: every mailbox page asks for them, and the other tests follow
+     * The usage calls (#945, and the tenant's total of #1550), kept apart from $calls: every mailbox page asks for them, and the other tests follow
      * only their own calls. Each takes the next answer queued for it, else $usageResponder's, else 503 (not known).
      *
      * @var list<array{0: string, 1: array<string, mixed>}>
@@ -42,7 +42,7 @@ final class FakeMailboxData implements MailboxData
         if ($this->fail) {
             throw new MailServerUnavailable('The fake mail server is down.');
         }
-        if ($call === \Mailkern\MailServer\MailboxUsage::CALL) {
+        if ($call === \Mailkern\MailServer\MailboxUsage::CALL || $call === \Mailkern\MailServer\TenantStorage::CALL) {
             $this->usageCalls[] = [$call, $body];
             $queued = isset($this->answers[$call]) ? array_shift($this->answers[$call]) : null;
             return $queued ?? ($this->usageResponder !== null ? ($this->usageResponder)($body) : ['status' => 503, 'body' => ['error' => 'store_unavailable']]);

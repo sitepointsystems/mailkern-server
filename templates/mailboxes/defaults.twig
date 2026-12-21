@@ -1,0 +1,43 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The tenant's Mail defaults (#1550): the default quota of a new mailbox, which the owners set, and the tenant's mail
+   storage cap, read only here (operators set it on the tenant's form, a parent on its child tenant's). #}
+{% block content %}
+  {% if parent %}{{ include('resource/_tenant.twig') }}{% endif %}
+  <p class="muted mb-2"><a class="underline" href="{{ back }}">Mailboxes</a></p>
+  {{ ui.page_header(title, 'What a new mailbox of ' ~ (parent.name ?? 'this tenant') ~ ' gets, and how much mail the tenant may hold.', null, null) }}
+
+  <div class="card mb-4 max-w-2xl" data-mail-defaults><div class="card-body">
+    <h2 class="mb-2 text-base font-semibold">Default quota of new mailboxes</h2>
+    <p class="muted mb-4 text-sm">Copied into each mailbox and shared mailbox created without a quota of its own. Changing it changes no mailbox that exists: edit those one by one.</p>
+    {% if errors[''] is defined %}<div class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</div>{% endif %}
+    {% if can_write %}
+      <form method="post" action="{{ action }}" novalidate data-validate>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        {% for f in fields %}{{ ui.field(f, values, errors) }}{% endfor %}
+        <div class="mt-6 flex gap-2">
+          <button class="btn-primary">Save defaults</button>
+          <a href="{{ back }}" class="btn-secondary">Cancel</a>
+        </div>
+      </form>
+    {% else %}
+      <dl class="grid grid-cols-2 gap-4" data-defaults-read-only>
+        <div><dt class="muted text-xs">Bytes</dt><dd data-default-bytes>{{ current.bytes ? current.bytes|bytes : 'None' }}</dd></div>
+        <div><dt class="muted text-xs">Messages</dt><dd data-default-messages>{{ current.messages ? current.messages|number_format : 'None' }}</dd></div>
+      </dl>
+      <p class="muted mt-3 text-xs">An owner of the tenant sets the default.</p>
+    {% endif %}
+  </div></div>
+
+  <div class="card max-w-2xl" data-storage-cap><div class="card-body">
+    <h2 class="mb-2 text-base font-semibold">Mail storage cap</h2>
+    <dl class="grid grid-cols-2 gap-4">
+      <div><dt class="muted text-xs">Bytes</dt><dd data-cap-bytes>{{ cap.bytes is null ? 'No cap' : cap.bytes|bytes }}</dd></div>
+      <div><dt class="muted text-xs">Messages</dt><dd data-cap-messages>{{ cap.messages is null ? 'No cap' : cap.messages|number_format }}</dd></div>
+    </dl>
+    <p class="muted mt-3 text-sm">All the mail in the tenant's mailboxes and shared mailboxes together. At the cap new mail waits and mail programs cannot add any until mail is deleted or the cap is raised; nothing stored is deleted. <a class="underline" href="{{ usage_href }}">See what is used</a>.</p>
+    {% if edit_cap_href %}<p class="mt-2 text-sm"><a class="underline" href="{{ edit_cap_href }}" data-edit-cap>Change the cap</a></p>{% else %}<p class="muted mt-2 text-xs" data-cap-set-by>The platform's operators set the cap, or for a child tenant the tenant that manages it.</p>{% endif %}
+  </div></div>
+{% endblock %}

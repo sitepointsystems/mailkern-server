@@ -409,6 +409,14 @@ type Store struct {
 
 	hooksMu sync.RWMutex
 	hooks   []func(Mailbox)
+
+	// heldBytes is each counted tenant's held total (held_total.go, #1549); heldMu guards it and every change of a
+	// held file
+	heldMu    sync.Mutex
+	heldBytes map[string]int64
+
+	// tenantUse is each tenant's storage counter (tenant_usage.go, #1550)
+	tenantUse tenantCounters
 }
 
 // OnChange calls f, from then on, with the mailbox of every change of a mailbox's state (a folder, a message, a
@@ -632,6 +640,9 @@ func (s *Store) Quarantine(mb Mailbox, blob string, prefix []byte, body io.Reade
 		return false, ErrGone
 	}
 	tmp, _ := Path(s.root, Loc{Kind: KindTmp, Blob: blob})
+	// #1549: the tenant's held total changes with the file, under heldMu, so a count never sees it half-way
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
 	if have, err := s.Quarantined(mb, blob); err != nil || have {
 		return false, err
 	}
@@ -647,6 +658,11 @@ func (s *Store) Quarantine(mb Mailbox, blob string, prefix []byte, body io.Reade
 	if step, err := s.write(f, prefix, body, tmp, final); err != nil {
 		_ = s.fs.Remove(tmp)
 		return false, fmt.Errorf("store: %s: %w", step, err)
+	}
+	if info, err := s.fs.Lstat(final); err == nil {
+		s.heldChanged(mb.Tenant, info.Size())
+	} else {
+		delete(s.heldBytes, mb.Tenant) // counted again on next use
 	}
 	return true, nil
 }

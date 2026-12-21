@@ -10,6 +10,7 @@ Everything `mk-mail` keeps is on its volume, mounted at `/var/lib/mailkern-mail`
 |---|---|---|
 | `tenants/` | the mail store: per tenant its mailboxes (messages, folders, indexes) and its quarantine | **yes**, one file per tenant |
 | `spool/inbound/` | mail acknowledged with `250` and not yet copied into mailboxes; normally empty within seconds | no: transient. After a crash `mk-mail` replays it at start |
+| `spool/outbound/` | mailboxes' sent mail waiting while the control plane did not answer (#1553); empty once it answers | no: transient. After a crash `mk-mail` replays it at start and hands it over; `damaged/` holds entries it could not read |
 | `spool/trace/` | the mail trace's journal before it is shipped to the control plane | no: the control plane's database holds the trace, and the host backup dumps that database |
 | `acme/` | the ACME account key and the certificate | no: it holds a private key, and a lost certificate is issued again at start |
 | `backups/` | the backup files `mk-admin backup` writes (the default `-out`) | they are the backup |
@@ -166,6 +167,24 @@ From section 6 of the design (the 502 trap):
 4. `docker exec … /mk-mail healthcheck` exits 0.
 5. Where the mail host serves the web client: `php bin/webmail-check https://mail.mailkern.example` exits 0 ("Serve the web client").
 6. The next scheduled backup line in `/var/log/mailkern-mail-backup.log` shows every tenant.
+
+## The quarantine cap (work item #1549)
+
+Each tenant's quarantine is capped (the tenant's `limits.quarantine_bytes`, else `MAILSERVER_QUARANTINE_CAP_BYTES`, default 1 GiB; docs/MAILSERVER.md section 4). Above the cap the control plane evicts the oldest held copies, at most 200 per tenant a run.
+
+- **Before the deploy that brings the cap**, count what it will do: `php bin/mailkern mail:quarantine-usage` in the web container. It is read only and prints how many tenants hold quarantined mail, which are over their cap (by tenant id) and by how many bytes, never an address.
+- A tenant far over goes down over hours, 200 copies a run, never all at once. To keep one tenant's held mail, an operator raises its cap on the tenant's limits form first.
+- mk-mail's backstop needs no step: it counts the held files itself. Above 1.5 times the cap, a spam copy goes into Junk and a virus copy is refused at the end of DATA.
+
+## The outbound spool (work item #1553)
+
+While the control plane does not answer, a logged-in mailbox's mail for other domains waits in mk-mail's outbound spool (`spool/outbound/`, `MK_MAIL_OUTBOUND_SPOOL_DIR`, `off` to switch it off) instead of getting `451`. An API key's mail still gets `451`. Details: docs/MAILSERVER.md section 1, "The outbound spool".
+
+- **A control-plane restart needs no step.** Once it answers, mk-mail hands the waiting mail over, at most 10 a second, each mailbox's in the order it was sent. A repeat after a crash stores nothing new.
+- **Watch** `spool.outbound` in mk-mail's `/healthz`: files, bytes, the oldest, `damaged` and `alarm` (at 80 % of 1 GiB or 10,000 messages). When it is full a mailbox gets `452` and its client tries again.
+- **Mail not handed over in 24 hours** is not sent: the sender gets a "Not sent" report in their own Inbox. So is mail the control plane refuses at hand-over (a paused mailbox, a send limit, a suspended tenant).
+- **Damaged entries** are never sent and never deleted by mk-mail. `mk-admin outbound-damaged` in the mk-mail container lists them; look at them and remove them by hand.
+- **Deploy mk-mail before the control plane** for this release: the control plane's mailbox answer gains `send_limit_hour`, which an older mk-mail refuses.
 
 ## Health and alarms
 

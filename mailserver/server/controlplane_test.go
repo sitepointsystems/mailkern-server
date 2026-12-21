@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -98,6 +99,15 @@ func TestTheDaemonDeliversFromTheControlPlane(t *testing.T) {
 	tr := healthz(t, addrs.Internal)["trace"].(map[string]any)
 	if ship, ok := tr["shipping"].(map[string]any); !ok || ship["state"] != "ok" || tr["state"] != "ok" || tr["written"].(float64) < 1 {
 		t.Fatalf("%v", tr)
+	}
+	// With the control plane the outbound spool (#1553) is open next to the inbound one, and /healthz shows it.
+	sp := healthz(t, addrs.Internal)["spool"].(map[string]any)
+	out, ok := sp["outbound"].(map[string]any)
+	if !ok || out["state"] != "ok" || out["files"] != 0.0 || out["damaged"] != 0.0 || out["max_files"] != 10000.0 || sp["state"] != "ok" {
+		t.Fatalf("spool %v", sp)
+	}
+	if info, err := os.Stat(filepath.Join(root, "spool", "outbound", "damaged")); err != nil || !info.IsDir() {
+		t.Fatalf("no outbound spool directory: %v", err)
 	}
 }
 

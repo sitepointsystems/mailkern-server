@@ -80,11 +80,100 @@ final class NoticeService
             . ' Events wait and are sent once the endpoint is resumed: fix the receiving side, then open Webhooks and resume it.';
         $opened = $this->notices->open($endpoint->tenantId, 'webhook_endpoint_disabled', 'webhook_endpoint', $endpoint->publicId, $title, $body);
         if ($opened['created']) {
-            $notice = $opened['notice'];
-            $this->audit->record(Actor::system(), $endpoint->tenantId, 'notice.created', 'notice', $notice->publicId, ['kind' => $notice->kind, 'subject' => $endpoint->publicId]);
-            $this->queue->enqueue(NoticeEmailHandler::TYPE, ['notice_id' => $notice->id], ['unique_key' => NoticeEmailHandler::TYPE . ':' . $notice->publicId, 'lane' => 'default', 'max_attempts' => 3, 'tenant_id' => $endpoint->tenantId]);
+            $this->created($opened['notice'], $endpoint->publicId);
         }
         return $opened['notice'];
+    }
+
+    /**
+     * The tenant's mail storage reached a level of its cap (#1550, decision Q9): mail_storage_high at 90 %,
+     * mail_storage_full at 100 %. Opened once per crossing: not again while the crossing's notice is open, nor after a
+     * person dismissed it, until storageEased saw the tenant below 85 %. A full notice takes the place of an open high
+     * one, and a high notice is not opened while a full crossing lasts. Null when nothing was opened.
+     *
+     * @param string $usedText what is used of what, in words ("45 of 50 GiB")
+     */
+    public function storageLevel(Tenant $tenant, string $kind, int $percent, string $usedText): ?Notice
+    {
+        if (!in_array($kind, Notice::STORAGE_KINDS, true)) {
+            throw new \InvalidArgumentException("Not a storage notice: $kind");
+        }
+        return $this->db->transaction(function () use ($tenant, $kind, $percent, $usedText): ?Notice {
+            if ($this->crossingLasts($tenant->id, $kind) || ($kind === Notice::STORAGE_HIGH && $this->crossingLasts($tenant->id, Notice::STORAGE_FULL))) {
+                return null;
+            }
+            if ($kind === Notice::STORAGE_FULL) {
+                $this->closeStorage($tenant->id, Notice::STORAGE_HIGH, 'the storage is full: a new notice says so');
+            }
+            [$title, $body] = $kind === Notice::STORAGE_FULL
+                ? ['Mail storage is full', "Mail storage is full ($usedText): new mail waits until room is made or the cap is raised. Senders are asked to try again later, and mail people keep is not touched. Delete mail, or ask for a larger cap."]
+                : ["Mail storage is $percent % full", "Mail storage is $percent % full ($usedText). At the cap new mail waits until room is made. Delete mail, or ask for a larger cap."];
+            $opened = $this->notices->open($tenant->id, $kind, Notice::SUBJECT_TENANT, $tenant->publicId, $title, $body);
+            if (!$opened['created']) {
+                return null;
+            }
+            $this->created($opened['notice'], $tenant->publicId);
+            return $opened['notice'];
+        });
+    }
+
+    /**
+     * The tenant's mail storage is below 85 % of its cap, or it has no cap any more (#1550): its storage crossings end.
+     * An open notice is resolved; a dismissed one is marked ended (`notice.crossing_ended`), so the next crossing
+     * opens a new one. Returns how many it ended.
+     */
+    public function storageEased(Tenant $tenant, string $why): int
+    {
+        return $this->db->transaction(function () use ($tenant, $why): int {
+            $ended = 0;
+            foreach (Notice::STORAGE_KINDS as $kind) {
+                $ended += $this->closeStorage($tenant->id, $kind, $why);
+            }
+            return $ended;
+        });
+    }
+
+    /** Whether the tenant's newest notice of $kind is open, or dismissed with its crossing not ended yet. */
+    private function crossingLasts(int $tenantId, string $kind): bool
+    {
+        $newest = $this->notices->newestOf($tenantId, $kind);
+        if ($newest === null || $newest->state === 'resolved') {
+            return false;
+        }
+        return $newest->isOpen() || !$this->crossingEnded($tenantId, $newest);
+    }
+
+    private function crossingEnded(int $tenantId, Notice $notice): bool
+    {
+        return $this->db->value("SELECT 1 FROM audit_events WHERE tenant_id = ? AND action = 'notice.crossing_ended' AND target_type = 'notice' AND target_public_id = ? LIMIT 1", [$tenantId, $notice->publicId]) !== null;
+    }
+
+    /** Ends the crossing of the tenant's newest notice of $kind: resolves it if open, marks it ended if dismissed. */
+    private function closeStorage(int $tenantId, string $kind, string $why): int
+    {
+        $newest = $this->notices->newestOf($tenantId, $kind);
+        if ($newest === null || $newest->state === 'resolved') {
+            return 0;
+        }
+        if ($newest->isOpen()) {
+            if ($this->notices->close($newest->id, 'resolved', $why)) {
+                $this->audit->record(Actor::system(), $tenantId, 'notice.resolved', 'notice', $newest->publicId, ['kind' => $newest->kind, 'why' => $why]);
+                return 1;
+            }
+            return 0;
+        }
+        if ($this->crossingEnded($tenantId, $newest)) {
+            return 0;
+        }
+        $this->audit->record(Actor::system(), $tenantId, 'notice.crossing_ended', 'notice', $newest->publicId, ['kind' => $newest->kind, 'why' => $why]);
+        return 1;
+    }
+
+    /** A new notice: audited, and the owners' e-mail queued. */
+    private function created(Notice $notice, string $subjectPublicId): void
+    {
+        $this->audit->record(Actor::system(), $notice->tenantId, 'notice.created', 'notice', $notice->publicId, ['kind' => $notice->kind, 'subject' => $subjectPublicId]);
+        $this->queue->enqueue(NoticeEmailHandler::TYPE, ['notice_id' => $notice->id], ['unique_key' => NoticeEmailHandler::TYPE . ':' . $notice->publicId, 'lane' => 'default', 'max_attempts' => 3, 'tenant_id' => $notice->tenantId]);
     }
 
     /** The cause of a subject's open notices is gone (an endpoint resumed or deleted): resolved, by Mailkern. */

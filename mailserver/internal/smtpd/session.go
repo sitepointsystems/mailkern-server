@@ -78,6 +78,7 @@ type session struct {
 	ct          *trace.Trace
 	rcptTrace   *trace.Trace
 	rcptAddress string
+	rcptWhy     string // why the RCPT was refused when the reply alone does not say it (#1550: tenant_storage_full)
 
 	// The connect-time checks (#1554, conncheck.go): the reverse DNS and blocklist answers coming, and when they
 	// were started.
@@ -586,8 +587,19 @@ func (s *session) rcpt(arg string) {
 			return
 		}
 		s.refuseRelay("not a local domain")
+	case RecipientUnreachable:
+		if s.cfg.Submission && spoolsFor(s.srv.outbound, s.account) {
+			// #1553: the control plane is down and the domain was not ours lately: outside mail, for the spool
+			s.log.Info("smtp rcpt counted as outside while the directory does not answer", "message_trace_id", s.env.TraceID)
+			s.outboundRcpt(p)
+			return
+		}
+		s.reply(Reply{451, "4.3.0", "Recipient cannot be checked now; try again later"}, CountRecipientTempFail)
 	case RecipientOverQuota:
 		s.reply(Reply{452, "4.2.2", "Mailbox full; try again later"}, CountRecipientOverQuota)
+	case RecipientStorageFull:
+		s.rcptWhy = "tenant_storage_full"
+		s.reply(Reply{452, "4.2.2", "The organisation's mail storage is full; try again later"}, CountTenantStorageFull)
 	default:
 		s.reply(Reply{451, "4.3.0", "Recipient cannot be checked now; try again later"}, CountRecipientTempFail)
 	}
@@ -658,8 +670,9 @@ func (s *session) data(arg string) {
 		}
 	}
 	if len(env.Outbound) > 0 {
-		d = &outboundDelivery{local: d, relay: s.srv.outbound, log: s.log, events: env.events,
-			msg: OutboundMessage{TraceID: env.TraceID, Account: s.account.Address, APIKey: s.account.APIKey, From: strings.ToLower(env.From.Address()), SentAs: env.SentAs, To: addresses(env.Outbound)}}
+		d = &outboundDelivery{local: d, relay: s.srv.outbound, log: s.log, events: env.events, queued: &env.queued,
+			msg: OutboundMessage{TraceID: env.TraceID, Account: s.account.Address, APIKey: s.account.APIKey, From: strings.ToLower(env.From.Address()), SentAs: env.SentAs, To: addresses(env.Outbound),
+				Tenant: s.account.Tenant, SendLimitHour: s.account.SendLimitHour, StoreTenant: s.account.StoreTenant, StoreMailbox: s.account.StoreMailbox}}
 	}
 	if s.cfg.Submission {
 		// the virus scan of sent mail (V4): directly around the hand-over, so nothing goes out or is stored unscanned
@@ -725,6 +738,8 @@ func (s *session) data(arg string) {
 			r, count = refused.r, CountScanRefused
 		} else if err != nil {
 			r, count = deliveryReply(err), CountDeliveryRefused
+		} else if env.queued {
+			r, count = Reply{250, "2.0.0", QueuedText + env.TraceID}, CountDelivered
 		} else {
 			r, count = Reply{250, "2.0.0", "Ok: queued as " + env.TraceID}, CountDelivered
 		}
@@ -738,7 +753,7 @@ func (s *session) data(arg string) {
 		d.Abort()
 		r, count = Reply{451, "4.3.0", "Local error; try again later"}, CountDeliveryRefused
 	}
-	traceResult(env.events, r)
+	traceResultWhy(env.events, r, env.refusedWhy)
 	if r.Code != 250 {
 		r = withTrace(r, env.TraceID)
 	}

@@ -48,6 +48,11 @@ type Envelope struct {
 	Virus *VirusOutcome
 
 	events *trace.Trace // the message's trace (SetTrace, M1.12); nil records nothing
+	// refusedWhy is why the verdict gate refused the message, when the reply alone does not say it (#1549:
+	// quarantine_full); the rejected event carries it as why
+	refusedWhy string
+	// queued: the outside part waits in the outbound spool (#1553); the 250 says so
+	queued bool
 }
 
 // Deliverer takes accepted messages. The session calls Open after DATA is accepted and before it answers 354;
@@ -84,6 +89,14 @@ const (
 	// RecipientOverQuota: a local mailbox that is full; 452 4.2.2, so the sender retries while the user makes
 	// room (docs/MAILSERVER.md, section 2, "Quotas").
 	RecipientOverQuota
+	// RecipientStorageFull: the mailbox's tenant is at its storage cap (#1550), whatever room the mailbox has; 452
+	// 4.2.2 too, worded so it is told apart from a full mailbox.
+	RecipientStorageFull
+	// RecipientUnreachable: the directory does not answer and the domain was not seen as ours lately (#1553). For a
+	// mailbox's submission whose outbound path spools (OutboundSpooler), a recipient on another domain: it waits in
+	// the outbound spool, and if the domain is ours after all the sending path brings it back in over port 25.
+	// Everywhere else it is RecipientTempFail: 451 4.3.0.
+	RecipientUnreachable
 )
 
 // Recipients decides about each RCPT whose path parsed and is not a relay notation. The control plane's

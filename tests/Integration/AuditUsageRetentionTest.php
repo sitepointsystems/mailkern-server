@@ -35,7 +35,7 @@ final class AuditUsageRetentionTest extends AppTestCase
         // The purge's own record: counts and settings, never content.
         $record = json_decode((string) $this->db->value("SELECT detail FROM audit_events WHERE tenant_id = ? AND action = 'tenant.retention_purged'", [$tenant->id]), true);
         self::assertSame([1, 1, 30, 30], [$record['audit_events'], $record['usage_daily'], $record['audit_days'], $record['usage_days']]);
-        self::assertSame([], array_diff(array_keys($record), ['messages', 'delivery_attempts', 'delivery_events', 'webhook_deliveries', 'outbox_events', 'message_bodies', 'message_bodies_emptied', 'raw_events', 'usage_marks', 'notices', 'audit_events', 'usage_daily', 'trace_events', 'trace_days', 'purge_records', 'message_bodies_days', 'ledger_days', 'audit_days', 'usage_days', 'quarantine_expired', 'quarantine_days']), 'counts and settings only');
+        self::assertSame([], array_diff(array_keys($record), ['messages', 'delivery_attempts', 'delivery_events', 'webhook_deliveries', 'outbox_events', 'message_bodies', 'message_bodies_emptied', 'raw_events', 'usage_marks', 'notices', 'audit_events', 'usage_daily', 'trace_events', 'trace_days', 'purge_records', 'message_bodies_days', 'ledger_days', 'audit_days', 'usage_days', 'quarantine_expired', 'quarantine_evicted', 'quarantine_days']), 'counts and settings only');
 
         // Running again deletes nothing and records nothing.
         self::assertSame(0, array_sum($this->services->retentionPurge()->purgeTenant($this->fresh($tenant))));

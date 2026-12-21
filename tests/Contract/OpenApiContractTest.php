@@ -184,6 +184,7 @@ final class OpenApiContractTest extends AppTestCase
                     'calendar_copy_rules.create' => ['calendar_a' => '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', 'calendar_b' => '1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'],
                     'calendar_copy_rules.update' => ['state' => 'paused'],
                     'tenant_ai.update' => ['zero_retention' => false],
+                    'tenants.mail_defaults_update' => ['quota' => ['bytes' => null]],
                     'linked_accounts.create', 'linked_accounts.check' => ['address' => 'refused@example.net', 'preset' => 'gmail', 'password' => 'refused-password'],
                     'linked_accounts.update' => ['display_name' => 'Refused'],
                     'todos.create', 'todos.update' => ['title' => 'Refused'],
