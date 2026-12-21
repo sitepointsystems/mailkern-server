@@ -410,7 +410,7 @@ func (a *Agent) deliver(id string) error {
 		}
 		if verdict == spool.VerdictQuarantine {
 			// held for the tenant, outside the mailbox and its quota (M1.11); a repeat finds it there
-			prefix := Prefix(env, t.rcpt, a.hostname)
+			prefix := Prefix(env, t.rcpt, a.hostname, a.addressed(t.rcpt, t.rcpt))
 			body := &checked{r: msg, h: sha256.New(), size: env.Size, want: env.SHA256}
 			made, err := a.store.Quarantine(t.mb, blob, prefix, body)
 			if err != nil {
@@ -430,7 +430,7 @@ func (a *Agent) deliver(id string) error {
 			return err
 		}
 		inbox := folderFor(h, verdict)
-		prefix := Prefix(env, t.rcpt, a.hostname)
+		prefix := Prefix(env, t.rcpt, a.hostname, a.addressed(t.rcpt, t.rcpt))
 		// the mailbox's rules decide where its copy goes (rules.go); without any it is the Inbox, or Junk
 		p := a.rules(env, msg, t.rcpt, t.mb, h, inbox, verdict, prefix, seen, true)
 		if len(p.actions) > 0 {
@@ -473,7 +473,7 @@ func (a *Agent) deliver(id string) error {
 			return err
 		}
 		for _, f := range p.forwards {
-			if err := a.forwardCopy(env, msg, id, t.mb, f, seen); err != nil {
+			if err := a.forwardCopy(env, msg, id, t.rcpt, t.mb, f, seen); err != nil {
 				return err
 			}
 		}
@@ -612,15 +612,16 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 }
 
 // forwardCopy delivers the copy a rule of mailbox from forwards to another mailbox of its tenant: through the
-// receiver's own rules, whose redirects are not followed (rules.go).
-func (a *Agent) forwardCopy(env spool.Envelope, msg io.ReadSeeker, spoolID string, from store.Mailbox, f forward, targets map[store.Mailbox]bool) error {
+// receiver's own rules, whose redirects are not followed (rules.go). original is the address the message was sent to,
+// for the copy's X-Original-To (#1695).
+func (a *Agent) forwardCopy(env spool.Envelope, msg io.ReadSeeker, spoolID, original string, from store.Mailbox, f forward, targets map[store.Mailbox]bool) error {
 	h, err := a.store.Open(f.mb)
 	if err != nil {
 		return err
 	}
 	ref := forwardRef(spoolID, from)
 	inbox := h.Inbox()
-	prefix := Prefix(env, f.address, a.hostname)
+	prefix := Prefix(env, f.address, a.hostname, a.addressed(original, f.address))
 	p := a.rules(env, msg, f.address, f.mb, h, inbox, spool.VerdictAccept, prefix, targets, false)
 	if err := a.place(env, msg, spoolID, ref, f.mb, h, p.places, prefix, spool.VerdictAccept, "", -1, nil); err != nil {
 		return err
@@ -642,12 +643,15 @@ func folderFor(h *store.Handle, verdict string) string {
 	return h.Inbox()
 }
 
-// Prefix is what we add before a delivered message: Return-Path (RFC 5321, 4.4), for a submission our
-// Authentication-Results, and our Received field with the trace id (docs/MAILSERVER.md, section 4, "Headers we write"). Every value in it was checked when the
-// envelope was read: printable ASCII without spaces, angle brackets or quotes, so nothing can break the field.
-func Prefix(env spool.Envelope, rcpt, hostname string) []byte {
+// Prefix is what we add before a delivered message: Return-Path (RFC 5321, 4.4), X-Original-To and Delivered-To
+// (#1695, originalto.go), for a submission our Authentication-Results, and our Received field with the trace id
+// (docs/MAILSERVER.md, section 4, "Headers we write"). rcpt is the recipient the copy is judged for and named in
+// Received; an empty field of to is rcpt. Every value in it was checked when the envelope was read: printable ASCII
+// without spaces, angle brackets or quotes, so nothing can break the field.
+func Prefix(env spool.Envelope, rcpt, hostname string, to Addressed) []byte {
 	var b strings.Builder
 	b.WriteString("Return-Path: <" + env.MailFrom + ">\r\n")
+	writeAddressed(&b, rcpt, to)
 	if env.Auth != "" {
 		// Local delivery of an authenticated submission (M2.4, docs/MAILSERVER.md section 5, "Relay"): no SPF
 		// check is made, and the result is recorded as passed by the login (RFC 8601, sections 2.7.2 and 2.7.4).
