@@ -1,7 +1,7 @@
-{# "Check now", "Turn inbound mail on/off" and "Rotate keys" of a mail domain, from a row menu or the domain's page: says what happens before it does. #}
+{# "Check now", "Turn inbound mail on/off", the catch-all and "Rotate keys" of a mail domain, from a row menu or the domain's page: says what happens before it does. #}
 <div class="card-body" data-confirm="{{ kind }}">
   {% if error %}
-    <h2>{{ kind == 'rotate' ? 'Rotate the DKIM keys' : (kind == 'inbound' ? 'Inbound mail' : 'Check the domain') }}</h2>
+    <h2>{{ kind == 'rotate' ? 'Rotate the DKIM keys' : (kind == 'inbound' ? 'Inbound mail' : (kind == 'catch-all' ? 'Catch-all' : 'Check the domain')) }}</h2>
     <p class="alert-error mt-3">{{ error }}</p>
     <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
   {% elseif kind == 'rotate' %}
@@ -26,6 +26,26 @@
       <input type="hidden" name="inbound" value="{{ turn_on ? 'on' : 'off' }}">
       <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
       <button class="{{ turn_on ? 'btn-primary' : 'btn-danger' }}">{{ turn_on ? 'Turn inbound mail on' : 'Turn inbound mail off' }}</button>
+    </form>
+  {% elseif kind == 'catch-all' %}
+    <h2>Catch-all of "{{ name }}"</h2>
+    <p class="muted mt-2">The mailbox you choose receives mail to every address in this domain that is no mailbox and no alias, spam to guessed addresses included. The address and aliases of a deleted mailbox stay refused until it is deleted permanently. Your other domains do not change.</p>
+    {% if deleted %}<p class="alert-error mt-3" data-catch-all-deleted>The catch-all mailbox {{ deleted }} is deleted, so mail to unknown addresses is refused now. Restore it, or choose another here.</p>{% endif %}
+    <form method="post" action="{{ action }}" class="mt-4">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <input type="hidden" name="_version" value="{{ version }}">
+      <div class="field">
+        <label for="f-catch-all">Mail to unknown addresses</label>
+        <select id="f-catch-all" name="catch_all">
+          <option value="none"{{ chosen == '' ? ' selected' : '' }}>No catch-all: refuse it</option>
+          {% for choice in choices %}<option value="{{ choice.id }}"{{ choice.id == chosen ? ' selected' : '' }}>{{ choice.label }}</option>{% endfor %}
+        </select>
+        {% if choices is empty %}<p class="muted mt-1 text-sm" data-none>This tenant has no mailboxes to choose from yet.</p>{% endif %}
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+        <button class="btn-primary">Save catch-all</button>
+      </div>
     </form>
   {% else %}
     <h2>Check "{{ name }}" now?</h2>

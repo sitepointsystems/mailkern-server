@@ -50,6 +50,39 @@ final class MailDirectoryIsolationTest extends AppTestCase
         self::assertSame($mb->storeId, $directory->mailbox('same@b.example.net')?->storeId);
     }
 
+    /** #1704: a tenant's catch-all is one of its own mailboxes; another tenant's, its parent's included, is refused and never named. */
+    public function testACatchAllNeverCrossesTenants(): void
+    {
+        $a = $this->tenant('Tenant A');
+        $b = $this->tenant('Tenant B');
+        $child = $this->services->tenantService()->createChild($this->operatorActor(), $a->publicId, ['name' => 'Child']);
+        $directory = $this->services->mailDirectory();
+        $domainA = $directory->addDomain($a, 'a.example.com', Actor::system());
+        $directory->addDomain($b, 'b.example.net', Actor::system());
+        $domainC = $directory->addDomain($child, 'child.example.org', Actor::system());
+        $mb = $directory->addMailbox($b, 'secret@b.example.net', self::PASSWORD_B, Actor::system());
+        $ma = $directory->addMailbox($a, 'one@a.example.com', self::PASSWORD_A, Actor::system());
+        $service = $this->services->mailDomainService();
+        $keyA = $this->key($a);
+
+        $foreign = $this->http('PATCH', "/v1/tenants/{$a->publicId}/mail-domains/{$domainA['public_id']}", $keyA['secret'], ['catch_all_mailbox_id' => $mb->publicId], ['If-Match' => '"v1"']);
+        self::assertSame([422, '/catch_all_mailbox_id'], [$foreign->status, $foreign->data()['errors'][0]['pointer'] ?? null], $foreign->body);
+        self::assertStringNotContainsString('secret@b.example.net', $foreign->body);
+        $unknown = $this->http('PATCH', "/v1/tenants/{$a->publicId}/mail-domains/{$domainA['public_id']}", $keyA['secret'], ['catch_all_mailbox_id' => 'mbx_' . str_repeat('0', 26)], ['If-Match' => '"v1"']);
+        self::assertSame($unknown->data()['errors'], $foreign->data()['errors'], 'another tenant\'s mailbox is answered as one that does not exist');
+        $this->assertRefused(fn () => $service->create($this->operatorActor(), $a->publicId, ['domain' => 'new.example.com', 'catch_all_mailbox_id' => $mb->publicId]), 422, 'validation_failed');
+        // a child's domain does not take its parent's mailbox either
+        $this->assertRefused(fn () => $service->update($this->operatorActor(), $child->publicId, $domainC['public_id'], 1, ['catch_all_mailbox_id' => $ma->publicId]), 422, 'validation_failed');
+        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM mail_domains WHERE catch_all_mailbox_id IS NOT NULL'));
+
+        // B cannot reach A's domain at all
+        self::assertSame(404, $this->http('PATCH', "/v1/tenants/{$a->publicId}/mail-domains/{$domainA['public_id']}", $this->key($b)['secret'], ['catch_all_mailbox_id' => $mb->publicId], ['If-Match' => '"v1"'])->status);
+
+        // even a row that says so delivers nothing across tenants
+        $this->db->execute('UPDATE mail_domains SET catch_all_mailbox_id = ? WHERE id = ?', [$mb->id, $domainA['id']]);
+        self::assertNull($directory->recipient('anyone@a.example.com'));
+    }
+
     public function testAChildFollowsItsParent(): void
     {
         $parent = $this->tenant('Parent');

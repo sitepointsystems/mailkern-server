@@ -202,6 +202,45 @@ final class MigratorTest extends TestCase
         self::assertSame("'browser'", $default);
     }
 
+    /**
+     * #1704: 0067 adds the catch-all, off for every domain, and its rollback undoes it. Then up, down and up again with
+     * a domain, its mailbox and a catch-all in the tables: the rows stay, only the setting goes.
+     */
+    public function testTheCatchAllMigrationAndItsRollback(): void
+    {
+        $name = '0067_mail_domain_catch_all';
+        $this->assertAddsAndRollsBack($name);
+
+        $by = "NOW(3), 'system', 'system', NOW(3)";
+        $this->db->execute("INSERT INTO tenants (id, public_id, name, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'tnt_1', 'Acme', $by)");
+        $this->db->execute("INSERT INTO mail_domains (id, public_id, tenant_id, domain, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'mdm_1', 1, 'example.com', $by)");
+        foreach ([1 => 'one', 2 => 'two'] as $id => $local) {
+            $this->db->execute("INSERT INTO mailboxes (id, public_id, tenant_id, mail_domain_id, local_part, address, store_id, password_hash, password_changed_at, created_at, created_by_type, created_by_label, updated_at)"
+                . " VALUES ($id, 'mbx_$id', 1, 1, '$local', '$local@example.com', 'store-$id', 'x', NOW(3), $by)");
+        }
+        $catchAll = fn (): mixed => $this->db->value('SELECT catch_all_mailbox_id FROM mail_domains WHERE id = 1');
+        self::assertNull($catchAll(), 'off for a domain that says nothing');
+        $this->db->execute('UPDATE mail_domains SET catch_all_mailbox_id = 1 WHERE id = 1');
+        $this->db->execute('DELETE FROM mailboxes WHERE id = 1');
+        self::assertNull($catchAll(), 'erasing the mailbox turns it off');
+        $this->db->execute('UPDATE mail_domains SET catch_all_mailbox_id = 2 WHERE id = 1');
+
+        $this->rollBack($name);
+        self::assertSame(['example.com', 'two@example.com'], [$this->db->value('SELECT domain FROM mail_domains'), $this->db->value('SELECT address FROM mailboxes')]);
+        self::assertSame([$name], (new Migrator($this->db, $this->dir))->migrate());
+        self::assertSame(['example.com', 'two@example.com'], [$this->db->value('SELECT domain FROM mail_domains'), $this->db->value('SELECT address FROM mailboxes')]);
+        self::assertNull($catchAll());
+    }
+
+    /** Run the rollback file as the mariadb client would. */
+    private function rollBack(string $name): void
+    {
+        $rollback = (string) preg_replace('/^--.*$/m', '', (string) file_get_contents(dirname(__DIR__, 2) . "/database/rollbacks/$name.sql"));
+        foreach (array_filter(array_map('trim', explode(';', $rollback))) as $statement) {
+            $this->db->execute($statement);
+        }
+    }
+
     private function assertAddsAndRollsBack(string $name): void
     {
         $file = "$this->dir/$name.sql";
@@ -221,10 +260,7 @@ final class MigratorTest extends TestCase
         $after = $schema();
         self::assertNotSame($before, $after);
 
-        $rollback = (string) preg_replace('/^--.*$/m', '', (string) file_get_contents(dirname(__DIR__, 2) . "/database/rollbacks/$name.sql"));
-        foreach (array_filter(array_map('trim', explode(';', $rollback))) as $statement) {
-            $this->db->execute($statement);
-        }
+        $this->rollBack($name);
         self::assertSame($before, $schema());
         self::assertSame([$name], $migrator->migrate());
         self::assertSame($after, $schema());

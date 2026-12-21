@@ -374,7 +374,7 @@ final class InternalApi
         }
         $mailbox = $this->directory->recipient($address);
         if ($mailbox === null) {
-            return Problem::response(404, 'unknown_recipient', 'Unknown recipient', 'There is no such mailbox or alias in this domain.');
+            return Problem::response(404, 'unknown_recipient', 'Unknown recipient', 'There is no such mailbox or alias in this domain, and no catch-all takes it.');
         }
         return Response::json(200, $mailbox->toInternal());
     }

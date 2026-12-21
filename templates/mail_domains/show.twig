@@ -38,6 +38,17 @@
         {% if domain.dns_status == 'complete' %}Every record below was found.{% elseif domain.dns_status == 'incomplete' %}Some records below are missing or differ: publish them as shown, then check.{% else %}Publish the records below, then check.{% endif %}</p>
       <p class="muted mt-1 text-xs">{% if domain.checked_at %}Last checked {{ domain.checked_at|when }}. {% endif %}Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found.</p>
     </div>
+    <div data-catch-all="{{ catch_all_state }}">
+      <h2 class="mb-1">Catch-all</h2>
+      {% if catch_all_state == 'off' %}
+        <p>{{ ui.badge('paused', 'Off') }} Mail to an address here that is no mailbox and no alias is refused.</p>
+      {% elseif catch_all_state == 'deleted' %}
+        <p>{{ ui.badge('paused', 'Not working') }} The catch-all mailbox <code class="text-xs break-all">{{ domain.catch_all.address }}</code> is deleted, so mail to unknown addresses is refused. Restore the mailbox or choose another.</p>
+      {% else %}
+        <p>{{ ui.badge('active', 'On') }} Mail to an address here that is no mailbox and no alias goes to <code class="text-xs break-all">{{ domain.catch_all.address }}</code>.</p>
+      {% endif %}
+      {% if can_write %}<p class="muted mt-1 text-xs" data-catch-all-hint>To {{ domain.catch_all ? 'change or remove' : 'set' }} it, use <em>{{ domain.catch_all ? 'Change the catch-all' : 'Set a catch-all' }}</em> in the ⋮ menu at the top.</p>{% endif %}
+    </div>
   </div></div>
 
   {% if dns_connect and can_write and domain.dns_status != 'complete' %}
@@ -145,5 +156,5 @@
 {% endblock %}
 
 {% block menus %}
-  {% if can_write or can_delete %}{{ ui.kebab_menu(domain.id, domain.domain, can_write ? [{href: at ~ '/edit', label: 'Edit'}] : [], (can_write ? [{key: 'inbound', label: domain.inbound_enabled ? 'Turn inbound mail off' : 'Turn inbound mail on', modal: at ~ '/inbound', danger: domain.inbound_enabled}, {key: 'rotate', label: 'Rotate DKIM keys', modal: at ~ '/dkim/rotate', danger: false}] : [])|merge(can_delete ? [{key: 'delete', label: 'Delete', modal: at ~ '/delete', danger: true}] : [])) }}{% endif %}
+  {% if can_write or can_delete %}{{ ui.kebab_menu(domain.id, domain.domain, can_write ? [{href: at ~ '/edit', label: 'Edit'}] : [], (can_write ? [{key: 'inbound', label: domain.inbound_enabled ? 'Turn inbound mail off' : 'Turn inbound mail on', modal: at ~ '/inbound', danger: domain.inbound_enabled}, {key: 'catch-all', label: domain.catch_all ? 'Change the catch-all' : 'Set a catch-all', modal: at ~ '/catch-all', danger: false}, {key: 'rotate', label: 'Rotate DKIM keys', modal: at ~ '/dkim/rotate', danger: false}] : [])|merge(can_delete ? [{key: 'delete', label: 'Delete', modal: at ~ '/delete', danger: true}] : [])) }}{% endif %}
 {% endblock %}

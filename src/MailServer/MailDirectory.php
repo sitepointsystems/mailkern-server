@@ -189,7 +189,8 @@ final class MailDirectory
     /**
      * Who mail to an address is for (M5.2): the live mailbox at it, or else the mailbox an alias at it delivers into,
      * answered with the alias's address. Null when neither: no mailbox, or the alias's mailbox or domain is deleted.
-     * Logins never take an alias: authenticate() asks mailbox().
+     * Logins never take an alias: authenticate() asks mailbox(). An address that is neither goes to its domain's
+     * catch-all, when it has one (#1704).
      */
     public function recipient(string $address): ?Mailbox
     {
@@ -204,9 +205,37 @@ final class MailDirectory
             [$address],
         );
         if ($alias === null) {
+            return $this->catchAll($address);
+        }
+        // an alias of a deleted mailbox is not caught: it stays refused while the mailbox can be restored (#1695, D-3)
+        return $this->mailboxWhere('m.id = ?', [(int) $alias['mailbox_id']])?->withAddress($address);
+    }
+
+    /**
+     * The catch-all of the address's domain (#1704): the live mailbox that takes mail to an address in the domain that
+     * is no mailbox and no alias, answered with the asked address. Null when the domain has none, takes no inbound mail,
+     * or its catch-all mailbox is deleted; and null for the address of a deleted mailbox of the domain that can still be
+     * restored, so its sender learns it is gone and nobody else reads its mail (#1695, D-3).
+     */
+    private function catchAll(string $address): ?Mailbox
+    {
+        $at = strrpos($address, '@');
+        if ($at === false || $at === 0) {
             return null;
         }
-        return $this->mailboxWhere('m.id = ?', [(int) $alias['mailbox_id']])?->withAddress($address);
+        $domain = $this->db->row(
+            'SELECT id, tenant_id, catch_all_mailbox_id FROM mail_domains WHERE live_domain = ? AND inbound_enabled = 1 AND catch_all_mailbox_id IS NOT NULL',
+            [substr($address, $at + 1)],
+        );
+        if ($domain === null) {
+            return null;
+        }
+        if ($this->db->value('SELECT id FROM mailboxes WHERE mail_domain_id = ? AND local_part = ? AND deleted_at IS NOT NULL LIMIT 1', [(int) $domain['id'], substr($address, 0, $at)]) !== null) {
+            return null;
+        }
+        // the tenant is checked here too: mail never crosses tenants, whatever the row says
+        return $this->mailboxWhere('m.id = ? AND m.tenant_id = ?', [(int) $domain['catch_all_mailbox_id'], (int) $domain['tenant_id']])
+            ?->withAddress($address, Mailbox::VIA_CATCH_ALL);
     }
 
     /**

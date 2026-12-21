@@ -281,6 +281,7 @@ final class SharedMailboxService
         if ($members > 0) {
             $plan->cascade('mailbox_member', $members, 'Who is a member of it; the member mailboxes themselves stay');
         }
+        $this->domains->addCatchAllTo($plan, $shared->id); // #1704
         return $plan;
     }
 
