@@ -26,7 +26,7 @@ const COMBINABLE = [
     '0BSD', 'AGPL-3.0-only', 'AGPL-3.0-or-later', 'Apache-2.0', 'BlueOak-1.0.0', 'BSD-2-Clause', 'BSD-3-Clause',
     'bzip2-1.0.6', 'CC0-1.0', 'curl', 'GPL-2.0-or-later', 'GPL-3.0-only', 'GPL-3.0-or-later', 'IJG', 'ISC', 'LGPL-2.1-only',
     'LGPL-2.1-or-later', 'LGPL-3.0-only', 'LGPL-3.0-or-later', 'Libpng', 'MIT', 'MPL-2.0', 'PSF-2.0', 'Public-Domain',
-    'blessing', 'X11', 'Zlib',
+    'blessing', 'Unicode-3.0', 'X11', 'Zlib',
 ];
 // Copyleft: allowed under the AGPL, but code under these inside Mailkern would bind the commercial licence too.
 const COPYLEFT = '/^(A?GPL|LGPL|MPL)-/';
@@ -51,6 +51,7 @@ const OTHER = [
     ['pdo_mysql and pcntl (PHP\'s own extensions)', 'PHP-3.01', 'compiled into the runtime image'],
     ['CA certificate bundle (Alpine ca-certificates)', 'MPL-2.0 AND MIT', 'copied into the mk-mail image'],
     ['Tailwind CSS base styles', 'MIT', 'part of the built stylesheet, public/assets/app.css'],
+    ['Unicode CLDR windowsZones (release-49), the Windows-to-IANA time zone table', 'Unicode-3.0', 'data in mk-mail, mailserver/ical/windowszones.go (made by bin/windows-zones)'],
 ];
 
 $root = dirname(__DIR__);
