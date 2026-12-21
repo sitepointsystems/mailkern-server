@@ -53,7 +53,8 @@ final class SendingPolicyTest extends TestCase
         self::assertSame(250, $this->tenant('active', null, ['daily_messages' => 250])->dailyMessageLimit());
         self::assertNull($this->tenant('active', null)->dailyMessageLimit());
         self::assertNull($this->tenant('active', null, ['daily_messages' => 0])->dailyMessageLimit());
-        self::assertSame(['daily_messages' => 250], $this->tenant('active', null, ['daily_messages' => 250])->toApi()['limits']);
+        // every known limit is in the answer (#1549, #1550 added three); one not set is null
+        self::assertSame(['daily_messages' => 250, 'quarantine_bytes' => null, 'mail_storage_bytes' => null, 'mail_storage_messages' => null], $this->tenant('active', null, ['daily_messages' => 250])->toApi()['limits']);
     }
 
     public function testAChildInheritsItsParentsDeletionAndSuspensionButKeepsItsOwnStatus(): void

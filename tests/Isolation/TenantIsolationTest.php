@@ -109,6 +109,7 @@ final class TenantIsolationTest extends AppTestCase
                 'todo_comments.create' => ['todo' => 'ev0f3a5c7e9b1d2f4a6c8e0b2d4f6a8c0e', 'text' => 'Sneaky'],
                 'todo_comments.update' => ['text' => 'Sneaky'],
                 'discovery.search' => ['case' => 'Sneaky'],
+                'tenants.mail_defaults_update' => ['quota' => ['bytes' => 1048576]],
                 default => [],
             };
             if (str_ends_with($op->id, '.update') && !in_array($op->id, ToolCatalog::WITHOUT_IF_MATCH, true)) {
@@ -367,6 +368,7 @@ final class TenantIsolationTest extends AppTestCase
             'todo_comments.create' => ['todo' => 'ev0f3a5c7e9b1d2f4a6c8e0b2d4f6a8c0e', 'text' => 'Sneaky'],
             'todo_comments.update' => ['text' => 'Sneaky'],
             'discovery.search', 'discovery.export' => ['case' => 'Sneaky'],
+            'tenants.mail_defaults_update' => ['quota' => ['bytes' => 1048576]],
             default => ['name' => 'Sneaky'],
         };
     }
