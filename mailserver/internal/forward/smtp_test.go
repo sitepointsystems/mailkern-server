@@ -44,8 +44,6 @@ type fakeMX struct {
 	mu       sync.Mutex
 	mails    []received
 	sessions int
-	open     int
-	maxOpen  int
 	commands []string
 }
 
@@ -133,14 +131,7 @@ func (m *fakeMX) serve(c net.Conn) {
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	m.mu.Lock()
 	m.sessions++
-	m.open++
-	m.maxOpen = max(m.maxOpen, m.open)
 	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		m.open--
-		m.mu.Unlock()
-	}()
 	r := bufio.NewReader(c)
 	var got received
 	say := func(verb, usual string) bool {
@@ -257,23 +248,55 @@ func (m *fakeMX) got() []received {
 	return append([]received(nil), m.mails...)
 }
 
-// connections is how many there were, most how many at a time.
+// connections is how many there were. How many are open at a time is not known here: a server hears of a close later than
+// the side that closes. openConns counts that.
 func (m *fakeMX) connections() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.sessions
 }
 
-func (m *fakeMX) most() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.maxOpen
-}
-
 func (m *fakeMX) command(i int) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.commands[i]
+}
+
+// openConns counts the open connections of a sender on its own side: from the connect until Close has returned.
+type openConns struct {
+	mu         sync.Mutex
+	open, most int
+}
+
+func (o *openConns) wrap(nc net.Conn) net.Conn {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.open++
+	o.most = max(o.most, o.open)
+	return &countedConn{Conn: nc, conns: o}
+}
+
+// counts is how many are open now, and the most there were at a time.
+func (o *openConns) counts() (open, most int) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.open, o.most
+}
+
+type countedConn struct {
+	net.Conn
+	conns *openConns
+	once  sync.Once
+}
+
+func (c *countedConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(func() {
+		c.conns.mu.Lock()
+		defer c.conns.mu.Unlock()
+		c.conns.open--
+	})
+	return err
 }
 
 func loopback(a netip.Addr) bool { return a.IsLoopback() }
@@ -421,8 +444,13 @@ func TestNothingGoesOutWithoutVerifiedTLS(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := startMX(t, "127.0.0.1", 0, c.change)
-			if o := sendTo(testSender(m.port, testZone()), "someone@example.org", testMsg); o.sent || o.final || o.Reason != c.reason {
+			s, conns := testSender(m.port, testZone()), &openConns{}
+			s.wrap = conns.wrap
+			if o := sendTo(s, "someone@example.org", testMsg); o.sent || o.final || o.Reason != c.reason {
 				t.Fatalf("%+v", o)
+			}
+			if open, most := conns.counts(); open != 0 || most != 1 {
+				t.Fatalf("%d of %d connections left open", open, most)
 			}
 			m.mu.Lock()
 			defer m.mu.Unlock()
@@ -464,7 +492,12 @@ func TestTheAnswersMapping(t *testing.T) {
 		if c.answer == "DROP EARLY" { // more than the sockets hold, so the break is seen while writing
 			msg = append(bytes.Clone(testMsg), bytes.Repeat([]byte("line\r\n"), 4<<20)...)
 		}
-		o := sendTo(testSender(m.port, testZone()), "someone@example.org", msg)
+		s, conns := testSender(m.port, testZone()), &openConns{}
+		s.wrap = conns.wrap
+		o := sendTo(s, "someone@example.org", msg)
+		if open, most := conns.counts(); open != 0 || most != 1 {
+			t.Errorf("%s %s: %d of %d connections left open", c.verb, c.answer, open, most)
+		}
 		if got := (want{o.final, o.Reason, o.Code}); o.sent || got != c.want {
 			t.Errorf("%s %s: %+v", c.verb, c.answer, o)
 		}

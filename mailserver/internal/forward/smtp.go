@@ -125,8 +125,9 @@ type sender struct {
 	dns      dnsq.Resolver
 	hostname string // our name in EHLO
 	port     uint16
-	allow    func(netip.Addr) bool // the addresses connected to; nil is netguard.Public
-	roots    *x509.CertPool        // nil is the system's
+	allow    func(netip.Addr) bool   // the addresses connected to; nil is netguard.Public
+	wrap     func(net.Conn) net.Conn // the tests count the open connections with it; nil in the daemon
+	roots    *x509.CertPool          // nil is the system's
 	times    timeouts
 }
 
@@ -178,6 +179,9 @@ func (s *sender) sendToHost(ctx context.Context, host string, to target, from st
 	for _, a := range addrs[:min(len(addrs), maxAddrs)] {
 		nc, err := dialer.DialContext(ctx, "tcp", netip.AddrPortFrom(a, s.port).String())
 		if err == nil {
+			if s.wrap != nil {
+				nc = s.wrap(nc)
+			}
 			return at(s.converse(ctx, nc, host, to, from, msg, eightBit))
 		}
 		if private := (*netguard.PrivateError)(nil); errors.As(err, &private) {

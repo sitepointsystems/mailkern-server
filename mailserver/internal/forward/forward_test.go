@@ -126,6 +126,7 @@ type bench struct {
 	dir     string
 	sp      *spool.Forward
 	mx      *fakeMX
+	conns   openConns
 	targets *fakeTargets
 	tell    *fakeObserver
 	logs    *lockedLog
@@ -148,10 +149,11 @@ func newBench(t *testing.T, change func(*fakeMX)) *bench {
 	if b.Worker, err = New(b.sp, b.targets, b.tell, testZone(), "mx.example.com", log); err != nil {
 		t.Fatal(err)
 	}
-	if b.send.port != 25 || b.send.allow != nil || b.send.roots != nil {
+	if b.send.port != 25 || b.send.allow != nil || b.send.roots != nil || b.send.wrap != nil {
 		t.Fatal("the daemon's sender does not use port 25, public addresses only and the system's roots")
 	}
 	b.send = testSender(b.mx.port, testZone())
+	b.send.wrap = b.conns.wrap
 	b.Worker.now = func() time.Time { return b.clock }
 	t.Cleanup(func() {
 		b.logs.mu.Lock()
@@ -346,11 +348,13 @@ func TestAChangedAddressIsUsedAndABadOneFails(t *testing.T) {
 func TestTheLimits(t *testing.T) {
 	hold := make(chan struct{})
 	b := newBench(t, func(m *fakeMX) { m.hold = hold })
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release) // a failure before the release would leave the fake server waiting
 	for range 5 {
 		b.queue(t, nil)
 	}
 	b.dispatch(context.Background())
-	for deadline := time.Now().Add(10 * time.Second); len(b.targetsAsked()) < DomainConns && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(10 * time.Second); b.dataSeen() < DomainConns && time.Now().Before(deadline); {
 		time.Sleep(5 * time.Millisecond)
 	}
 	b.dispatch(context.Background())
@@ -360,13 +364,13 @@ func TestTheLimits(t *testing.T) {
 	if running != DomainConns {
 		t.Fatalf("%d tries to one domain at a time", running)
 	}
-	close(hold)
+	release()
 	b.wg.Wait()
 	for range 3 {
 		b.round()
 	}
-	if len(b.mx.got()) != 5 || b.mx.most() > DomainConns {
-		t.Fatalf("%d mails, %d connections at a time", len(b.mx.got()), b.mx.most())
+	if open, most := b.conns.counts(); len(b.mx.got()) != 5 || most != DomainConns || open != 0 {
+		t.Fatalf("%d mails, %d connections at a time, %d left open", len(b.mx.got()), most, open)
 	}
 
 	// the mailbox's hour: what is over it waits, another mailbox's goes, and a try that sent nothing does not count
