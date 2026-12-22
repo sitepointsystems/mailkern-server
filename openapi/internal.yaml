@@ -698,7 +698,9 @@ paths:
         `brings` is what the import brings (#1147): always `mail`, and `contacts` for a Microsoft 365 import that
         brings the account's contacts into its address books too (its sign-in must hold `Contacts.Read`). Null or left
         out: the mail only. mk-mail understands it from #1147 S1 on; the control plane sends it from S4 on, only for
-        an import created with `contacts` in its `brings`, whose sign-in asked `Contacts.Read`. `archive`
+        an import created with `contacts` in its `brings`, whose sign-in asked `Contacts.Read`. `calendar` (#1697) is
+        the same for the person's own calendars and `Calendars.Read`: sent from #1697 S4 on, only for an import created
+        with it, so an mk-mail that asks that permission (S4) goes out first or together with it. `archive`
         is a Microsoft 365 import that reads the Online Archive too (#1116, #1117; a Microsoft preview, its sign-in
         asked `User.Read.All`): the control plane adds it only for an import whose owner ticked it. An import of the
         mail alone is sent without `brings`.
@@ -1553,6 +1555,20 @@ components:
           properties:
             imported: { type: integer, minimum: 0, maximum: 1000000000 }
             left_out: { type: integer, minimum: 0, maximum: 1000000000 }
+        calendar:
+          description: |
+            Sent only for an import that brings the calendars (#1697): the events in the calendars and those left out, a
+            series as one, over every run, from the import's ledger. By name, each only when there are any: `reasons`
+            why events were left out, `lost` what the others lost, `skipped_calendars` the source's calendars not brought.
+          type: object
+          additionalProperties: false
+          required: [imported, left_out]
+          properties:
+            imported: { type: integer, minimum: 0, maximum: 1000000000 }
+            left_out: { type: integer, minimum: 0, maximum: 1000000000 }
+            reasons: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            lost: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            skipped_calendars: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
         archive_messages:
           description: |
             #1117: the messages, of those in `messages`, that came from the Online Archive, over every run, from the
@@ -1590,7 +1606,7 @@ components:
                 type: [array, 'null']
                 minItems: 1
                 uniqueItems: true
-                items: { type: string, enum: [mail, contacts, archive] }
+                items: { type: string, enum: [mail, contacts, calendar, archive] }
     ImportProgressAnswer:
       type: object
       additionalProperties: false

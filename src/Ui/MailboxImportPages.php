@@ -85,6 +85,38 @@ final class MailboxImportPages
      */
     public const string CONTACTS_FIELD = 'include_contacts';
 
+    /** The calendar's tick beside it (#1697 S4), on when the page opens too: ticked, brings has "calendar" and the sign-in asks Calendars.Read. */
+    public const string CALENDAR_FIELD = 'include_calendar';
+
+    /** Why events were not brought (progress.calendar.reasons), after "<n> left out: "; a name not here is OTHER_REASON. */
+    public const array CALENDAR_REASONS = [
+        'full' => 'the calendar here is full',
+        'elsewhere' => 'already in another calendar of this mailbox',
+        'too_large' => 'larger than a calendar here keeps',
+        'too_many_attendees' => 'more attendees than a meeting here may have',
+        'not_given' => 'Microsoft did not give it this time (a catch-up tries again)',
+        'refused' => 'Microsoft refused to give it',
+    ];
+    private const string OTHER_REASON = 'could not be converted';
+
+    /** What events that did come over lost (progress.calendar.lost): one, and more than one. A name not here is OTHER_LOSS. */
+    public const array CALENDAR_LOSSES = [
+        'recurrence_pattern' => ['series repeats in a way that could not be converted: only its first event is here', 'series repeat in a way that could not be converted: only their first event is here'],
+        'exception' => ['changed event of a series could not be converted and is not here', 'changed events of a series could not be converted and are not here'],
+        'cancelled_occurrence' => ['cancelled event of a series could not be read and still shows', 'cancelled events of a series could not be read and still show'],
+        'attachments' => ['attachment was not brought (the event says so)', 'attachments were not brought (their events say so)'],
+        'time_zone' => ['time zone could not be matched: the times are right, but a series can shift by an hour when the clocks change', 'time zones could not be matched: the times are right, but a series can shift by an hour when the clocks change'],
+        'description_cut' => ['description was too long and was cut', 'descriptions were too long and were cut'],
+    ];
+    private const array OTHER_LOSS = ['other detail was not kept', 'other details were not kept'];
+
+    /** The source's calendars that were not read (progress.calendar.skipped_calendars). */
+    public const array CALENDARS_SKIPPED = [
+        'shared' => ['calendar that someone else shares was not brought', 'calendars that others share were not brought'],
+        'no_room' => ['calendar did not fit: a mailbox here holds a limited number', 'calendars did not fit: a mailbox here holds a limited number'],
+    ];
+    private const array OTHER_SKIPPED = ['calendar was not brought', 'calendars were not brought'];
+
     /** The states an import has not ended in (MailboxImport::LIVE). */
     private const array LIVE = ['waiting_for_sign_in', 'queued', 'running', 'paused'];
 
@@ -128,14 +160,14 @@ final class MailboxImportPages
         if (!$list->ok()) {
             return $this->pages->failure($ctx, $list);
         }
-        $imports = array_map(static fn (array $i): array => $i + ['reason_text' => self::reasonText($i)], $list->body['data'] ?? []);
+        $imports = array_map(static fn (array $i): array => $i + ['reason_text' => self::reasonText($i), 'calendar_notes' => self::calendarNotes($i)], $list->body['data'] ?? []);
         // A mailbox has at most one import that has not ended (the API's rule): that one, else the newest for its report
         $current = null;
         foreach ($imports as $i) {
             $current ??= in_array($i['state'], self::LIVE, true) ? $i : null;
         }
         $last = $current === null ? $imports[0] ?? null : null;
-        $form = ['source' => 'microsoft_365', 'host' => '', 'port' => '', 'username' => '', 'include_archive' => false, 'include_contacts' => true];
+        $form = ['source' => 'microsoft_365', 'host' => '', 'port' => '', 'username' => '', 'include_archive' => false, 'include_contacts' => true, 'include_calendar' => true];
         $catchUp = null;
         $wanted = (string) ($r->query['catch_up'] ?? '');
         foreach ($current === null && $wanted !== '' ? $imports : [] as $i) {
@@ -182,11 +214,14 @@ final class MailboxImportPages
         if ($source === 'microsoft_365' && $r->formString(self::ARCHIVE_FIELD) === '1') {
             $body['include_archive'] = true; // #1117: only when ticked; an import without it is sent as before
         }
-        if ($source === 'microsoft_365' && $r->formString(self::CONTACTS_FIELD) === '1') {
-            $body['brings'] = ['mail', 'contacts']; // #1147 S4: only when ticked; the mail alone is sent as before
+        $contacts = $source === 'microsoft_365' && $r->formString(self::CONTACTS_FIELD) === '1';
+        $calendar = $source === 'microsoft_365' && $r->formString(self::CALENDAR_FIELD) === '1';
+        if ($contacts || $calendar) {
+            // #1147 S4, #1697 S4: only what is ticked; the mail alone is sent as before
+            $body['brings'] = ['mail', ...($contacts ? ['contacts'] : []), ...($calendar ? ['calendar'] : [])];
         }
         $form = ['source' => $source, 'host' => trim($r->formString('host')), 'port' => trim($r->formString('port')), 'username' => trim($r->formString('username')),
-            'include_archive' => isset($body['include_archive']), 'include_contacts' => $source !== 'microsoft_365' || isset($body['brings'])];
+            'include_archive' => isset($body['include_archive']), 'include_contacts' => $source !== 'microsoft_365' || $contacts, 'include_calendar' => $source !== 'microsoft_365' || $calendar];
         if ($source === 'imap') {
             $imap = ['host' => $form['host'], 'username' => $form['username'], 'password' => $r->formString('password')];
             if ($form['port'] !== '') {
@@ -293,6 +328,36 @@ final class MailboxImportPages
             return self::ARCHIVE_REASONS[$reason];
         }
         return self::REASONS[$reason] ?? $reason;
+    }
+
+    /**
+     * What of an import's calendars did not come over as it was, a line each: the events left out and why, what the
+     * others lost, and the calendars not brought (#1697 S4). None for an import without the calendars.
+     *
+     * @param array<string, mixed> $import
+     * @return list<string>
+     */
+    public static function calendarNotes(array $import): array
+    {
+        $c = $import['progress']['calendar'] ?? null;
+        if (!is_array($c)) {
+            return [];
+        }
+        $left = [];
+        foreach ((array) ($c['reasons'] ?? []) as $name => $n) {
+            $why = self::CALENDAR_REASONS[$name] ?? self::OTHER_REASON;
+            $left[$why] = ($left[$why] ?? 0) + (int) $n;
+        }
+        $lines = [];
+        foreach ($left as $why => $n) {
+            $lines[] = number_format($n) . ' ' . ($n === 1 ? 'event' : 'events') . " left out: $why";
+        }
+        foreach ([['lost', self::CALENDAR_LOSSES, self::OTHER_LOSS], ['skipped_calendars', self::CALENDARS_SKIPPED, self::OTHER_SKIPPED]] as [$part, $words, $other]) {
+            foreach ((array) ($c[$part] ?? []) as $name => $n) {
+                $lines[] = number_format((int) $n) . ' ' . ($words[$name] ?? $other)[(int) $n === 1 ? 0 : 1];
+            }
+        }
+        return $lines;
     }
 
     /**

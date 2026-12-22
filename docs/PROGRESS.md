@@ -4,7 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
-**Catch-all delivery in mk-mail** (this pull request, work item #1705, slice S3, the last of the plan #1695).
+**The calendars in the Microsoft 365 import: sign-in, tick and report** (this pull request, work item #1709, slice S4a of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "The calendar's sign-in, tick and report").
+- **The tick:** Calendar beside Mail and Contacts on the import page, on when it opens; `calendar` in `brings` over the API and MCP. The sign-in then asks `Calendars.Read`, and the token's refresh asks exactly what the import signed in for. An import from before asks nothing new.
+- **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.
+- **For the owner:** the Entra app needs the delegated permission `Calendars.Read`. Not run against a tenant yet.
+- **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the calendars is in it.
+- **Not yet:** the notes (S2a, S2b).
+
+**Catch-all delivery in mk-mail** (PR 32, work item #1705, slice S3, the last of the plan #1695).
 - **One copy per original recipient:** a mail to two unknown addresses of a domain with a catch-all gives its mailbox two copies, each with its own `X-Original-To`. A delivery repeated after a crash, or with a recipient that could not be looked up the first time, makes each copy once. A mailbox's own address and its aliases still share one copy.
 - **No vacation reply** goes to catch-all mail. The mailbox's rules run on each copy.
 - **The trace:** the `stored` event says `via: catch_all`, and the trace page says it in words.

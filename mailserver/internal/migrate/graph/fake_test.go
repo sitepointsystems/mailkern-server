@@ -19,9 +19,11 @@ import (
 	"time"
 )
 
-// knownScopes are the scopes the fake identity platform takes: the mail's, with the archive's and the contacts'
-// permissions or without.
-var knownScopes = map[string]bool{Scope: true, ArchiveScope: true, Scope + " " + ContactsPermission: true, ArchiveScope + " " + ContactsPermission: true}
+// knownScopes are the scopes the fake identity platform takes: the mail's, with the archive's, the contacts' and the
+// calendars' permissions or without.
+var knownScopes = map[string]bool{Scope: true, ArchiveScope: true, Scope + " " + ContactsPermission: true, ArchiveScope + " " + ContactsPermission: true,
+	Scope + " " + CalendarsPermission: true, ArchiveScope + " " + CalendarsPermission: true,
+	Scope + " " + ContactsPermission + " " + CalendarsPermission: true, ArchiveScope + " " + ContactsPermission + " " + CalendarsPermission: true}
 
 const (
 	testClient  = "00000000-0000-4000-8000-000000000001"
@@ -91,13 +93,16 @@ type fakeGraph struct {
 	contactSeq   int
 	paths        []string // the contact requests' paths
 
-	cals *fakeCalendars // the calendars (calendars_test.go); nil answers their requests as unknown
+	// the calendars (calendars_test.go), nil answers their requests as unknown; calendarsRead are the access tokens
+	// issued for Calendars.Read, any other is refused 403
+	cals          *fakeCalendars
+	calendarsRead map[string]bool
 }
 
 func newFakeGraph(t *testing.T) *fakeGraph {
 	g := &fakeGraph{t: t, deleted: map[string]bool{}, pageSize: 2, deviceState: "pending", refresh: testRefresh,
 		valid: map[string]bool{}, uses: map[string]int{}, retryAfter: "3", archiveRead: map[string]bool{},
-		contactsRead: map[string]bool{}}
+		contactsRead: map[string]bool{}, calendarsRead: map[string]bool{}}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
 	return g
@@ -222,6 +227,10 @@ func (g *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		g.serveContacts(w, p, q) // contacts_test.go
 	case g.cals != nil && (strings.HasPrefix(p, "/me/calendar") || strings.HasPrefix(p, "/me/events/")):
+		if !g.calendarsRead[token] {
+			writeJSON(w, 403, map[string]any{"error": map[string]any{"code": "ErrorAccessDenied"}})
+			return
+		}
 		g.cals.serve(w, r, p, q) // calendars_test.go
 	default:
 		writeJSON(w, 400, map[string]any{"error": map[string]any{"code": "BadRequest"}})
@@ -289,6 +298,7 @@ func (g *fakeGraph) login(w http.ResponseWriter, r *http.Request) {
 			}
 			g.archiveRead[at] = strings.Contains(r.Form.Get("scope"), "User.Read.All")
 			g.contactsRead[at] = strings.Contains(r.Form.Get("scope"), ContactsPermission)
+			g.calendarsRead[at] = strings.Contains(r.Form.Get("scope"), CalendarsPermission)
 			g.refresh = "rt-rotated-" + strconv.Itoa(g.issued)
 			writeJSON(w, 200, map[string]any{"access_token": at, "refresh_token": g.refresh, "expires_in": 3600, "token_type": "Bearer"})
 		default:
