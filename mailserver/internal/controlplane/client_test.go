@@ -86,6 +86,8 @@ func newFake(t *testing.T) (*fake, *Client) {
 			answer(200, mailbox)
 		case r.URL.Path == "/internal/v1/recipients/suspended@mail.example.com":
 			answer(200, []byte(strings.Replace(strings.Replace(string(mailbox), "one@", "suspended@", 1), `"accepts_mail": true`, `"accepts_mail": false`, 1)))
+		case r.URL.Path == "/internal/v1/recipients/caught@mail.example.com": // the domain's catch-all took it (#1704)
+			answer(200, []byte(strings.Replace(strings.Replace(string(mailbox), `"address": "one@`, `"address": "caught@`, 1), `"via": "mailbox"`, `"via": "catch_all"`, 1)))
 		case strings.HasPrefix(r.URL.Path, "/internal/v1/recipients/") && strings.HasSuffix(r.URL.Path, "@mail.example.com"):
 			answer(404, unknown)
 		case strings.HasPrefix(r.URL.Path, "/internal/v1/recipients/"):
@@ -413,6 +415,16 @@ func TestDirectory(t *testing.T) {
 	}
 	if mb, ok := d.Resolve("one@mail.example.com"); !ok || mb != storeOne {
 		t.Fatal("not resolved")
+	}
+	// #1705: the same answer says whether the domain's catch-all took the recipient
+	if mb, caught, ok := d.ResolveCatchAll("caught@mail.example.com"); !ok || !caught || mb != storeOne || d.MailboxAddress("caught@mail.example.com") != "one@mail.example.com" {
+		t.Fatal("not resolved through the catch-all")
+	}
+	if mb, caught, ok := d.ResolveCatchAll("one@mail.example.com"); !ok || caught || mb != storeOne {
+		t.Fatal("the mailbox's own address counts as caught")
+	}
+	if _, _, ok := d.ResolveCatchAll("nobody@mail.example.com"); ok {
+		t.Fatal("an unknown address resolved")
 	}
 	if _, ok := d.Resolve("suspended@mail.example.com"); ok {
 		t.Fatal("a suspended tenant's mailbox resolved")

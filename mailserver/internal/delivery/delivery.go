@@ -367,6 +367,8 @@ func (a *Agent) deliver(id string) error {
 		rcpt  string
 		index int // in env.Recipients: the trace's seq, the same on every attempt
 		mb    store.Mailbox
+		ref   string // the copy's spool reference: the entry's id, or a catch-all copy's own (catchall.go)
+		via   string // viaCatchAll for a catch-all copy, or ""
 	}
 	var targets []target
 	var (
@@ -377,27 +379,33 @@ func (a *Agent) deliver(id string) error {
 		invitation *imip.Message
 		trust      imip.Trust
 	)
-	seen := map[store.Mailbox]bool{}
+	seen := map[store.Mailbox]bool{} // every mailbox the message is addressed to, for the rules' redirects
+	copied := map[string]bool{}      // the copies planned, by mailbox and spool reference
 	unresolved := 0
 	var unknown []int // unresolved recipients, by index
 	for i, r := range env.Recipients {
 		if hasBounce && bounce.Has(i) {
 			continue // past its deadline: never delivered again (#1547)
 		}
-		mb, ok := a.resolver.Resolve(r)
+		mb, catchAll, ok := a.resolve(r)
 		if !ok {
 			unresolved++
 			unknown = append(unknown, i)
 			continue
 		}
-		if !seen[mb] { // two addresses of one mailbox: one copy
-			seen[mb] = true
-			targets = append(targets, target{r, i, mb})
+		seen[mb] = true
+		t := target{rcpt: r, index: i, mb: mb, ref: id}
+		if catchAll { // one copy per original recipient (#1705)
+			t.ref, t.via = catchAllRef(id, env.Recipients, i), viaCatchAll
+		}
+		if key := mb.Tenant + "\x00" + mb.ID + "\x00" + t.ref; !copied[key] { // two addresses of one mailbox: one copy
+			copied[key] = true
+			targets = append(targets, t)
 		}
 	}
 	// one recipient's copies, its rules' forwards and its vacation reply; the first error ends that recipient only
 	deliverOne := func(t target) error {
-		blob := store.DeliveryBlobID(id, t.mb)
+		blob := store.DeliveryBlobID(t.ref, t.mb)
 		verdict := env.VerdictOf(t.index)
 		if verdict == spool.VerdictQuarantine && !env.HeldForVirus(t.index) {
 			// #1549: the tenant's quarantine past the backstop: a spam copy goes into Junk, as for tag
@@ -466,19 +474,20 @@ func (a *Agent) deliver(id string) error {
 		if st, ok := a.resolver.(SubjectTags); ok && verdict == spool.VerdictTag {
 			tag = st.SubjectTag(t.rcpt) // #1555: the tenant's tag for its tagged mail, or none
 		}
-		if err := a.place(env, msg, id, id, t.mb, h, p.places, prefix, verdict, tag, t.index, offer); err != nil {
+		if err := a.place(env, msg, id, t.ref, t.mb, h, p.places, prefix, verdict, tag, t.via, t.index, offer); err != nil {
 			if errors.Is(err, store.ErrOverQuota) {
 				return ownFull{err} // its own mailbox is full: it may expire (#1547)
 			}
 			return err
 		}
 		for _, f := range p.forwards {
-			if err := a.forwardCopy(env, msg, id, t.rcpt, t.mb, f, seen); err != nil {
+			if err := a.forwardCopy(env, msg, id, t.ref, t.rcpt, t.mb, f, seen); err != nil {
 				return err
 			}
 		}
-		// the vacation response (vacation.go, #836): only for accepted mail its rules kept, once the copy is filed
-		if verdict == spool.VerdictAccept && len(p.places) > 0 {
+		// the vacation response (vacation.go, #836): only for accepted mail its rules kept, once the copy is filed;
+		// never for a catch-all copy, which was not addressed to the mailbox itself (#1705)
+		if verdict == spool.VerdictAccept && len(p.places) > 0 && t.via != viaCatchAll {
 			a.vacationReply(env, msg, t.rcpt, t.mb, prefix)
 		}
 		return nil
@@ -556,8 +565,9 @@ func (j joined) Unwrap() []error { return j }
 
 // place writes a mailbox's copy into each of its folders: the file, then the index record with the spool
 // reference ref. A folder whose index already names ref has its copy from an earlier attempt. offer is called with
-// the first copy's blob before its record; seq is the trace's for the copy, or -1 for none.
-func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string, mb store.Mailbox, h *store.Handle, places []placement, prefix []byte, verdict, tag string, seq int, offer func(blob string)) error {
+// the first copy's blob before its record; via is viaCatchAll for a catch-all copy, or ""; seq is the trace's for the
+// copy, or -1 for none.
+func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string, mb store.Mailbox, h *store.Handle, places []placement, prefix []byte, verdict, tag, via string, seq int, offer func(blob string)) error {
 	for i, pl := range places {
 		// the index names the spool entry once the copy is complete: such a folder is done
 		if done, err := h.HasSpoolRef(pl.folder, ref); err != nil || done {
@@ -601,6 +611,9 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 			if verdict == spool.VerdictTag && env.VerdictOf(seq) == spool.VerdictQuarantine {
 				data["reason"] = "quarantine_full" // #1549: held, but the tenant's quarantine was past its backstop
 			}
+			if via != "" {
+				data["via"] = via // #1705: why an address that is no mailbox and no alias was accepted
+			}
 			a.traceEvent(env, seq, trace.Stored, mb, withLearned(env, seq, data))
 		}
 		a.mu.Lock()
@@ -613,17 +626,18 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 
 // forwardCopy delivers the copy a rule of mailbox from forwards to another mailbox of its tenant: through the
 // receiver's own rules, whose redirects are not followed (rules.go). original is the address the message was sent to,
-// for the copy's X-Original-To (#1695).
-func (a *Agent) forwardCopy(env spool.Envelope, msg io.ReadSeeker, spoolID, original string, from store.Mailbox, f forward, targets map[store.Mailbox]bool) error {
+// for the copy's X-Original-To (#1695); fromRef is the spool reference of the copy the rule ran on, so each catch-all
+// copy's forward is its own (#1705).
+func (a *Agent) forwardCopy(env spool.Envelope, msg io.ReadSeeker, spoolID, fromRef, original string, from store.Mailbox, f forward, targets map[store.Mailbox]bool) error {
 	h, err := a.store.Open(f.mb)
 	if err != nil {
 		return err
 	}
-	ref := forwardRef(spoolID, from)
+	ref := forwardRef(fromRef, from)
 	inbox := h.Inbox()
 	prefix := Prefix(env, f.address, a.hostname, a.addressed(original, f.address))
 	p := a.rules(env, msg, f.address, f.mb, h, inbox, spool.VerdictAccept, prefix, targets, false)
-	if err := a.place(env, msg, spoolID, ref, f.mb, h, p.places, prefix, spool.VerdictAccept, "", -1, nil); err != nil {
+	if err := a.place(env, msg, spoolID, ref, f.mb, h, p.places, prefix, spool.VerdictAccept, "", "", -1, nil); err != nil {
 		return err
 	}
 	a.log.Info("message forwarded by a mail rule", "trace_id", env.TraceID, "spool_id", spoolID, "tenant", from.Tenant, "from_mailbox", from.ID, "mailbox", f.mb.ID, "copies", len(p.places))
