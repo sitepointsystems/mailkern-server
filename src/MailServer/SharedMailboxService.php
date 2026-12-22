@@ -24,7 +24,7 @@ use Mailkern\Tenants\TenantRepository;
 
 /**
  * The shared mailboxes of a tenant and their members, as a resource (M8.2b, docs/MAILSERVER.md section 7): create,
- * read, list, update (quota, members), add and remove one member, soft delete, restore and hard delete.
+ * read, list, update (quota, members, the address it forwards to), add and remove one member, soft delete, restore and hard delete.
  *
  * A shared mailbox is an address in one of the tenant's mail domains that receives mail like any mailbox but never
  * logs in. Its members are mailboxes of the same tenant that log in; each reaches its folders over IMAP with every
@@ -68,6 +68,10 @@ final class SharedMailboxService
             }
             $members = $this->resolveMembers($tenant, $clean['members'] ?? []);
             $quota = TenantQuota::atCreate($tenant, $clean); // #1550: the tenant's default when none is given
+            $forwardTo = $clean['forward_to'] ?? null; // #1754
+            if ($forwardTo !== null) {
+                ForwardDomainService::refuse($this->db, $tenant->id, $forwardTo);
+            }
             $created = $this->shared->create([
                 'mail_domain_id' => $domain->id,
                 'local_part' => $clean['local_part'],
@@ -77,6 +81,7 @@ final class SharedMailboxService
                 'password_hash' => '!', // no password matches it; a shared mailbox never logs in
                 'quota_bytes' => $quota['quota_bytes'],
                 'quota_messages' => $quota['quota_messages'],
+                'forward_to' => $forwardTo,
                 'protocols' => '',
                 'state' => 'active',
                 'password_changed_at' => $this->db->now(),
@@ -89,7 +94,7 @@ final class SharedMailboxService
                 'address' => $created->address,
                 'members' => $created->members,
                 'quota' => ['bytes' => $created->quotaBytes, 'messages' => $created->quotaMessages],
-            ]);
+            ] + ($forwardTo === null ? [] : ['forward_to' => $forwardTo]));
             return $created;
         });
     }
@@ -123,11 +128,15 @@ final class SharedMailboxService
             }
             $set = [];
             $detail = [];
-            foreach (['quota_bytes' => $current->quotaBytes, 'quota_messages' => $current->quotaMessages] as $column => $was) {
+            foreach (['quota_bytes' => $current->quotaBytes, 'quota_messages' => $current->quotaMessages, 'forward_to' => $current->forwardTo] as $column => $was) {
                 if (array_key_exists($column, $clean) && $clean[$column] !== $was) {
                     $set[$column] = $clean[$column];
                     $detail[$column] = ['from' => $was, 'to' => $clean[$column]];
                 }
+            }
+            if (isset($set['forward_to'])) {
+                // #1754: only a new address is checked, so an edit of something else passes while its domain is off the list
+                ForwardDomainService::refuse($this->db, $tenant->id, $set['forward_to']);
             }
             if (isset($clean['members'])) {
                 $changed = $this->shared->replaceMembers($tenant->id, $current->id, $this->resolveMembers($tenant, $clean['members']), $actor->labelIn($tenant->id));

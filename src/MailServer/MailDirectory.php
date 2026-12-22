@@ -328,6 +328,8 @@ final class MailDirectory
             $this->quarantineCap($row['tenant_limits'] ?? null),
             self::storageCap($row['tenant_limits'] ?? null),
             isset($row['send_limit_hour']) ? (int) $row['send_limit_hour'] : SendLimits::DEFAULT_PER_HOUR,
+            // #1754: told only while its domain is on the operators' list, asked afresh for every answer
+            forwardTo: isset($row['forward_to']) && ForwardDomainService::allows($this->db, (string) $row['forward_to']) ? (string) $row['forward_to'] : null,
         );
     }
 

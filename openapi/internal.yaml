@@ -1911,6 +1911,16 @@ components:
             #1695: how the answer about `address` was found: the mailbox's own address, one of its aliases, or the mail
             domain's catch-all (#1704). mk-mail reads an
             answer without the field (a control plane before it) as `mailbox`, and refuses any other value.
+        forward_to:
+          type: string
+          minLength: 3
+          maxLength: 254
+          pattern: '^[^@\s]+@[^@\s]+$'
+          description: |
+            #1754: the one outside address the mailbox's mail is also sent to, its domain in lower case. Only there while
+            that domain is on the operators' list; left out otherwise, and when the mailbox forwards nowhere. An answer
+            about an alias or a catch-all has the mailbox's own. Deploy mk-mail first: an older mk-mail refuses the
+            unknown field, so mail to a forwarding mailbox would wait.
     Changes:
       type: object
       additionalProperties: false

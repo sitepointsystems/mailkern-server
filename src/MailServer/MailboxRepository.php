@@ -36,7 +36,7 @@ final class MailboxRepository extends ResourceRepository
 
     protected function source(): string
     {
-        return '(SELECT m.id, m.public_id, m.tenant_id, m.mail_domain_id, m.address, m.quota_bytes, m.quota_messages, m.protocols,'
+        return '(SELECT m.id, m.public_id, m.tenant_id, m.mail_domain_id, m.address, m.quota_bytes, m.quota_messages, m.forward_to, m.protocols,'
             . ' m.state, m.send_limit_hour, m.send_limit_day, m.sending_paused_at, m.sending_paused_reason, m.hold_at, m.hold_reason, m.hold_by_label, m.hold_by_level, m.password_changed_at, m.version, m.created_at, m.created_by_label, m.updated_at, m.deleted_at, m.deleted_by_label,'
             . ' d.public_id AS mail_domain_public_id, d.deleted_at AS mail_domain_deleted_at,'
             . " (SELECT GROUP_CONCAT(a.address ORDER BY a.address SEPARATOR ',') FROM mail_aliases a WHERE a.mailbox_id = m.id) AS aliases"

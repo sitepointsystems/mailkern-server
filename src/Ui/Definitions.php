@@ -129,6 +129,16 @@ final class Definitions
     }
 
     /**
+     * The outside address of a mailbox or shared mailbox (#1754); blank is none.
+     *
+     * @return array<string, mixed>
+     */
+    private static function forwardToField(string $what): array
+    {
+        return ['name' => 'forward_to', 'label' => 'Forward to', 'type' => 'email', 'max' => 254, 'blank_null' => true, 'help' => "One outside address that a copy of the mail $what accepts is also sent to, mail to its aliases included; spam and quarantined mail are not. $what always keeps its own copy. Only domains that the platform's operators allow, and no address on this Mailkern. Empty for none."];
+    }
+
+    /**
      * The soft bounce rule of a tenant's form (#291): days, blank for "not set".
      *
      * @return list<array<string, mixed>>
@@ -461,6 +471,7 @@ final class Definitions
                 ['name' => 'aliases', 'label' => 'Aliases', 'type' => 'list', 'rows' => 3, 'help' => "Other addresses whose mail lands in this mailbox, one per line; at most 20, each in one of this tenant's mail domains. They receive only: logins and sending use the mailbox's own address. Within a minute the mail server knows a change."],
                 ['name' => 'password', 'label' => 'Password', 'type' => 'password', 'required' => true, 'min' => 12, 'max' => 1024, 'on' => 'create', 'strength' => true, 'help' => 'At least 12 characters, not the address, the tenant\'s name, one character repeated or a plain sequence. Stored as a hash: nobody can read it back, not even here.'],
                 ['name' => 'password', 'label' => 'New password', 'type' => 'password', 'min' => 12, 'max' => 1024, 'on' => 'edit', 'strength' => true, 'help' => 'Leave empty to keep the current password. Mail clients signed in with the old one may keep working for up to 5 minutes.'],
+                self::forwardToField('this mailbox'),
                 ...self::quotaFields(),
                 ['name' => 'protocols', 'label' => 'May log in with', 'type' => 'checkboxes', 'options' => $protocols['options'], 'notices' => $protocols['notices'], 'default' => Mailbox::DEFAULT_PROTOCOLS, 'show_value' => false, 'help' => $protocols['help']],
                 ['name' => 'state', 'label' => 'State', 'type' => 'select', 'options' => ['active' => 'Active', 'paused' => 'Paused: no logins, mail still arrives'], 'default' => 'active'],
@@ -505,6 +516,7 @@ final class Definitions
             fields: [
                 ['name' => 'address', 'label' => 'Address', 'type' => 'email', 'required' => true, 'max' => 254, 'on' => 'create', 'help' => "An address in one of this tenant's mail domains, like team@ or support@. It receives mail; nobody logs in with it. It cannot be changed later."],
                 ['name' => 'members', 'label' => 'Members', 'type' => 'list', 'rows' => 5, 'help' => "The addresses of this tenant's mailboxes that read it, one per line; at most 1,000. Their mail programs show it under Shared Folders, with every right but changing who else may see it. Within a minute the mail server knows a change."],
+                self::forwardToField('this shared mailbox'),
                 ...self::quotaFields(),
                 ...self::holdFields('this shared mailbox', 'the shared mailbox\'s address'),
             ],

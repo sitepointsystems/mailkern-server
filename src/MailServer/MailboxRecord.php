@@ -47,6 +47,8 @@ final readonly class MailboxRecord
         public ?string $holdByLabel = null,
         /** The level the hold was placed from (#969, LitigationHold::LEVEL_*); null: before #969, or no hold. */
         public ?int $holdByLevel = null,
+        /** The outside address its mail is also sent to (#1754), as saved: whether its domain is allowed now is not said here. */
+        public ?string $forwardTo = null,
     ) {
     }
 
@@ -81,6 +83,7 @@ final readonly class MailboxRecord
             isset($row['hold_reason']) ? (string) $row['hold_reason'] : null,
             isset($row['hold_by_label']) ? (string) $row['hold_by_label'] : null,
             isset($row['hold_by_level']) ? (int) $row['hold_by_level'] : null,
+            isset($row['forward_to']) ? (string) $row['forward_to'] : null,
         );
     }
 
@@ -104,6 +107,7 @@ final readonly class MailboxRecord
             'address' => $this->address,
             'aliases' => $this->aliases,
             'quota' => ['bytes' => $this->quotaBytes, 'messages' => $this->quotaMessages],
+            'forward_to' => $this->forwardTo,
             'protocols' => $offered === null ? $this->protocols : array_values(array_intersect($this->protocols, $offered)),
             'state' => $this->state,
             'send_limits' => ['per_hour' => $this->sendLimitHour, 'per_day' => $this->sendLimitDay],

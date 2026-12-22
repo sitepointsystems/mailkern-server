@@ -4,6 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
+**Forwarding to an outside address: the setting and the allowed domains** (this pull request, work item #1754, slice S2 of the plan #1718, gap G1 of the go-live plan #1689).
+- **Nothing is forwarded yet.** `mk-mail` reads the address and does nothing with it until S3 connects it to the sender of S1.
+- **The setting:** `forward_to` on a mailbox and a shared mailbox, one outside address or none, over the API, MCP and both forms ("Forward to"). An address in a domain that is not on the list, or in one that receives its mail on this Mailkern, is refused on the field with the reason.
+- **The list:** Forwarding domains in the platform menu, `/platform/forward-domains`, and `platform_forward_domains.list`, `.create` and `.delete`, for platform operators only. Empty at first; the match is exact. Removing a domain first shows how many mailboxes forward to it.
+- **What `mk-mail` is told:** `forward_to` in the recipients answer, only while its domain is on the list. A removed domain takes it out at once, and adding the domain again brings it back. A change of an address or of the list reaches `mk-mail` through the change feed as `mailbox.changed`.
+- **Audited:** each address with from and to, and each domain added or removed with the number of mailboxes.
+- **Migration 0068** only adds (a nullable column and an empty table), with a rollback. **Deploy `mk-mail` before the control plane:** an older one refuses the unknown field, so mail to a forwarding mailbox would wait.
+
 **The backup status page for operators** (this pull request, work item #1724, slice S2, the last of the plan #1719; [OPERATIONS.md](OPERATIONS.md), "Backups").
 - **The page:** Backups in the platform menu, `/platform/backups`: the last run with its time, size and result, the tenants covered, the failed ones by name, and the last restore check. Read-only, for platform operators; anyone else gets 403.
 - **The API:** `platform_backups.get`, also an MCP tool, with a state and a level for the backup and for the check.

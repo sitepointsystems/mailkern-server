@@ -1,0 +1,40 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The domains a mailbox may forward its mail to (#1754), for operators: the list, a form that adds one, and Remove in each row's menu (platform_forward_domains.*). #}
+{% block content %}
+  {{ ui.page_header('Forwarding domains', 'The outside domains that mailboxes and shared mailboxes may forward their mail to. While this list is empty, nothing is forwarded.', null, null) }}
+
+  <div class="card mb-6 max-w-2xl"><div class="card-body">
+    <form method="post" action="{{ base }}" novalidate data-forward-domain-form>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      {{ ui.field({name: 'domain', label: 'Domain', type: 'text', required: true, max: 253, placeholder: 'in.example.com', help: 'Exactly this domain: in.example.com allows neither example.com nor x.in.example.com. Its mail server must offer TLS with a valid certificate.'}, form, errors) }}
+      <button class="btn-primary">Add domain</button>
+    </form>
+  </div></div>
+
+  {% if rows is empty %}
+    {{ ui.empty_state('No domain is allowed, so no mailbox can forward its mail outside.') }}
+  {% else %}
+    <div class="card overflow-x-auto">
+      <table class="table" data-resource="forward_domains">
+        <thead><tr><th scope="col">Domain</th><th scope="col" class="text-right">Mailboxes</th><th scope="col" class="hidden sm:table-cell">Added</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr data-row="{{ row.id }}">
+            <td class="break-all font-medium">{{ row.domain }}</td>
+            <td class="text-right tabular-nums" data-mailbox-count>{{ row.mailbox_count|number_format }}</td>
+            <td class="hidden sm:table-cell">{{ row.created_at|when }} <span class="muted text-xs">by {{ row.created_by }}</span></td>
+            <td class="w-12 text-right">{{ ui.kebab_button(row.id, row.domain) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block menus %}
+  {% for row in rows %}{{ ui.kebab_menu(row.id, row.domain, [], [{key: 'remove', label: 'Remove domain', modal: base ~ '/' ~ row.id ~ '/remove', danger: true}]) }}{% endfor %}
+{% endblock %}

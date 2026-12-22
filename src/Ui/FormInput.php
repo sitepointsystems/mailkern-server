@@ -90,6 +90,10 @@ final class FormInput
                     break;
                 default:
                     $body->{$name} = is_string($raw) ? $raw : '';
+                    if (($field['blank_null'] ?? false) === true && trim($body->{$name}) === '') {
+                        // Left empty: none.
+                        $body->{$name} = null;
+                    }
             }
         }
         return $body;
