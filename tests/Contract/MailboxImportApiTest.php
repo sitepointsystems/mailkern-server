@@ -87,7 +87,7 @@ final class MailboxImportApiTest extends AppTestCase
         $id = $import['id'];
         self::assertSame(['mailbox_import', $mailbox, 'microsoft_365', 'waiting_for_sign_in', null, false, null], [$import['object'], $import['mailbox_id'], $import['source'], $import['state'], $import['state_reason'], $import['token_held'], $import['source_account']]);
         self::assertSame(['user_code' => 'FAKE-0001', 'verification_uri' => FakeMailImportSource::URI, 'expires_at' => '2026-12-03T12:15:00.000Z'], $import['sign_in']);
-        self::assertSame(['folders_total' => 0, 'folders_done' => 0, 'messages' => 0, 'archive_messages' => 0, 'bytes' => 0, 'errors' => 0, 'contacts' => null], $import['progress']);
+        self::assertSame(['folders_total' => 0, 'folders_done' => 0, 'messages' => 0, 'archive_messages' => 0, 'bytes' => 0, 'errors' => 0, 'contacts' => null, 'calendar' => null], $import['progress']);
         self::assertFalse($import['include_archive']);
         self::assertSame(['mail'], $import['brings']);
         self::assertSame('"v1"', $created->headers['ETag'] ?? null);

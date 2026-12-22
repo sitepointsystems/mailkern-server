@@ -54,7 +54,8 @@ use Mailkern\Tenants\TenantRepository;
  * A Microsoft 365 import can bring the contacts too (#1147 S4, brings ["mail", "contacts"]; absent is the mail only):
  * its sign-in then asks Contacts.Read as well, the engine's queue says it brings "contacts", and the report keeps the
  * contacts' counts. The kinds are fixed when the import is created, so an import signed in for the mail alone never
- * asks for more; bringing the contacts as well is a new import, with a new sign-in.
+ * asks for more; bringing the contacts as well is a new import, with a new sign-in. The calendars (#1697 S4, "calendar"
+ * in brings) are the same in every way, with Calendars.Read and their own counts.
  *
  * An import over IMAP (source imap, slice I5) has no sign-in: the create names the account and its password, mk-mail
  * checks the login first, and the import is queued at once with the password sealed in the refresh token's slot
@@ -103,6 +104,7 @@ final class MailboxImportService
         }
         $brings = ImportKinds::fromInput($input['brings'] ?? null, (string) $clean['source']);
         $contacts = in_array(ImportKinds::CONTACTS, $brings, true);
+        $calendar = in_array(ImportKinds::CALENDAR, $brings, true);
         if ($clean['source'] === MailImportSources::IMAP) {
             $account = self::imapAccount($input['imap'] ?? null);
         } elseif (array_key_exists('imap', $input)) {
@@ -120,7 +122,7 @@ final class MailboxImportService
         $app = $this->settings->forTenant($tenant->id)->microsoft365;
         // The source is asked outside the transaction: it may be a call over the network (slice I3).
         try {
-            $signIn = $source->beginSignIn($app, $archive, $contacts);
+            $signIn = $source->beginSignIn($app, $archive, $contacts, $calendar);
         } catch (MailImportRefused $e) {
             throw Failure::unavailable('source_refused', 'The source did not start a sign-in: ' . $e->getMessage());
         }
@@ -414,9 +416,10 @@ final class MailboxImportService
      *
      * archive_messages (#1117) is the Online Archive's share of messages, taken only for an import that asked for the
      * archive; a report without it leaves the count as it was. contacts (#1147 S4) is the contacts' counts, imported
-     * and left out, taken only for an import that brings them, and kept the same way.
+     * and left out, taken only for an import that brings them, and kept the same way; so is calendar (#1697 S4), the
+     * events' counts, with why events were left out, what the others lost and the calendars not brought, by name.
      *
-     * @param array{state: string, reason?: ?string, folders_total: int, folders_done: int, messages: int, bytes: int, errors: int, last_error?: ?string, archive_messages?: int, contacts?: array{imported: int, left_out: int}} $report
+     * @param array{state: string, reason?: ?string, folders_total: int, folders_done: int, messages: int, bytes: int, errors: int, last_error?: ?string, archive_messages?: int, contacts?: array<string, mixed>, calendar?: array<string, mixed>} $report
      * @return array{state: string, state_reason: ?string, go_on: bool}
      */
     public function reportProgress(string $publicId, array $report): array
@@ -424,7 +427,7 @@ final class MailboxImportService
         $found = $this->imports->findByPublicId($publicId) ?? throw Failure::notFound('import');
         return $this->db->transaction(function () use ($found, $report): array {
             $import = $this->imports->lock($found->id) ?? throw Failure::notFound('import');
-            $contactCounts = $import->kindCounts[ImportKinds::CONTACTS] ?? ['imported' => 0, 'left_out' => 0];
+            $kindCounts = $import->kindCounts; // a kind for each the import brings besides the mail
             $counts = [
                 'folders_total' => self::clamp($report['folders_total'], 4294967295),
                 'folders_done' => self::clamp($report['folders_done'], 4294967295),
@@ -437,13 +440,12 @@ final class MailboxImportService
                 // #1117: of the messages, those from the Online Archive; left out of a report, the count stays
                 $counts['archive_messages_imported'] = min(self::clamp($report['archive_messages'], PHP_INT_MAX), $counts['messages_imported']);
             }
-            if (isset($report['contacts']) && $import->brings(ImportKinds::CONTACTS)) {
-                // #1147 S4: the contacts' counts, kept per kind; left out of a report, they stay
-                $contactCounts = [
-                    'imported' => self::clamp($report['contacts']['imported'], PHP_INT_MAX),
-                    'left_out' => self::clamp($report['contacts']['left_out'], PHP_INT_MAX),
-                ];
-                $counts['kind_counts'] = json_encode([ImportKinds::CONTACTS => $contactCounts] + $import->kindCounts, JSON_THROW_ON_ERROR);
+            foreach (array_keys($kindCounts) as $kind) {
+                // #1147 S4, #1697 S4: each kind's counts; a kind left out of a report keeps its own
+                if (isset($report[$kind])) {
+                    $kindCounts[$kind] = ImportKinds::counts($kind, $report[$kind]);
+                    $counts['kind_counts'] = json_encode($kindCounts, JSON_THROW_ON_ERROR);
+                }
             }
             $state = $report['state'];
             $reason = $report['reason'] ?? null;
@@ -471,7 +473,7 @@ final class MailboxImportService
                     $set += ['state' => MailboxImport::FINISHED, 'state_reason' => null, 'ended_at' => $this->db->now()] + MailboxImportRepository::WIPE;
                     $audit = ['mailbox.import_finished', ['messages' => $counts['messages_imported'], 'errors' => $counts['errors']]
                         + ($import->includeArchive ? ['include_archive' => true, 'archive_messages' => $counts['archive_messages_imported'] ?? $import->archiveMessagesImported] : [])
-                        + ($import->brings(ImportKinds::CONTACTS) ? ['contacts' => $contactCounts] : [])];
+                        + array_map(static fn (array $c): array => ['imported' => $c['imported'], 'left_out' => $c['left_out']], $kindCounts)];
                     break;
                 case MailboxImport::FAILED:
                     if ($reason === null) {
@@ -521,7 +523,7 @@ final class MailboxImportService
     }
 
     /**
-     * @param array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool} $waiting
+     * @param array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool} $waiting
      * @return 'signed_in'|'failed'|'waiting'
      */
     private function checkSignIn(array $waiting): string
@@ -546,7 +548,7 @@ final class MailboxImportService
             return $this->failSignIn($import, 'sign_in_refused');
         }
         try {
-            $grant = $source->pollSignIn($handle, $waiting['app'], $waiting['archive'], $waiting['contacts']);
+            $grant = $source->pollSignIn($handle, $waiting['app'], $waiting['archive'], $waiting['contacts'], $waiting['calendar']);
         } catch (MailImportRefused $e) {
             return $this->failSignIn($import, $e->reason);
         } catch (\RuntimeException) {

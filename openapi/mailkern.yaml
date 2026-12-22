@@ -2158,7 +2158,9 @@ paths:
         brings ["mail", "contacts"] (#1147, the mail only when left out) brings the source's contacts into address
         books as well: the sign-in also asks Contacts.Read (delegated, no administrator's consent), and
         progress.contacts counts them. mailbox.import_created carries brings, and _finished the contacts' counts, for
-        such an import; one of the mail alone is audited as before.
+        such an import; one of the mail alone is audited as before. "calendar" in brings (#1697) does the same for the
+        person's own calendars, with Calendars.Read (no administrator's consent either) and progress.calendar; nothing
+        is sent to an organizer or attendee.
 
         With source imap (any other server) there is no sign-in: imap names the account and its password. The mail
         server logs in to it first, over TLS, and a refusal is a 422 at once with the field and the reason as its
@@ -2291,7 +2293,7 @@ paths:
       summary: Set the Microsoft 365 app the tenant's imports sign in with, or take it away
       description: |
         #1095. One app serves every mailbox of the company: register it once in Microsoft Entra (a public client with
-        the delegated permission Mail.Read), set it here once, and import any number of mailboxes. It is used from the
+        the delegated permission Mail.Read, and Contacts.Read and Calendars.Read to bring those too), set it here once, and import any number of mailboxes. It is used from the
         next import on; one under way keeps the app it started with. microsoft_365 null takes the app away.
 
         An app registered for one organisation only (single tenant) needs tenant; without it Microsoft refuses the
@@ -2326,7 +2328,7 @@ paths:
         it in plain words, with Microsoft's own error code and text.
 
         ok true means that Microsoft knows the app and starts a sign-in. Whether the app allows public client flows
-        and may have Mail.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
+        and may have Mail.Read, Contacts.Read and Calendars.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
         answer. Counted with the tenant's other checks of outside servers (429 probe_limit with Retry-After, see
         mailbox_imports.create). Owners only: mailbox_imports:write.
       tags: [Mailboxes]
@@ -7578,13 +7580,13 @@ components:
         brings:
           type: array
           minItems: 1
-          items: { type: string, enum: [mail, contacts] }
-          description: "#1147: what the import brings, as it was created: always mail, and contacts for a Microsoft 365 import that brings the contacts into the address books too"
+          items: { type: string, enum: [mail, contacts, calendar] }
+          description: "#1147: what the import brings, as it was created: always mail, and for a Microsoft 365 import contacts when it brings the contacts into the address books too, and calendar when it brings the calendars (#1697)"
         token_held: { type: boolean, description: "Whether a sealed refresh token, or over IMAP the password, is kept for it (never shown)" }
         progress:
           type: object
           additionalProperties: false
-          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts]
+          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts, calendar]
           properties:
             folders_total: { type: integer, minimum: 0 }
             folders_done: { type: integer, minimum: 0 }
@@ -7600,6 +7602,26 @@ components:
               properties:
                 imported: { type: integer, minimum: 0 }
                 left_out: { type: integer, minimum: 0 }
+            calendar:
+              type: [object, "null"]
+              description: "#1697: for an import that brings the calendars, the events in the calendars and those left out, a series as one; null for an import that does not bring them"
+              additionalProperties: false
+              required: [imported, left_out, reasons, lost, skipped_calendars]
+              properties:
+                imported: { type: integer, minimum: 0 }
+                left_out: { type: integer, minimum: 0 }
+                reasons:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "Why events were left out, a count by name: full (the calendar is full), elsewhere (the event is in another calendar of the mailbox), too_large, too_many_attendees, refused and not_given (Microsoft did not give it), malformed, occurrence and invalid (it could not be converted)"
+                lost:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "What the events brought lost, a count by name: attachments (never brought), recurrence_pattern (only the series' first event is here), exception, cancelled_occurrence, time_zone (kept at its instants in UTC), description_cut"
+                skipped_calendars:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "The source's calendars not brought, a count by name: shared (someone else's), no_room (more than a mailbox holds)"
         last_error: { type: [string, "null"], description: "The last error, described without any message content" }
         version: { type: integer, minimum: 1 }
         created_at: { $ref: "#/components/schemas/Timestamp" }
@@ -7940,16 +7962,20 @@ components:
         brings:
           type: array
           minItems: 1
-          maxItems: 2
+          maxItems: 3
           uniqueItems: true
-          items: { type: string, enum: [mail, contacts] }
+          items: { type: string, enum: [mail, contacts, calendar] }
           description: |
             #1147: what the import brings. mail is always in it (422 mail_required otherwise: an import that leaves
             the mail out comes later). contacts, only with source microsoft_365 (422 not_allowed otherwise), brings
             every contact folder into an address book of the same name, with photos, each contact once; the sign-in
             then asks Contacts.Read as well (delegated, no administrator's consent), which the app registration needs.
+            calendar (#1697), only with source microsoft_365 too, brings each of the person's own calendars into a
+            calendar of the same name, from 12 months back to everything ahead, each series whole, without attachments;
+            calendars others share are not brought and nothing is sent to anyone; the sign-in then asks Calendars.Read
+            as well (delegated, no administrator's consent), which the app registration needs.
             The kinds are fixed for the import: its token is refreshed with the permissions it was signed in with, so
-            bringing the contacts later is a new import with a new sign-in, and nothing comes twice. Left out: the
+            bringing another kind later is a new import with a new sign-in, and nothing comes twice. Left out: the
             mail only, as before.
         imap:
           type: object

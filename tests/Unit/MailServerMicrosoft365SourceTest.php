@@ -100,6 +100,25 @@ final class MailServerMicrosoft365SourceTest extends TestCase
         ], $mk->calls);
     }
 
+    /** #1697 S4: so does an import with the calendars, each kind by itself. */
+    public function testTheCalendarGoesWithEachCallOnlyWhenAsked(): void
+    {
+        $mk = new FakeMailboxData();
+        $source = new MailServerMicrosoft365Source($mk, new FrozenClock(new \DateTimeImmutable('2026-12-22 12:00:00 UTC')));
+        for ($i = 0; $i < 2; $i++) {
+            $mk->answer(MailServerMicrosoft365Source::SIGN_IN, 201, ['user_code' => 'ABCD-EFGH', 'verification_uri' => 'https://microsoft.com/devicelogin', 'expires_in' => 900, 'interval' => 5, 'handle' => self::HANDLE]);
+        }
+        $mk->answer(MailServerMicrosoft365Source::POLL, 200, ['state' => 'pending', 'refresh_token' => null, 'account' => null]);
+        $source->beginSignIn(null, false, false, true);
+        $source->pollSignIn(self::HANDLE, null, false, true, true);
+        $source->beginSignIn(null, true, true, true);
+        self::assertSame([
+            [MailServerMicrosoft365Source::SIGN_IN, ['calendar' => true]],
+            [MailServerMicrosoft365Source::POLL, ['handle' => self::HANDLE, 'contacts' => true, 'calendar' => true]],
+            [MailServerMicrosoft365Source::SIGN_IN, ['archive' => true, 'contacts' => true, 'calendar' => true]],
+        ], $mk->calls);
+    }
+
     /** #1117: mk-mail's consent_required is the reason admin_consent_required, in words that say what to do. */
     public function testAnAdministratorsConsentIsExplained(): void
     {

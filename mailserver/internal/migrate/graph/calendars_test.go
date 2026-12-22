@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strconv"
@@ -23,8 +24,8 @@ import (
 
 // The fake Graph's calendars, as Microsoft's v1.0 pages describe them: a view shows a series as its occurrences, only
 // the primary calendar has a delta, the delta names what is gone by its own id, and a series gives its changed and
-// cancelled occurrences only when they are asked for by name. They are behind the fake's sign-in, but not behind a
-// permission of their own: the sign-in asks Calendars.Read from slice S4 on.
+// cancelled occurrences only when they are asked for by name. They take only a token
+// issued for Calendars.Read (fake_test.go).
 
 // calNow is the clock of these tests: the view begins on 2025-12-21.
 var calNow = time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC)
@@ -327,6 +328,7 @@ func (v *calendarEnv) run(t *testing.T) migrate.Progress {
 	t.Helper()
 	cfg := v.g.config()
 	cfg.Now = func() time.Time { return calNow }
+	cfg.Calendar = true // an import that brings the calendars asks Calendars.Read with every token (#1697 S4)
 	tokens, err := NewTokens(cfg, v.g.refresh)
 	if err != nil {
 		t.Fatal(err)
@@ -534,6 +536,66 @@ func TestCalendarsWithinTheLimits(t *testing.T) {
 	p := v.run(t)
 	if p.Calendar.Imported != 26 || v.g.maxFlight > MaxConcurrent || len(v.g.badPrefer) != 0 {
 		t.Fatalf("%+v, %d at once, %v", p.Calendar, v.g.maxFlight, v.g.badPrefer)
+	}
+}
+
+// An import that brings the calendars refreshes its tokens with Calendars.Read and nothing it does not bring; one that
+// does not asks the scope as it was, so an import signed in before goes on (#1697 S4).
+func TestCalendarTokenScope(t *testing.T) {
+	v := newCalendarEnv(t, nil)
+	if p := v.run(t); p.Calendar == nil || p.Calendar.Imported == 0 || len(v.g.scopes) == 0 {
+		t.Fatalf("%+v, asked %v", p.Calendar, v.g.scopes)
+	}
+	for _, s := range v.g.scopes {
+		if s != Scope+" "+CalendarsPermission {
+			t.Errorf("asked %q, want the calendars' scope", s)
+		}
+	}
+}
+
+// Without Calendars.Read, Graph refuses the calendars: the fake does as Graph does, so the tests above prove the scope.
+func TestCalendarsNeedTheirPermission(t *testing.T) {
+	v := newCalendarEnv(t, nil)
+	cfg := v.g.config()
+	cfg.Contacts = true // another kind's permission does not read them
+	tokens, err := NewTokens(cfg, v.g.refresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := New(cfg, tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := v.e.Run(ctx, migrate.Job{ID: "mim_TEST", Mailbox: mb, Origin: origin, Source: src, CatchUp: true, Calendar: true, Account: organizer.Address})
+	if err == nil || len(v.f.paths) != 0 || p.Calendar != nil && p.Calendar.Imported > 0 {
+		t.Fatalf("calendars without Calendars.Read: %+v %v", p.Calendar, err)
+	}
+}
+
+// The sign-in asks Calendars.Read only for an import that brings the calendars, with the other permissions or without.
+func TestCalendarSignInScope(t *testing.T) {
+	g := newFakeGraph(t)
+	const token = "mailkern-test-service-token-0123456789abcdef"
+	h := Handler(g.config(), token, slogDiscard())
+	for _, c := range [][2]string{
+		{`{"calendar":false}`, Scope},
+		{`{"calendar":true}`, Scope + " " + CalendarsPermission},
+		{`{"contacts":true}`, Scope + " " + ContactsPermission},
+		{`{"contacts":true,"calendar":true}`, Scope + " " + ContactsPermission + " " + CalendarsPermission},
+		{`{"archive":true,"contacts":true,"calendar":true}`, ArchiveScope + " " + ContactsPermission + " " + CalendarsPermission},
+	} {
+		body, want := c[0], c[1]
+		g.scopes = nil
+		r := httptest.NewRequest(http.MethodPost, SignInPath, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 201 || len(g.scopes) != 1 || g.scopes[0] != want {
+			t.Errorf("%s: %d %v", body, w.Code, g.scopes)
+		}
+	}
+	if CalendarsPermission != "https://graph.microsoft.com/Calendars.Read" {
+		t.Errorf("CalendarsPermission: %q", CalendarsPermission)
 	}
 }
 

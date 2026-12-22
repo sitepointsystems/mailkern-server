@@ -14,8 +14,8 @@ use Mailkern\MailServer\MailServerUnavailable;
 /**
  * The Microsoft 365 source (M8.5 slice I3, docs/MAILSERVER.md section 7): its device sign-in is made by mk-mail
  * (mailserver/internal/migrate/graph) on its internal port, with an app registered in Microsoft Entra (a public client
- * with Mail.Read and offline_access, and Contacts.Read for the contacts): the tenant's own, named in each call (#1095), or else the mail server's
- * (MK_MAIL_M365_CLIENT_ID).
+ * with Mail.Read and offline_access, Contacts.Read for the contacts and Calendars.Read for the calendars): the tenant's
+ * own, named in each call (#1095), or else the mail server's (MK_MAIL_M365_CLIENT_ID).
  *
  * - imports/microsoft365/sign-in: starts one; mk-mail answers the code, the address and the handle (the device code).
  * - imports/microsoft365/sign-in/poll: asks with the handle; pending, approved (with the refresh token and the
@@ -23,7 +23,8 @@ use Mailkern\MailServer\MailServerUnavailable;
  *
  * An import that reads the Online Archive too (#1117, a Microsoft preview) adds "archive": true to both calls, and
  * mk-mail then asks User.Read.All as well, which delegated always needs an administrator's consent. An import that
- * brings the contacts too (#1147 S4) adds "contacts": true, and mk-mail asks Contacts.Read as well (no administrator).
+ * brings the contacts too (#1147 S4) adds "contacts": true, and mk-mail asks Contacts.Read as well (no administrator);
+ * one that brings the calendars too (#1697 S4) adds "calendar": true, for Calendars.Read (no administrator either).
  *
  * 503 not_configured is a call without an app to a mail server that has none: the sign-in is refused, and says so. A mail server or a
  * Microsoft that does not answer is a refusal at the start (the person tries again) and "ask again later" while
@@ -45,10 +46,10 @@ final class MailServerMicrosoft365Source implements MailImportSource
         return MailImportSources::MICROSOFT_365;
     }
 
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false): MailImportSignIn
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false): MailImportSignIn
     {
         try {
-            $answer = $this->mailServer->post(self::SIGN_IN, self::body($app, $archive, $contacts));
+            $answer = $this->mailServer->post(self::SIGN_IN, self::body($app, $archive, $contacts, $calendar));
         } catch (MailServerUnavailable) {
             throw new MailImportRefused('sign_in_refused', 'The mail server did not answer. Try again in a minute.');
         }
@@ -77,10 +78,10 @@ final class MailServerMicrosoft365Source implements MailImportSource
         }
     }
 
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false): ?MailImportGrant
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false): ?MailImportGrant
     {
         try {
-            $answer = $this->mailServer->post(self::POLL, ['handle' => $handle] + self::body($app, $archive, $contacts));
+            $answer = $this->mailServer->post(self::POLL, ['handle' => $handle] + self::body($app, $archive, $contacts, $calendar));
         } catch (MailServerUnavailable $e) {
             throw new \RuntimeException('The mail server did not answer.', 0, $e);
         }
@@ -120,13 +121,14 @@ final class MailServerMicrosoft365Source implements MailImportSource
 
     /**
      * The body of both calls besides the handle: the app when the tenant has its own, "archive": true only for an
-     * import that reads the Online Archive (#1117), and "contacts": true only for one that brings the contacts
-     * (#1147), so every other call is as it was.
+     * import that reads the Online Archive (#1117), "contacts": true only for one that brings the contacts (#1147) and
+     * "calendar": true only for one that brings the calendars (#1697), so every other call is as it was.
      *
      * @return array<string, mixed>
      */
-    private static function body(?Microsoft365App $app, bool $archive, bool $contacts = false): array
+    private static function body(?Microsoft365App $app, bool $archive, bool $contacts, bool $calendar): array
     {
-        return ($app === null ? [] : ['app' => $app->toArray()]) + ($archive ? ['archive' => true] : []) + ($contacts ? ['contacts' => true] : []);
+        return ($app === null ? [] : ['app' => $app->toArray()]) + ($archive ? ['archive' => true] : [])
+            + ($contacts ? ['contacts' => true] : []) + ($calendar ? ['calendar' => true] : []);
     }
 }

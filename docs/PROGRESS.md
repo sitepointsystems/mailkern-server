@@ -2,6 +2,15 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-22
+
+**The calendars in the Microsoft 365 import: sign-in, tick and report** (this pull request, work item #1709, slice S4a of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "The calendar's sign-in, tick and report").
+- **The tick:** Calendar beside Mail and Contacts on the import page, on when it opens; `calendar` in `brings` over the API and MCP. The sign-in then asks `Calendars.Read`, and the token's refresh asks exactly what the import signed in for. An import from before asks nothing new.
+- **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.
+- **For the owner:** the Entra app needs the delegated permission `Calendars.Read`. Not run against a tenant yet.
+- **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the calendars is in it.
+- **Not yet:** the notes (S2a, S2b).
+
 ## Status, 2026-12-21
 
 **The catch-all in the control plane** (this pull request, work item #1704, slice S2 of the plan #1695; S1, the two headers, is in PR 28).
