@@ -145,6 +145,8 @@ No real mail is copied into the production `mk-mail` until all four hold, in thi
 - **What it refuses:** a store that already holds the tenant, and a file that is cut, damaged or holds anything but the store's own files.
 - **What it never brings back (work item #1572):** erased mail. A tenant erased since the backup was made (its tombstone `erased/<tenant>.json` is in the store) is not restored at all, and with `-erased FILE` every tenant and mailbox on the control plane's list is left out. The report names them under `skipped_erased`. Backups themselves keep erased mail until they rotate (14 days by default); none is rewritten. Tombstones are kept for the retention plus 30 days (44 by default) and then pruned by mk-mail's daily sweep.
 
+- **Stop `mk-mail` before any database restore** (the control plane's MariaDB), and start it again only when the right database is back and checked. mk-mail's sweep, at each start and once a day, erases stores older than 24 hours that the control plane does not know. As a safety net (work item #1772) it erases nothing when more than 2 stores and more than 10 % of them are unknown, or when nothing at all is known: it logs an error, and `/healthz` shows `too_much_unknown` as the `alarm` of `erasure_sweep`. A few mailboxes made after an older dump can still be within that limit, and would be erased for good.
+
 ### One tenant, the server otherwise fine
 
 1. **Pick the file:** the newest good backup of the tenant, checked first with `verify-backup` as above.
