@@ -5122,6 +5122,26 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/backups:
+    get:
+      operationId: platform_backups.get
+      summary: How the mail server's backups and restore checks go (operators only)
+      description: |
+        #1724. The last backup of every tenant and the last restore check, read from the mail server's health when this
+        is called, with a state and a level for each. backup is late when the last run that covered every tenant ended
+        more than late_after_seconds ago, and critical past critical_after_seconds; a failed last run, or none at all,
+        is critical. restore_check is a warning when the last check failed, or when the last passed one is older than
+        check_late_after_seconds or missing. While no mail server is set, or no tenant has mail on it, never_run and
+        unknown are level ok. A check covers one tenant's file and only the last one is kept, so a pass can hide an
+        earlier failure on another's. The copy of the files outside the server is not checked. Read-only.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_backups_get
+      responses:
+        "200": { description: The state of the backups, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformBackups" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
   /v1/platform/mail-traces:
     get:
       operationId: platform_mail_traces.search
@@ -6401,6 +6421,70 @@ components:
         object: { const: mail_store_erasures_late }
         late: { type: integer, minimum: 0, description: "Erasures not done that were asked for more than late_after_seconds ago" }
         late_after_seconds: { type: integer, minimum: 1 }
+    PlatformBackups:
+      type: object
+      additionalProperties: false
+      required: [object, unknown_reason, backup, restore_check, late_after_seconds, critical_after_seconds, check_late_after_seconds]
+      properties:
+        object: { const: platform_backups }
+        unknown_reason: { type: [string, "null"], enum: [not_configured, not_answering, not_reported, unreadable, null], description: "Why the states are unknown: no mail server is set, it did not answer, it reports no backups (no mail store, or an older version), or its record cannot be read. Null otherwise" }
+        backup:
+          type: object
+          additionalProperties: false
+          required: [state, level, last, last_good_at, last_good_age_seconds]
+          properties:
+            state: { type: string, enum: [ok, late, failed, never_run, unknown] }
+            level: { type: string, enum: [ok, warning, critical] }
+            last:
+              type: [object, "null"]
+              description: "The last run over every tenant, whether it failed or not"
+              additionalProperties: false
+              required: [started_at, finished_at, ok, tenants, tenants_backed_up, tenants_failed, bytes, failed_tenants]
+              properties:
+                started_at: { type: string, format: date-time }
+                finished_at: { type: string, format: date-time }
+                ok: { type: boolean, description: "Every tenant was backed up" }
+                tenants: { type: integer, minimum: 0 }
+                tenants_backed_up: { type: integer, minimum: 0 }
+                tenants_failed: { type: integer, minimum: 0 }
+                bytes: { type: integer, minimum: 0, description: "The size of the files the run wrote" }
+                failed_tenants:
+                  type: array
+                  maxItems: 20
+                  description: "The first 20 tenants that were not backed up; tenants_failed counts them all"
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [store_id, tenant_id, name]
+                    properties:
+                      store_id: { type: string, description: "The tenant's id in the mail server's store" }
+                      tenant_id: { type: [string, "null"], description: "Null when the tenant is no longer here" }
+                      name: { type: [string, "null"] }
+            last_good_at: { type: [string, "null"], format: date-time, description: "When the last run that covered every tenant ended" }
+            last_good_age_seconds: { type: [integer, "null"], minimum: 0 }
+        restore_check:
+          type: object
+          additionalProperties: false
+          required: [state, level, last, last_good_at, last_good_age_seconds]
+          properties:
+            state: { type: string, enum: [ok, late, failed, never_run, unknown] }
+            level: { type: string, enum: [ok, warning] }
+            last:
+              type: [object, "null"]
+              description: "The last check of one tenant's file, whether it passed or not"
+              additionalProperties: false
+              required: [started_at, finished_at, ok, missing, damaged]
+              properties:
+                started_at: { type: string, format: date-time }
+                finished_at: { type: string, format: date-time }
+                ok: { type: boolean, description: "The file restored and every folder loaded; messages may still be missing" }
+                missing: { type: integer, minimum: 0, description: "Indexed messages without their file" }
+                damaged: { type: integer, minimum: 0, description: "Folders that did not load" }
+            last_good_at: { type: [string, "null"], format: date-time, description: "When the last passed check ended" }
+            last_good_age_seconds: { type: [integer, "null"], minimum: 0 }
+        late_after_seconds: { type: integer, minimum: 1 }
+        critical_after_seconds: { type: integer, minimum: 1 }
+        check_late_after_seconds: { type: integer, minimum: 1 }
     VirusScanner:
       type: object
       additionalProperties: false
