@@ -10,6 +10,7 @@ Short and true. Updated by every pull request.
 - **The warnings,** on the page and under the dashboard's "Worth a look": amber when the last complete backup is over 7 hours old, red over 13; red when the last run failed or none is recorded; amber when the last restore check failed or none has passed for 35 days; amber when the mail server cannot be asked. A missing record is no warning while no tenant has mail on the server.
 - **What the page says it cannot tell:** whether the copy on the Storage Box arrived, and an earlier failed check on another tenant's file.
 - **No migration, no new setting.** Not yet seen with a real backup on the test server.
+- **Fixed after the merge:** in the local stack the page said that no mail server is set up, beside a running one, because `compose.local.yml` did not give `web` its address. It does now, and [DEMO.md](DEMO.md) has the steps to try the page with a real backup.
 
 **Forwarding to an outside address: the sender and its spool** (this pull request, work item #1718, slice S1 of its plan, gap G1 of the go-live plan #1689; [mailserver/README.md](../mailserver/README.md), "Forwarding to an outside address").
 - **Built, and called by nothing yet:** `internal/forward` delivers a message straight to the mail servers of one allowed outside address, with the original sender, over TLS with a verified certificate or not at all. A server runs exactly as before.
