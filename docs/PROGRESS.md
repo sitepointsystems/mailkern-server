@@ -4,6 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
+**Forwarding to an outside address: the sender and its spool** (this pull request, work item #1718, slice S1 of its plan, gap G1 of the go-live plan #1689; [mailserver/README.md](../mailserver/README.md), "Forwarding to an outside address").
+- **Built, and called by nothing yet:** `internal/forward` delivers a message straight to the mail servers of one allowed outside address, with the original sender, over TLS with a verified certificate or not at all. A server runs exactly as before.
+- **One way in for a recipient:** the mailbox's saved address, asked for again before every try. The forward spool holds no recipient, and a test fails when another package starts to use the sender.
+- **The forward spool** keeps a message of up to 25 MiB, 1 GiB in all, through a crash at any step, and queues a delivery that is repeated once. Retries for three days; 200 an hour per mailbox; 2 connections per domain.
+- **Tested** against a fake mail server on loopback only: 20 MiB and 8-bit text byte for byte, a second mail server, private addresses, missing or wrong TLS, every kind of answer, the retries, the limits and the erasure.
+- **No migration, no new setting.** Next: the setting in the control plane (S2), then the delivery, the trace and the docs (S3).
+
 **The calendars in the Microsoft 365 import: sign-in, tick and report** (this pull request, work item #1709, slice S4a of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "The calendar's sign-in, tick and report").
 - **The tick:** Calendar beside Mail and Contacts on the import page, on when it opens; `calendar` in `brings` over the API and MCP. The sign-in then asks `Calendars.Read`, and the token's refresh asks exactly what the import signed in for. An import from before asks nothing new.
 - **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.

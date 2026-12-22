@@ -471,15 +471,17 @@ func (o *Outbound) write(e OutboundEntry, msg []byte) (string, error) {
 	return "", nil
 }
 
-// writeSynced creates path, writes data and fsyncs it.
-func writeSynced(fsys fileSystem, path string, data []byte) (string, error) {
+// writeSynced creates path, writes the parts of data one after the other and fsyncs it.
+func writeSynced(fsys fileSystem, path string, data ...[]byte) (string, error) {
 	f, err := fsys.Create(path)
 	if err != nil {
 		return "create", err
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return "write", err
+	for _, part := range data {
+		if _, err := f.Write(part); err != nil {
+			_ = f.Close()
+			return "write", err
+		}
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
