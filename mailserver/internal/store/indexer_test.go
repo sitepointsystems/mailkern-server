@@ -1121,3 +1121,14 @@ func TestIndexerRun(t *testing.T) {
 	wantWhole(t, "one", indexOf(s, mbA), h)
 	wantWhole(t, "two", indexOf(s, mbB), other)
 }
+
+// The daemon answers /healthz from its start, which can be before the indexer has looked at anything.
+func TestTheIndexerTellsItsBudgetBeforeItsFirstWork(t *testing.T) {
+	ix, err := NewIndexer(newTestStore(t, noSyncFS{}), MinSearchMemory, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := ix.Status(); st != (IndexerStatus{MemoryMax: MinSearchMemory}) {
+		t.Fatalf("%+v", st)
+	}
+}

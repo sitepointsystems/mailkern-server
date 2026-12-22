@@ -312,6 +312,20 @@ func (c *Client) Recipient(ctx context.Context, address string) (Mailbox, error)
 	if e, ok := c.recipients.get(address); ok && now.Sub(e.at) < e.fresh {
 		return e.val, e.err
 	}
+	m, err := c.RecipientNow(ctx, address)
+	if err != nil && !errors.Is(err, ErrNotLocal) && !errors.Is(err, ErrUnknownRecipient) {
+		if e, ok := c.recipients.get(address); ok && e.err == nil && now.Sub(e.at) < staleMax {
+			return e.val, nil // the control plane is down: a mailbox seen in the last hour still gets its mail
+		}
+	}
+	return m, err
+}
+
+// RecipientNow is Recipient without the kept answers: the control plane is asked, and when it does not answer that is
+// an error, never an older answer. The check before each try of a forward (#1755) needs that.
+func (c *Client) RecipientNow(ctx context.Context, address string) (Mailbox, error) {
+	address = strings.ToLower(address)
+	now := c.now()
 	if len(address) > maxAddress || !strings.Contains(address, "@") {
 		return Mailbox{}, ErrNotLocal
 	}
@@ -337,10 +351,6 @@ func (c *Client) Recipient(ctx context.Context, address string) (Mailbox, error)
 			c.seen.mark(domainOf(address), now)
 		} else {
 			c.seen.forget(domainOf(address))
-		}
-	default:
-		if e, ok := c.recipients.get(address); ok && e.err == nil && now.Sub(e.at) < staleMax {
-			return e.val, nil // the control plane is down: a mailbox seen in the last hour still gets its mail
 		}
 	}
 	return m, err

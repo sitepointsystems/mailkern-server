@@ -10,7 +10,8 @@
 //
 // Before a copy for the Inbox is filed, the mailbox's mail rules (its active Sieve script, work item #835) choose
 // its folders, flags and forwards within the tenant (rules.go); a rule that fails files it into the Inbox. Once it
-// is filed, a mailbox whose vacation response is on answers its sender (vacation.go, work item #836).
+// is filed, a mailbox whose vacation response is on answers its sender (vacation.go, work item #836). A mailbox that
+// also sends its mail to an outside address has that forward queued before all this (outside.go, work item #1755).
 //
 // An entry that cannot be delivered now (a recipient the mailbox file no longer has, a store error, a message
 // whose bytes no longer match the SHA-256 in its envelope) stays in the spool and is tried again later, with a
@@ -106,6 +107,7 @@ type Agent struct {
 	invitations Invitations
 	vacation    VacationSender // the vacation replies (vacation.go)
 	bounces     Bouncer        // the bounce after three days (bounce.go)
+	outside     ForwardQueue   // the forwards to an outside address (outside.go)
 	since       time.Time      // the spool's grace marker: deadlines count from it at the earliest
 
 	mu          sync.Mutex
@@ -437,6 +439,12 @@ func (a *Agent) deliver(id string) error {
 		if err != nil {
 			return err
 		}
+		if verdict == spool.VerdictAccept && t.via != viaCatchAll {
+			// the forward first, then the copy: a crash in between leaves one of each (outside.go)
+			if err := a.forwardOutside(env, msg, id, t.rcpt, t.index, t.mb); err != nil {
+				return err
+			}
+		}
 		inbox := folderFor(h, verdict)
 		prefix := Prefix(env, t.rcpt, a.hostname, a.addressed(t.rcpt, t.rcpt))
 		// the mailbox's rules decide where its copy goes (rules.go); without any it is the Inbox, or Junk
@@ -706,6 +714,12 @@ func Prefix(env spool.Envelope, rcpt, hostname string, to Addressed) []byte {
 	if v, ok := env.VirusHeaderFor(rcpt); ok {
 		b.WriteString("X-Mailkern-Virus: " + v + "\r\n") // docs/VIRUS-SCANNING.md, section 8, "Headers"
 	}
+	writeReceived(&b, env, rcpt, hostname)
+	return []byte(b.String())
+}
+
+// writeReceived writes our Received field, with the trace id.
+func writeReceived(b *strings.Builder, env spool.Envelope, rcpt, hostname string) {
 	helo := env.Helo
 	if helo == "" {
 		helo = "unknown"
@@ -728,7 +742,6 @@ func Prefix(env spool.Envelope, rcpt, hostname string, to Addressed) []byte {
 	}
 	b.WriteString("\r\n\tby " + hostname + " (Mailkern) with " + with + " id " + env.TraceID + "\r\n")
 	b.WriteString("\tfor <" + rcpt + ">; " + env.ReceivedAt.UTC().Format(time.RFC1123Z) + "\r\n")
-	return []byte(b.String())
 }
 
 // writeResults writes our Authentication-Results (RFC 8601) for mail received on 25: spf= with the identity

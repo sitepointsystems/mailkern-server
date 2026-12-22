@@ -4,8 +4,16 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
-**Forwarding to an outside address: the setting and the allowed domains** (this pull request, work item #1754, slice S2 of the plan #1718, gap G1 of the go-live plan #1689).
-- **Nothing is forwarded yet.** `mk-mail` reads the address and does nothing with it until S3 connects it to the sender of S1.
+**Forwarding to an outside address, end to end** (this pull request, work item #1755, slice S3, the last of the plan #1718, gap G1 of the go-live plan #1689; [OPERATIONS.md](OPERATIONS.md), "Forwarding to outside addresses").
+- **It works now:** mail to a mailbox or shared mailbox with an outside address, also through an alias, is sent on with its original sender, and the mailbox keeps its copy. Junk, quarantined and catch-all mail is not, nor is mail from the mailbox itself. With no address set the delivery is as before.
+- **Once, through a crash:** the forward is queued before the copy is filed, and a repeated delivery makes neither twice.
+- **Switched off at once:** the control plane is asked before every try, so taking the address or its domain away also stops what waits.
+- **Seen:** five trace events (`forward_queued`, `forward_sent`, `forward_waiting`, `forward_failed`, `forward_skipped`), in words on the trace page; `spool.forward` in `/healthz` with what waits, the oldest, the failures and an alarm for a day after one; and a notice in the mailbox when a forward fails. The alarm is in memory, so a restart clears it.
+- **Tested over real SMTP** against a fake mail server on loopback. No outside server has been contacted yet.
+- **No migration, no new setting. Deploy `mk-mail` before the control plane.** Before the first forward the server's address needs its PTR, and outgoing port 25 must be open.
+
+**Forwarding to an outside address: the setting and the allowed domains** (PR 38, work item #1754, slice S2 of the plan #1718, gap G1 of the go-live plan #1689).
+- **The setting alone:** `mk-mail` read the address and did nothing with it until S3 (above).
 - **The setting:** `forward_to` on a mailbox and a shared mailbox, one outside address or none, over the API, MCP and both forms ("Forward to"). An address in a domain that is not on the list, or in one that receives its mail on this Mailkern, is refused on the field with the reason.
 - **The list:** Forwarding domains in the platform menu, `/platform/forward-domains`, and `platform_forward_domains.list`, `.create` and `.delete`, for platform operators only. Empty at first; the match is exact. Removing a domain first shows how many mailboxes forward to it.
 - **What `mk-mail` is told:** `forward_to` in the recipients answer, only while its domain is on the list. A removed domain takes it out at once, and adding the domain again brings it back. A change of an address or of the list reaches `mk-mail` through the change feed as `mailbox.changed`.
@@ -20,12 +28,12 @@ Short and true. Updated by every pull request.
 - **No migration, no new setting.** Not yet seen with a real backup on the test server.
 - **Fixed after the merge:** in the local stack the page said that no mail server is set up, beside a running one, because `compose.local.yml` did not give `web` its address. It does now, and [DEMO.md](DEMO.md) has the steps to try the page with a real backup.
 
-**Forwarding to an outside address: the sender and its spool** (this pull request, work item #1718, slice S1 of its plan, gap G1 of the go-live plan #1689; [mailserver/README.md](../mailserver/README.md), "Forwarding to an outside address").
-- **Built, and called by nothing yet:** `internal/forward` delivers a message straight to the mail servers of one allowed outside address, with the original sender, over TLS with a verified certificate or not at all. A server runs exactly as before.
+**Forwarding to an outside address: the sender and its spool** (PR 34, work item #1718, slice S1 of its plan, gap G1 of the go-live plan #1689; [mailserver/README.md](../mailserver/README.md), "Forwarding to an outside address").
+- **The sender alone,** called by nothing until S3 (above): `internal/forward` delivers a message straight to the mail servers of one allowed outside address, with the original sender, over TLS with a verified certificate or not at all.
 - **One way in for a recipient:** the mailbox's saved address, asked for again before every try. The forward spool holds no recipient, and a test fails when another package starts to use the sender.
 - **The forward spool** keeps a message of up to 25 MiB, 1 GiB in all, through a crash at any step, and queues a delivery that is repeated once. Retries for three days; 200 an hour per mailbox; 2 connections per domain.
 - **Tested** against a fake mail server on loopback only: 20 MiB and 8-bit text byte for byte, a second mail server, private addresses, missing or wrong TLS, every kind of answer, the retries, the limits and the erasure.
-- **No migration, no new setting.** Next: the setting in the control plane (S2), then the delivery, the trace and the docs (S3).
+- **No migration, no new setting.**
 
 **The mail server records and reports its backups** (this pull request, work item #1719, slice S1 of its plan; [OPERATIONS.md](OPERATIONS.md), "Backups").
 - **The record:** `mk-admin backup` over every tenant writes how it went to the store's `backups/status.json`: times, result, tenant count, size and the failed tenants' store ids. A failed run keeps the last good one beside it. A run for one tenant is not recorded.

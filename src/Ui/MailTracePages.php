@@ -34,6 +34,22 @@ final class MailTracePages
         'outbound_handed' => 'Handed on for delivery', 'flagged_spam' => 'Marked as junk', 'flagged_ham' => 'Marked as not junk',
         'discarded' => 'Not delivered', 'rdns' => 'Reverse DNS', 'dnsbl' => 'Blocklists',
         'outbound_spooled' => 'Waiting to be sent', 'outbound_refused_later' => 'Refused after waiting', 'outbound_expired' => 'Expired while waiting',
+        'forward_queued' => 'To be forwarded', 'forward_sent' => 'Forwarded', 'forward_waiting' => 'Forward waits', 'forward_failed' => 'Forward failed', 'forward_skipped' => 'Not forwarded',
+    ];
+    /** Why a try to forward a message did not send it (#1755; mailserver/internal/forward). */
+    public const array FORWARD_REASONS = [
+        'no_mx' => 'the domain has no mail server', 'bad_address' => 'the saved address is not one that mail can be sent to',
+        'bad_message' => 'the message has line ends that mail servers do not accept', 'too_large' => 'the message is too large',
+        'no_8bit' => 'the receiving server does not accept the text of the message', 'refused' => 'the receiving server refused it',
+        'expired' => 'the receiving server could not take it for three days', 'deferred' => 'the receiving server asked to try again later',
+        'dns' => 'a DNS lookup failed', 'private_address' => 'the receiving server has no public address', 'connect' => 'no connection to the receiving server',
+        'dropped' => 'the connection was lost', 'protocol' => 'the receiving server gave an answer that is not valid', 'no_tls' => 'the receiving server does not offer TLS',
+        'tls' => 'the TLS connection failed', 'certificate' => 'the receiving server\'s certificate is not valid for its name',
+    ];
+    /** Why a message was not forwarded at all (#1755). */
+    public const array FORWARD_SKIPPED = [
+        'own_address' => 'the message is from the mailbox itself', 'already_delivered' => 'the message had been delivered to the mailbox before',
+        'too_many_hops' => 'the message has passed too many servers', 'not_allowed' => 'the mailbox no longer forwards there, or the domain is no longer allowed',
     ];
 
     /** The search's text fields and the most characters each takes (as the API does). */
@@ -408,11 +424,36 @@ final class MailTracePages
             'outbound_spooled' => 'The sending service did not answer; waiting' . ($s('recipients') !== '' ? ', ' . $s('recipients') . ' recipients' : ''),
             'outbound_refused_later' => 'Not sent: refused when handed on' . ($s('code') !== '' ? ' (' . $s('code') . ')' : ''),
             'outbound_expired' => 'Not sent: the sending service did not answer in time',
+            'forward_queued', 'forward_sent', 'forward_waiting', 'forward_failed', 'forward_skipped' => self::describeForward($event, $data, $address),
             'flagged_spam', 'flagged_ham' => self::describeFlag($data),
             'discarded' => $s('reason') === 'mailbox_erased' ? 'The mailbox was erased after the message was accepted for it' : '',
             default => '',
         };
         return mb_substr($line, 0, 300);
+    }
+
+    /**
+     * A forward to the mailbox's outside address in one line (#1755): where it goes, the mail server that answered, its
+     * reply, and why it waits or was not sent.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    private static function describeForward(string $event, array $data, ?string $address): string
+    {
+        $s = static fn (string $key): string => self::str($data[$key] ?? null);
+        $to = 'To ' . ($address ?? ($s('domain') ?: 'the outside address'));
+        $host = $s('host') !== '' ? ', ' . $s('host') : '';
+        $reply = trim($s('code') . ' ' . $s('status'));
+        $reply = $reply !== '' ? " ($reply)" : '';
+        $attempts = is_int($data['attempts'] ?? null) && $data['attempts'] > 0 ? ', ' . $data['attempts'] . ($data['attempts'] === 1 ? ' try' : ' tries') : '';
+        $reason = self::FORWARD_REASONS[$s('reason')] ?? $s('reason');
+        return match ($event) {
+            'forward_queued' => $to . ($s('size') !== '' ? ', ' . $s('size') . ' bytes' : ''),
+            'forward_sent' => $to . $host . $reply . ($s('tls') !== '' ? ', ' . $s('tls') : '') . $attempts,
+            'forward_waiting' => $to . $host . ($reason !== '' ? ': ' . $reason : '') . $reply . $attempts . ($s('next_at') !== '' ? ', next at ' . $s('next_at') : ''),
+            'forward_failed' => $to . $host . ($reason !== '' ? ': ' . $reason : '') . $reply . $attempts . '. The mailbox has its copy and a notice',
+            default => $to . ($s('reason') !== '' ? ': ' . (self::FORWARD_SKIPPED[$s('reason')] ?? $s('reason')) : ''),
+        };
     }
 
     /**
@@ -538,7 +579,7 @@ final class MailTracePages
     private static function bad(string $event, array $data): bool
     {
         return match ($event) {
-            'rejected', 'quarantined' => true,
+            'rejected', 'quarantined', 'forward_failed' => true,
             'virus_verdict' => in_array($data['result'] ?? null, ['infected', 'unscanned'], true),
             'rcpt' => self::str($data['code'] ?? null) !== '250',
             'spf' => in_array($data['result'] ?? null, ['fail', 'softfail', 'permerror', 'temperror'], true),

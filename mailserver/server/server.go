@@ -597,6 +597,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	var smtpSpool smtpd.Deliverer
 	var outSpool *spool.Outbound
 	var outSpooler *relay.Spooler
+	var fwd *forwards
 	listeners := []string{}
 	hostname := getenv(envHostname)
 	if hostname == "" {
@@ -736,8 +737,24 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 				log.Error("the outbound spool settings are not valid", "error", err.Error())
 				return 1
 			}
-			if outSpool != nil {
-				spoolStatus = func() any { return withOutbound{Status: inbound.Status(), Outbound: outSpool.Status()} }
+		}
+		if ms.client != nil {
+			// The forwards to outside addresses (#1755): the delivery queues them in a spool of their own, and the worker
+			// sends them.
+			if fwd, err = openForwards(spoolCfg.Dir, ms.client, newBounceMailer(inbound, nil, hostname, log), receivingDNS, journal, hostname, log); err != nil {
+				log.Error("the forward spool's settings are not valid", "error", err.Error())
+				return 1
+			}
+			if ms.agent != nil {
+				ms.agent.SetForwards(fwd)
+			}
+			spoolStatus = func() any {
+				st := withSpools{Status: inbound.Status(), Forward: fwd.Status()}
+				if outSpool != nil {
+					o := outSpool.Status()
+					st.Outbound = &o
+				}
+				return st
 			}
 		}
 		if smtpLn, err = net.Listen("tcp", smtpAddr); err != nil {
@@ -1269,6 +1286,15 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	} else {
 		close(outSpoolDone)
 	}
+	fwdDone := make(chan struct{})
+	if fwd != nil {
+		go func() {
+			defer close(fwdDone)
+			fwd.Run(ctx)
+		}()
+	} else {
+		close(fwdDone)
+	}
 	indexerDone := make(chan struct{})
 	var searchStatus func() any
 	if mail.indexer != nil {
@@ -1334,9 +1360,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	if mail.store != nil && mail.client != nil {
 		mail.store.SetAccountStorages(cal.accountStorages())
 		eraser = erasure.New(mail.store, mail.client, log)
-		if outSpool != nil {
-			eraser.SetWaiting(outSpool.RemoveStore)
-		}
+		eraser.SetWaiting(removeWaiting(outSpool, fwd))
 		eraser.Start(ctx)
 		go func() {
 			defer close(eraseDone)
@@ -1370,6 +1394,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	<-pullDone
 	<-iconsDone
 	<-outSpoolDone
+	<-fwdDone
 	<-feedDone
 	<-eraseDone
 	<-indexerDone
