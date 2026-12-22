@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"strings"
@@ -162,19 +163,28 @@ func (a *Agent) sendBounce(id string, env spool.Envelope, msg io.ReadSeeker, b s
 	// the tenant that sends it: the first full mailbox's
 	var account string
 	var tenant store.Mailbox
+	unanswered := false // a lookup got no answer: who sends the notification, and how, is not known now (#1773)
 	for _, e := range b.Expired {
 		if e.Reason == spool.BounceMailboxFull {
-			if mb, ok := a.resolver.Resolve(env.Recipients[e.Index]); ok {
+			mb, _, ok, err := a.resolve(env.Recipients[e.Index])
+			if ok {
 				account, tenant = env.Recipients[e.Index], mb
 				break
 			}
+			unanswered = unanswered || err != nil
 		}
 	}
-	_, local := a.resolver.Resolve(env.MailFrom)
+	_, _, local, err := a.resolve(env.MailFrom)
+	// the sender's own lookup decides between its Inbox and the outside; a full mailbox's only matters without another
+	unanswered = err != nil || !local && account == "" && unanswered
 	switch {
 	case why != "":
 	case a.bounces == nil:
 		why = "no_sending_path"
+	case unanswered && a.now().Before(b.DecidedAt.Add(bounceRetryFor)):
+		return fmt.Errorf("%w (for the bounce)", errLookup) // tried again with the entry's pause
+	case unanswered:
+		why = "unavailable"
 	case !local && account == "":
 		why = "no_tenant" // every recipient is unknown here: no tenant's sending service to use
 	}

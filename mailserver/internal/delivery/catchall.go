@@ -27,17 +27,20 @@ const viaCatchAll = "catch_all"
 // CatchAlls is a Resolver that also tells whether the recipient reached its mailbox through the domain's catch-all, in
 // the same answer as the mailbox: two answers could disagree, and a catch-all copy taken for the mailbox's own would be
 // merged away. Without it (the mailbox-file mode) nothing is a catch-all copy.
+//
+// err is a lookup that got no answer (#1773): temporary, so the recipient waits and never expires for it. Not ok
+// without an error is the answer that no mailbox takes the recipient's mail.
 type CatchAlls interface {
-	ResolveCatchAll(recipient string) (mb store.Mailbox, catchAll, ok bool)
+	ResolveCatchAll(recipient string) (mb store.Mailbox, catchAll, ok bool, err error)
 }
 
-// resolve is a recipient's mailbox, and whether its domain's catch-all took it.
-func (a *Agent) resolve(rcpt string) (mb store.Mailbox, catchAll, ok bool) {
+// resolve is a recipient's mailbox, and whether its domain's catch-all took it; err as CatchAlls says.
+func (a *Agent) resolve(rcpt string) (mb store.Mailbox, catchAll, ok bool, err error) {
 	if r, is := a.resolver.(CatchAlls); is {
 		return r.ResolveCatchAll(rcpt)
 	}
 	mb, ok = a.resolver.Resolve(rcpt)
-	return mb, false, ok
+	return mb, false, ok, nil
 }
 
 // catchAllRef is the spool reference of the catch-all copy for recipient i: the entry's id and the place of the first

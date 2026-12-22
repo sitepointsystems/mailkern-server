@@ -4,6 +4,7 @@
 package delivery
 
 import (
+	"errors"
 	"sort"
 	"strings"
 	"testing"
@@ -23,22 +24,22 @@ type catchAllResolver struct {
 	down map[string]bool
 }
 
-func (r catchAllResolver) ResolveCatchAll(rcpt string) (store.Mailbox, bool, bool) {
+func (r catchAllResolver) ResolveCatchAll(rcpt string) (store.Mailbox, bool, bool, error) {
 	rcpt = strings.ToLower(rcpt)
 	if r.down[rcpt] {
-		return store.Mailbox{}, false, false
+		return store.Mailbox{}, false, false, errors.New("the control plane is away")
 	}
 	if mb, ok := r.resolver.Resolve(rcpt); ok {
-		return mb, false, true
+		return mb, false, true, nil
 	}
 	if strings.HasSuffix(rcpt, "@post.example.com") {
-		return one, true, true
+		return one, true, true, nil
 	}
-	return store.Mailbox{}, false, false
+	return store.Mailbox{}, false, false, nil
 }
 
 func (r catchAllResolver) Resolve(rcpt string) (store.Mailbox, bool) {
-	mb, _, ok := r.ResolveCatchAll(rcpt)
+	mb, _, ok, _ := r.ResolveCatchAll(rcpt)
 	return mb, ok
 }
 

@@ -417,14 +417,17 @@ func TestDirectory(t *testing.T) {
 		t.Fatal("not resolved")
 	}
 	// #1705: the same answer says whether the domain's catch-all took the recipient
-	if mb, caught, ok := d.ResolveCatchAll("caught@mail.example.com"); !ok || !caught || mb != storeOne || d.MailboxAddress("caught@mail.example.com") != "one@mail.example.com" {
+	if mb, caught, ok, err := d.ResolveCatchAll("caught@mail.example.com"); err != nil || !ok || !caught || mb != storeOne || d.MailboxAddress("caught@mail.example.com") != "one@mail.example.com" {
 		t.Fatal("not resolved through the catch-all")
 	}
-	if mb, caught, ok := d.ResolveCatchAll("one@mail.example.com"); !ok || caught || mb != storeOne {
+	if mb, caught, ok, err := d.ResolveCatchAll("one@mail.example.com"); err != nil || !ok || caught || mb != storeOne {
 		t.Fatal("the mailbox's own address counts as caught")
 	}
-	if _, _, ok := d.ResolveCatchAll("nobody@mail.example.com"); ok {
-		t.Fatal("an unknown address resolved")
+	// #1773: an address the control plane does not know, another domain's and a suspended tenant's are answers, no error
+	for _, address := range []string{"nobody@mail.example.com", "one@other.example.org", "suspended@mail.example.com"} {
+		if _, _, ok, err := d.ResolveCatchAll(address); ok || err != nil {
+			t.Fatalf("%s: %v %v", address, ok, err)
+		}
 	}
 	if _, ok := d.Resolve("suspended@mail.example.com"); ok {
 		t.Fatal("a suspended tenant's mailbox resolved")
@@ -448,6 +451,10 @@ func TestDirectory(t *testing.T) {
 	}
 	if _, ok := d.Resolve("new@mail.example.com"); ok {
 		t.Fatal("resolved while down")
+	}
+	// #1773: no answer is an error, told apart from an unknown address
+	if _, _, ok, err := d.ResolveCatchAll("new@mail.example.com"); ok || !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("while down: %v %v", ok, err)
 	}
 }
 
