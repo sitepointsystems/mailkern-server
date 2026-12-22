@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/backupstatus"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/carddav"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
@@ -79,7 +80,7 @@ func TestRestoreDrillOnACopyOfTheVolume(t *testing.T) {
 	// 3. verify-backup on each file, the scratch store on the volume as in the runbook, and nothing left
 	want := map[string]int{adminTenant: 3, other.Tenant: 3}
 	for _, f := range files {
-		code, stdout, stderr := runAdmin(t, "verify-backup", "-tmp", backups, f)
+		code, stdout, stderr := runAdmin(t, "verify-backup", "-tmp", backups, "-store", cp, f)
 		var rep store.RestoreReport
 		if code != 0 || json.Unmarshal([]byte(stdout), &rep) != nil {
 			t.Fatalf("verify-backup exit %d: %s %s", code, stdout, stderr)
@@ -88,8 +89,11 @@ func TestRestoreDrillOnACopyOfTheVolume(t *testing.T) {
 			t.Fatalf("verify-backup report: %s", stdout)
 		}
 	}
-	if entries, _ := os.ReadDir(backups); len(entries) != len(files) {
+	if entries, _ := os.ReadDir(backups); len(entries) != len(files)+1 { // the files and status.json
 		t.Fatalf("verify-backup left a scratch store: %v", entries)
+	}
+	if r := backupstatus.ReportOf(cp); r.LastGood == nil || r.LastGood.Tenants != 2 || r.LastGoodCheck == nil {
+		t.Fatalf("the drill is not recorded: %+v", r)
 	}
 
 	// 4. restore every tenant into an empty volume

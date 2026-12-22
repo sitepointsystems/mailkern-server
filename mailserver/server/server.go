@@ -158,6 +158,7 @@ import (
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/ext"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/backupstatus"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/bayes"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/caldav"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/carddav"
@@ -1322,6 +1323,10 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		ready <- addrs
 	}
 	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus, DNSCheck: dnscheckStatus, DNSBL: dnsblStatus}
+	if mail.store != nil {
+		root := setting("", getenv(envStoreDir), store.DefaultRoot)
+		info.Backups = func() any { return backupstatus.ReportOf(root) }
+	}
 	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
 	// is left of erasures from before it (#1573); both go on after a restart.
 	eraseDone := make(chan struct{})
