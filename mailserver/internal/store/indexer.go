@@ -129,6 +129,8 @@ func newIndexer(s *Store, memory int64, log *slog.Logger) *Indexer {
 	s.searchMu.Lock()
 	s.searchMemory = memory
 	s.searchMu.Unlock()
+	// The rest of the status is zero until the first work, which /healthz can come before.
+	ix.status.MemoryMax = memory
 	s.searchTrouble = ix.wake // the index is marked then (isSuspect), so the sync reconciles
 	s.OnChange(ix.wake)
 	return ix
