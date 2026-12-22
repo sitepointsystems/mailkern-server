@@ -16,8 +16,8 @@
 // An entry that cannot be delivered now (a recipient the mailbox file no longer has, a store error, a message
 // whose bytes no longer match the SHA-256 in its envelope) stays in the spool and is tried again later, with a
 // growing pause. The spool's age alarm reports it. A copy that waits because its mailbox is full, or whose address
-// is no longer known, expires after three days and its sender gets a bounce (bounce.go, #1547); a store error or a
-// damaged spool file never bounces.
+// is no longer known, expires after three days and its sender gets a bounce (bounce.go, #1547); a store error, a
+// damaged spool file or a recipient that cannot be looked up now (the control plane away, #1773) never bounces.
 package delivery
 
 import (
@@ -92,6 +92,8 @@ const (
 var (
 	errUnresolved = errors.New(errPrefix + "a recipient has no mailbox")
 	errCorrupt    = errors.New(errPrefix + "the spooled message does not match its envelope")
+	// errLookup is a lookup without an answer (#1773): temporary, and never a reason to expire a copy
+	errLookup = errors.New(errPrefix + "an address cannot be looked up now")
 )
 
 // Agent is the delivery worker.
@@ -126,6 +128,7 @@ type Agent struct {
 type retry struct {
 	attempts int
 	next     time.Time
+	lookup   bool // the last attempt had a lookup without an answer (#1773)
 }
 
 // New makes the worker. hostname is our name in the Received field.
@@ -346,6 +349,7 @@ func (a *Agent) postpone(id string, r retry, err error) {
 	r.attempts++
 	pause := firstRetry << min(r.attempts-1, 5)
 	r.next = a.now().Add(min(pause, maxRetry))
+	r.lookup = errors.Is(err, errLookup)
 	a.mu.Lock()
 	a.waiting[id] = r
 	a.deferrals++
@@ -385,11 +389,16 @@ func (a *Agent) deliver(id string) error {
 	copied := map[string]bool{}      // the copies planned, by mailbox and spool reference
 	unresolved := 0
 	var unknown []int // unresolved recipients, by index
+	unanswered := 0   // recipients whose lookup got no answer (#1773): they wait, and never expire for it
 	for i, r := range env.Recipients {
 		if hasBounce && bounce.Has(i) {
 			continue // past its deadline: never delivered again (#1547)
 		}
-		mb, catchAll, ok := a.resolve(r)
+		mb, catchAll, ok, err := a.resolve(r)
+		if err != nil {
+			unanswered++
+			continue
+		}
 		if !ok {
 			unresolved++
 			unknown = append(unknown, i)
@@ -530,6 +539,9 @@ func (a *Agent) deliver(id string) error {
 	if unresolved > 0 {
 		// the copies made stay; the entry waits for the rest, which are skipped next time if already done
 		errs = append(errs, fmt.Errorf("%w (%d of %d)", errUnresolved, unresolved, len(env.Recipients)))
+	}
+	if unanswered > 0 {
+		errs = append(errs, fmt.Errorf("%w (%d of %d recipients)", errLookup, unanswered, len(env.Recipients)))
 	}
 	// past the deadline, the full and the unknown recipients expire (#1547): recorded before anything is sent
 	if len(full)+len(unknown) > 0 && !errors.Is(errs, errCorrupt) && !a.now().Before(a.deadline(env)) {
@@ -940,9 +952,12 @@ type Status struct {
 	// Quarantined is the number of copies held in a tenant's quarantine instead (M1.11).
 	Quarantined uint64 `json:"quarantined"`
 	// Waiting entries could not be delivered and wait for their next attempt.
-	Waiting   int    `json:"waiting"`
-	Deferrals uint64 `json:"deferrals"`
-	LastError string `json:"last_error,omitempty"`
+	Waiting int `json:"waiting"`
+	// WaitingLookup is how many of them wait because an address could not be looked up (the control plane is away or
+	// answers with an error, #1773). They never expire for that.
+	WaitingLookup int    `json:"waiting_lookup,omitempty"`
+	Deferrals     uint64 `json:"deferrals"`
+	LastError     string `json:"last_error,omitempty"`
 	// Bounced is the number of copies that expired in the spool after three days (#1547).
 	Bounced uint64 `json:"bounced,omitempty"`
 }
@@ -951,5 +966,11 @@ type Status struct {
 func (a *Agent) Status() Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return Status{Copies: a.copies, Entries: a.entries, Quarantined: a.quarantined, Waiting: len(a.waiting), Deferrals: a.deferrals, LastError: a.lastError, Bounced: a.bounced}
+	lookup := 0
+	for _, r := range a.waiting {
+		if r.lookup {
+			lookup++
+		}
+	}
+	return Status{Copies: a.copies, Entries: a.entries, Quarantined: a.quarantined, Waiting: len(a.waiting), WaitingLookup: lookup, Deferrals: a.deferrals, LastError: a.lastError, Bounced: a.bounced}
 }

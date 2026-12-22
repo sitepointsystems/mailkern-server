@@ -28,7 +28,7 @@ func (r forwardingResolver) ForwardOf(rcpt string) (string, []string, bool) {
 	if *r.away {
 		return "", nil, false
 	}
-	if mb, caught, ok := r.ResolveCatchAll(rcpt); !ok || caught || mb != one {
+	if mb, caught, ok, _ := r.ResolveCatchAll(rcpt); !ok || caught || mb != one {
 		return "", nil, ok
 	}
 	return *r.to, []string{"one@example.com", "hello@example.com", "hi@example.com"}, true
