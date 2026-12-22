@@ -543,6 +543,20 @@ People, API keys and MCP manage them as the resources `mail_domains.*` and `mail
 - **The outbound spool (#1553).** While the control plane does not answer, a logged-in mailbox's message for outside recipients waits in `MK_MAIL_OUTBOUND_SPOOL_DIR` (default `spool/outbound` next to the inbound spool, `off` for none) and the client gets `250 2.0.0 Queued; …`. A worker hands it over under its own trace id once the control plane answers; what is refused then, or waits past 24 hours, comes back as a "Not sent" report. An API key's submission still gets `451`. `/healthz` shows it under `spool.outbound`; `mk-admin outbound-damaged` lists entries that could not be read. Details: docs/MAILSERVER.md section 1, "The outbound spool".
 - **Not yet:** whether SES keeps our signature intact is unverified until a live send. Bounces come back as delivery reports (below, M2.5).
 
+## Forwarding to an outside address (`internal/forward`, `internal/spool/forward.go`, #1718)
+
+The sending half of gap G1: a mailbox's mail also sent to its one outside address, straight to the mail servers of that address's domain. **Nothing calls it yet:** the setting (slice S2) and the delivery (S3) come next, and until then `mk-mail` neither opens the forward spool nor connects to another mail server.
+
+- **The recipient comes from one place.** `forward.Targets` answers the mailbox's saved address while its domain is on the operators' list, and is asked before every try. The spool holds no recipient, and `TestNoOtherPackageUsesTheSender` fails when another package imports `internal/forward`. An error from `Targets` makes every forward wait (5 s, doubled to at most 5 minutes); an empty answer drops the forward as skipped. A changed address is used from the next try.
+- **The address** is a plain one: no `%` or `!`, source route, quoted local part, address literal or IP address.
+- **The mail servers:** the domain's MX records in order, at most 5, over IPv4 (IPv6 only for a host without an IPv4 address), port 25. No MX or a null MX is final, with no fallback to the domain's own address. `netguard` refuses an address that is not public at the moment of connecting.
+- **TLS** 1.2 or 1.3 with a certificate valid for the MX host's name, before anything of the message. Without it the forward waits.
+- **The answers:** 5xx ends it, and 4xx, a lost connection, DNS and TLS wait. A refusal or a 4xx in the greeting, and a 4xx to MAIL, RCPT or DATA, tries the next mail server; once the message is going over, no other server is tried in that try. 251 and 551 are never followed. A message with 8-bit text for a server without `8BITMIME`, one over its `SIZE`, or one with a bare CR or LF fails.
+- **The times:** again after 1, 5, 15 and 30 minutes, then every hour, for three days. At most 200 forwards an hour per mailbox (counted in memory), 2 connections per domain and 8 in all; what is over waits.
+- **The forward spool** (`spool.Forward`): the outbound spool's write discipline, 1 GiB and 10,000 messages, 25 MiB a message plus 64 KiB of added header fields. `Put` takes a reference; a forward that is done leaves an empty file named by the reference's hash in `done/` for 14 days, so a delivery repeated after a crash queues nothing twice. `RemoveStore` is the erasure's hook.
+- **A duplicate** is possible only when the connection ends after the message went over and before its answer came, or mk-mail stops at that moment. It carries the same Message-ID.
+- **What is told:** `forward.Observer` gets sent, waiting, failed and skipped. The log and the errors hold the domain, the mail server, the codes and a fixed reason; never an address, the other server's text or anything of the message.
+
 ## Delivery reports (`internal/reports`, `internal/dsn`, M2.5)
 
 `docs/MAILSERVER.md` section 5, "Bounces and feedback": when a message a mailbox sent does not arrive, the sender gets a delivery status notification in the Inbox.
