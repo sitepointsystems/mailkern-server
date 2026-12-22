@@ -170,6 +170,9 @@ type Mailbox struct {
 	// Via is how the answer about Address was found (#1695): ViaMailbox, ViaAlias or ViaCatchAll; ViaMailbox from a
 	// control plane before it.
 	Via string
+	// ForwardTo is the one outside address the mailbox's mail is also sent to (#1754), its domain in lower case; empty
+	// for none. The control plane leaves it out while the domain is not on the operators' list.
+	ForwardTo string
 }
 
 // QuarantineBackstop is the held total at which mk-mail stops holding copies for the tenant (#1549, K3): 1.5 times the
@@ -616,6 +619,8 @@ type wireMailbox struct {
 	// Via is how the answer was found (#1695): mailbox, alias or catch_all; absent from a control plane before it:
 	// mailbox.
 	Via *string `json:"via"`
+	// ForwardTo is the outside address its mail is also sent to (#1754); absent for none.
+	ForwardTo *string `json:"forward_to"`
 }
 
 // How a recipient answer was found (#1695): the mailbox's own address, one of its aliases, or its mail domain's
@@ -873,13 +878,23 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 			return Mailbox{}, fmt.Errorf("%w: an unknown via", ErrUnavailable)
 		}
 	}
+	forward := ""
+	if w.ForwardTo != nil {
+		// The local part keeps its case; only the domain is in lower case.
+		l, d, ok := strings.Cut(*w.ForwardTo, "@")
+		if !ok || l == "" || d == "" || strings.Contains(d, "@") || d != strings.ToLower(d) || len(*w.ForwardTo) > maxAddress ||
+			!printable(*w.ForwardTo) || strings.ContainsAny(*w.ForwardTo, " \t") {
+			return Mailbox{}, fmt.Errorf("%w: a bad forward address", ErrUnavailable)
+		}
+		forward = *w.ForwardTo
+	}
 	return Mailbox{
 		Address: w.Address, TenantID: w.TenantID, MailboxID: w.MailboxID, Store: mb,
 		Quota:     store.Quota{Bytes: w.Quota.Bytes, Messages: w.Quota.Messages},
 		Protocols: protocols, Paused: w.State == "paused", AcceptsMail: *w.AcceptsMail,
 		Spam: policy, SubjectTag: tag, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases,
 		QuarantineCapBytes: quarantineCap, TenantStorage: storageCap, SendLimitHour: sendLimit,
-		MailboxAddress: own, Via: via,
+		MailboxAddress: own, Via: via, ForwardTo: forward,
 	}, nil
 }
 

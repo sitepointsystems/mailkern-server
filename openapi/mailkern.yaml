@@ -1629,7 +1629,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: mailboxes.update
-      summary: Change a mailbox's password, quota, protocols or send limits, pause it, or pause or resume its sending
+      summary: Change a mailbox's password, quota, protocols, send limits or outside forward, pause it, or pause or resume its sending
       description: |
         The address cannot change. A new password works at once for new logins; the mail server may
         still accept the old one for up to 5 minutes (its login cache). A paused mailbox cannot log in;
@@ -1776,7 +1776,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: shared_mailboxes.update
-      summary: Change a shared mailbox's quota or its whole list of members
+      summary: Change a shared mailbox's quota, its outside forward or its whole list of members
       description: |
         members replaces the list: each an address of the tenant's own mailboxes that log in (422 not_a_mailbox
         otherwise). A member taken off loses its access within 60 seconds (the mail server's cache). The
@@ -5142,6 +5142,57 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/forward-domains:
+    get:
+      operationId: platform_forward_domains.list
+      summary: The domains a mailbox may forward its mail to, by name (operators only)
+      description: |
+        #1754. One list for the whole platform, empty at first: a mailbox's or shared mailbox's forward_to must be an
+        address in one of these domains. mailbox_count is how many live mailboxes, of every tenant, forward to it.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_forward_domains_list
+      responses:
+        "200": { description: The domains, content: { application/json: { schema: { $ref: "#/components/schemas/ForwardDomainList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: platform_forward_domains.create
+      summary: Allow mailboxes to forward to a domain (operators only)
+      description: |
+        #1754. The match is exact: in.example.com allows neither example.com nor x.in.example.com. 409 exists when it is
+        on the list already. Mailboxes that were saved with an address in it, before it was removed, forward again.
+        Audited as forward_domain.created.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_forward_domains_create
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ForwardDomainCreate" } } } }
+      responses:
+        "201": { description: The domain, content: { application/json: { schema: { $ref: "#/components/schemas/ForwardDomain" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/forward-domains/{forward_domain}:
+    parameters:
+      - { name: forward_domain, in: path, required: true, schema: { type: string }, description: "Allowed domain id (fwd_…)" }
+    delete:
+      operationId: platform_forward_domains.delete
+      summary: Take a domain off the list; the mailboxes that forward to it stop at once (operators only)
+      description: |
+        #1754. Read mailbox_count in platform_forward_domains.list first: that many mailboxes stop forwarding. They keep
+        their saved address and their own copy of every mail, and forward again when the domain is added again. Audited
+        as forward_domain.deleted, with the count.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_forward_domains_delete
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
   /v1/platform/mail-traces:
     get:
       operationId: platform_mail_traces.search
@@ -6105,7 +6156,7 @@ components:
     Mailbox:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, mail_domain_id, address, aliases, quota, usage, protocols, state, send_limits, sending_paused, sending_paused_at, sending_paused_reason, litigation_hold, password_changed_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, mail_domain_id, address, aliases, quota, forward_to, usage, protocols, state, send_limits, sending_paused, sending_paused_at, sending_paused_reason, litigation_hold, password_changed_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
         object: { const: mailbox }
@@ -6129,6 +6180,7 @@ components:
           properties:
             bytes: { type: [integer, "null"], minimum: 1, description: "Most bytes the mailbox may hold; null for no limit" }
             messages: { type: [integer, "null"], minimum: 1, description: "Most messages the mailbox may hold; null for no limit" }
+        forward_to: { type: [string, "null"], description: "The outside address its mail is also sent to (#1754), as saved; null for none. Nothing is forwarded while its domain is not on the operators' list" }
         protocols: { type: array, items: { type: string, pattern: "^[a-z][a-z0-9]{0,31}$" }, description: "What the mailbox may log in with: the core protocols (imap, pop3, smtp, jmap, caldav) and those of the mail server's extensions (#1427 S4, #1491), each of these only while the mail server has its extension (otherwise it is not answered), and off unless turned on" }
         state: { type: string, enum: [active, paused], description: "paused: no logins; mail for it is still delivered" }
         send_limits: { $ref: "#/components/schemas/MailboxSendLimits" }
@@ -6421,6 +6473,37 @@ components:
         object: { const: mail_store_erasures_late }
         late: { type: integer, minimum: 0, description: "Erasures not done that were asked for more than late_after_seconds ago" }
         late_after_seconds: { type: integer, minimum: 1 }
+    ForwardDomain:
+      type: object
+      additionalProperties: false
+      required: [id, object, domain, mailbox_count, created_at, created_by]
+      properties:
+        id: { type: string, pattern: "^fwd_[0-9A-Z]{26}$" }
+        object: { const: forward_domain }
+        domain: { type: string, maxLength: 253, description: "In lower case; matched exactly, without its subdomains" }
+        mailbox_count: { type: integer, minimum: 0, description: "Live mailboxes and shared mailboxes, of every tenant, whose forward_to is in it" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        created_by: { type: string }
+    ForwardDomainList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/ForwardDomain" } }
+        next_cursor: { type: "null", description: "Always null: the whole list is answered" }
+    ForwardDomainCreate:
+      type: object
+      additionalProperties: false
+      required: [domain]
+      properties:
+        domain: { type: string, minLength: 3, maxLength: 253, description: "A full domain name like in.example.com; no IP address, no wildcard" }
+    ForwardToInput:
+      type: [string, "null"]
+      maxLength: 254
+      description: |
+        #1754: one outside address that the mail this mailbox accepts, its aliases' included, is also sent to; null for
+        none. Its domain must be on the operators' list (422 domain_not_allowed otherwise) and not receive its mail on
+        this Mailkern (422 on_this_server). The mailbox always keeps its own copy.
     PlatformBackups:
       type: object
       additionalProperties: false
@@ -7222,6 +7305,7 @@ components:
       properties:
         address: { type: string, maxLength: 254, description: "local@domain, in one of the tenant's mail domains" }
         aliases: { $ref: "#/components/schemas/MailboxAliasesInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true, description: "At least 12 characters and at most 1024 bytes; stored as an Argon2id hash, never returned" }
         quota:
           type: object
@@ -7236,7 +7320,7 @@ components:
     SharedMailbox:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, mail_domain_id, address, members, member_count, quota, litigation_hold, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, mail_domain_id, address, members, member_count, quota, forward_to, litigation_hold, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
         object: { const: shared_mailbox }
@@ -7252,6 +7336,7 @@ components:
           properties:
             bytes: { type: [integer, "null"], minimum: 1, description: "Most bytes it may hold; null for no limit" }
             messages: { type: [integer, "null"], minimum: 1, description: "Most messages it may hold; null for no limit" }
+        forward_to: { type: [string, "null"], description: "The outside address its mail is also sent to (#1754), as saved; null for none. Nothing is forwarded while its domain is not on the operators' list" }
         litigation_hold: { $ref: "#/components/schemas/LitigationHold" }
         version: { type: integer, minimum: 1 }
         created_at: { $ref: "#/components/schemas/Timestamp" }
@@ -7277,6 +7362,7 @@ components:
       properties:
         address: { type: string, maxLength: 254, description: "local@domain, in one of the tenant's mail domains; no mailbox or alias yet" }
         members: { $ref: "#/components/schemas/SharedMailboxMembersInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         quota:
           type: object
           additionalProperties: false
@@ -7289,6 +7375,7 @@ components:
       additionalProperties: false
       properties:
         members: { $ref: "#/components/schemas/SharedMailboxMembersInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         quota:
           type: object
           additionalProperties: false
@@ -7308,6 +7395,7 @@ components:
       additionalProperties: false
       properties:
         aliases: { $ref: "#/components/schemas/MailboxAliasesInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true, description: "A new password; stored as an Argon2id hash, never returned" }
         quota:
           type: object

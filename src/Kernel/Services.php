@@ -929,6 +929,11 @@ final class Services
         return new \Mailkern\MailServer\VirusScannerService($this->tenantRepository(), $this->mailServerHealth());
     }
 
+    public function forwardDomainService(): \Mailkern\MailServer\ForwardDomainService
+    {
+        return new \Mailkern\MailServer\ForwardDomainService($this->db(), $this->clock, $this->audit());
+    }
+
     public function backupStatusService(): \Mailkern\MailServer\BackupStatusService
     {
         return new \Mailkern\MailServer\BackupStatusService($this->db(), $this->clock, $this->mailServerHealth());
@@ -1543,6 +1548,7 @@ final class Services
             (new SpamPolicyController($this->spamPolicyService()))->handlers(),
             (new \Mailkern\Api\MailServer\VirusScannerController($this->virusScannerService()))->handlers(),
             (new \Mailkern\Api\MailServer\BackupStatusController($this->backupStatusService()))->handlers(),
+            (new \Mailkern\Api\MailServer\ForwardDomainController($this->forwardDomainService()))->handlers(),
             (new \Mailkern\Api\MailServer\MailStoreErasureController($this->mailStoreErasures()))->handlers(),
             (new SenderRuleController($this->senderRuleService()))->handlers(),
             (new QuarantineController($this->quarantineService()))->handlers(),

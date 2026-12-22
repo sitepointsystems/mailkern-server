@@ -73,6 +73,8 @@ final readonly class Mailbox
         public ?string $mailboxAddress = null,
         /** How the answer about $address was found (#1695): VIA_MAILBOX, VIA_ALIAS or VIA_CATCH_ALL (#1704). */
         public string $via = self::VIA_MAILBOX,
+        /** The outside address its mail is also sent to (#1754), only while its domain is on the operators' list; else null. */
+        public ?string $forwardTo = null,
     ) {
     }
 
@@ -89,7 +91,7 @@ final readonly class Mailbox
     {
         return new self($this->id, $this->publicId, $this->tenantId, $this->tenantPublicId, $this->tenantStoreId, $address, $this->storeId,
             $this->quotaBytes, $this->quotaMessages, $this->protocols, $this->state, $this->tenantActive, $this->spamPolicy, $this->senderRules, $this->aliases, $this->shared, $this->quarantineCapBytes, $this->tenantStorage, $this->sendLimitHour,
-            $this->mailboxAddress ?? $this->address, $via);
+            $this->mailboxAddress ?? $this->address, $via, $this->forwardTo);
     }
 
     /** Whether the mailbox may send as the address (M5.2b): its own, or one of its live aliases. */
@@ -121,6 +123,7 @@ final readonly class Mailbox
             'send_limit_hour' => $this->sendLimitHour,
             'mailbox_address' => $this->mailboxAddress ?? $this->address,
             'via' => $this->via,
-        ];
+            // left out, not null, when there is none: an mk-mail from before #1754 refuses a field it does not know
+        ] + ($this->forwardTo === null ? [] : ['forward_to' => $this->forwardTo]);
     }
 }

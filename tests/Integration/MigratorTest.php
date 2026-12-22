@@ -232,6 +232,32 @@ final class MigratorTest extends TestCase
         self::assertNull($catchAll());
     }
 
+    /**
+     * #1754: 0068 adds the forward address, none for every mailbox, and the empty list of allowed domains, and its rollback
+     * undoes it. Then up, down and up again with a mailbox that forwards: the mailbox stays, only the setting goes.
+     */
+    public function testTheForwardMigrationAndItsRollback(): void
+    {
+        $name = '0068_mailbox_forward_to';
+        $this->assertAddsAndRollsBack($name);
+
+        $by = "NOW(3), 'system', 'system', NOW(3)";
+        $this->db->execute("INSERT INTO tenants (id, public_id, name, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'tnt_1', 'Acme', $by)");
+        $this->db->execute("INSERT INTO mail_domains (id, public_id, tenant_id, domain, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'mdm_1', 1, 'example.com', $by)");
+        $this->db->execute("INSERT INTO mailboxes (id, public_id, tenant_id, mail_domain_id, local_part, address, store_id, password_hash, password_changed_at, created_at, created_by_type, created_by_label, updated_at)"
+            . " VALUES (1, 'mbx_1', 1, 1, 'one', 'one@example.com', 'store-1', 'x', NOW(3), $by)");
+        $forward = fn (): array => [$this->db->value('SELECT address FROM mailboxes'), $this->db->value('SELECT forward_to FROM mailboxes'), (int) $this->db->value('SELECT COUNT(*) FROM mail_forward_domains')];
+        self::assertSame(['one@example.com', null, 0], $forward(), 'none for a mailbox that says nothing, and no domain allowed');
+        $this->db->execute("UPDATE mailboxes SET forward_to = 'a@in.example.com'");
+        $this->db->execute("INSERT INTO mail_forward_domains (public_id, domain, created_at, created_by_label) VALUES ('fwd_1', 'in.example.com', NOW(3), 'system')");
+        self::assertSame(['one@example.com', 'a@in.example.com', 1], $forward());
+
+        $this->rollBack($name);
+        self::assertSame('one@example.com', $this->db->value('SELECT address FROM mailboxes'));
+        self::assertSame([$name], (new Migrator($this->db, $this->dir))->migrate());
+        self::assertSame(['one@example.com', null, 0], $forward());
+    }
+
     /** Run the rollback file as the mariadb client would. */
     private function rollBack(string $name): void
     {

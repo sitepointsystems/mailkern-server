@@ -597,6 +597,30 @@ func TestTheMailboxAddressAndViaDecode(t *testing.T) {
 	}
 }
 
+// The outside address a mailbox forwards to (#1754): absent for none, its local part as saved, and a malformed one makes
+// the whole answer a bad one (451), so nothing is ever sent to it.
+func TestTheForwardAddressDecodes(t *testing.T) {
+	base := string(fixture(t, "mailbox.json"))
+	if m, err := DecodeMailbox([]byte(base)); err != nil || m.ForwardTo != "" {
+		t.Fatalf("without the field: %q %v", m.ForwardTo, err)
+	}
+	with := func(value string) []byte {
+		return []byte(strings.Replace(base, `"via": "mailbox"`, `"via": "mailbox", "forward_to": `+value, 1))
+	}
+	if m, err := DecodeMailbox(with(`"Ticket+7@in.example.com"`)); err != nil || m.ForwardTo != "Ticket+7@in.example.com" {
+		t.Fatalf("%q %v", m.ForwardTo, err)
+	}
+	for _, bad := range []string{
+		`""`, `"in.example.com"`, `"@in.example.com"`, `"a@"`, `"a@b@in.example.com"`, `"a@IN.example.com"`,
+		`"a b@in.example.com"`, `"a@in.example.com\r\nRCPT TO:<b@example.com>"`, `7`, `["a@in.example.com"]`,
+		`"` + strings.Repeat("a", 250) + `@example.com"`,
+	} {
+		if _, err := DecodeMailbox(with(bad)); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
 // The tenant's spam policy in the recipients answer (M1.11 part 2): tenths of a point, null for off, all three
 // required, rising; absent from an older control plane gives the defaults.
 func TestTheSpamPolicyDecodes(t *testing.T) {

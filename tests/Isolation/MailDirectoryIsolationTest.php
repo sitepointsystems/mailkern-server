@@ -83,6 +83,38 @@ final class MailDirectoryIsolationTest extends AppTestCase
         self::assertNull($directory->recipient('anyone@a.example.com'));
     }
 
+    /** #1754: another tenant's mailbox answers 404, and an address on another tenant's domain says nothing about that tenant. */
+    public function testAForwardNeverCrossesTenants(): void
+    {
+        $a = $this->tenant('Tenant A');
+        $b = $this->tenant('Tenant B');
+        $directory = $this->services->mailDirectory();
+        $directory->addDomain($a, 'a.example.com', Actor::system());
+        $directory->addDomain($b, 'b.example.net', Actor::system());
+        $ma = $directory->addMailbox($a, 'one@a.example.com', self::PASSWORD_A, Actor::system());
+        $mb = $directory->addMailbox($b, 'secret@b.example.net', self::PASSWORD_B, Actor::system());
+        $team = $this->services->sharedMailboxService()->create($this->operatorActor(), $b->publicId, ['address' => 'team@b.example.net']);
+        $this->services->forwardDomainService()->create($this->operatorActor(), ['domain' => 'in.example.com']);
+        $keyA = $this->key($a)['secret'];
+
+        // A reaches B's mailboxes neither through B's path nor through its own
+        foreach ([$a, $b] as $tenant) {
+            foreach (["mailboxes/{$mb->publicId}", "shared-mailboxes/{$team->publicId}"] as $path) {
+                $r = $this->http('PATCH', "/v1/tenants/{$tenant->publicId}/$path", $keyA, ['forward_to' => 'a@in.example.com'], ['If-Match' => '"v1"']);
+                self::assertSame(404, $r->status, $r->body);
+            }
+        }
+        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM mailboxes WHERE forward_to IS NOT NULL'));
+
+        // B's domain is answered as any domain that is not on the list
+        $codes = [];
+        foreach (['secret@b.example.net', 'secret@elsewhere.example'] as $address) {
+            $r = $this->http('PATCH', "/v1/tenants/{$a->publicId}/mailboxes/{$ma->publicId}", $keyA, ['forward_to' => $address], ['If-Match' => '"v1"']);
+            $codes[] = [$r->status, $r->data()['errors'][0]['code'] ?? null];
+        }
+        self::assertSame(array_fill(0, 2, [422, 'domain_not_allowed']), $codes);
+    }
+
     public function testAChildFollowsItsParent(): void
     {
         $parent = $this->tenant('Parent');

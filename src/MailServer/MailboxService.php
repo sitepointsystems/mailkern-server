@@ -91,6 +91,10 @@ final class MailboxService
             $perDay = $clean['send_limit_day'] ?? SendLimits::DEFAULT_PER_DAY;
             self::checkLimits($perHour, $perDay);
             $quota = TenantQuota::atCreate($tenant, $clean); // #1550: the tenant's default when none is given
+            $forwardTo = $clean['forward_to'] ?? null; // #1754
+            if ($forwardTo !== null) {
+                ForwardDomainService::refuse($this->db, $tenant->id, $forwardTo);
+            }
             $created = $this->mailboxes->create([
                 'mail_domain_id' => $domain->id,
                 'local_part' => $clean['local_part'],
@@ -99,6 +103,7 @@ final class MailboxService
                 'password_hash' => $hash,
                 'quota_bytes' => $quota['quota_bytes'],
                 'quota_messages' => $quota['quota_messages'],
+                'forward_to' => $forwardTo,
                 'protocols' => self::protocolSet($protocols),
                 'state' => $clean['state'] ?? 'active',
                 'send_limit_hour' => $perHour,
@@ -116,7 +121,7 @@ final class MailboxService
                 'protocols' => $created->protocols,
                 'state' => $created->state,
                 'send_limits' => ['per_hour' => $created->sendLimitHour, 'per_day' => $created->sendLimitDay],
-            ]);
+            ] + ($forwardTo === null ? [] : ['forward_to' => $forwardTo]));
             return $created;
         });
     }
@@ -206,6 +211,7 @@ final class MailboxService
             foreach ([
                 'quota_bytes' => $current->quotaBytes,
                 'quota_messages' => $current->quotaMessages,
+                'forward_to' => $current->forwardTo,
                 'state' => $current->state,
                 'send_limit_hour' => $current->sendLimitHour,
                 'send_limit_day' => $current->sendLimitDay,
@@ -214,6 +220,10 @@ final class MailboxService
                     $set[$column] = $clean[$column];
                     $detail[$column] = ['from' => $was, 'to' => $clean[$column]];
                 }
+            }
+            if (isset($set['forward_to'])) {
+                // #1754: only a new address is checked, so an edit of something else passes while its domain is off the list
+                ForwardDomainService::refuse($this->db, $tenant->id, $set['forward_to']);
             }
             if (isset($set['send_limit_hour']) || isset($set['send_limit_day'])) {
                 self::checkLimits($clean['send_limit_hour'] ?? $current->sendLimitHour, $clean['send_limit_day'] ?? $current->sendLimitDay);

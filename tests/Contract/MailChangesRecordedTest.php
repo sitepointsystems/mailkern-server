@@ -185,6 +185,29 @@ final class MailChangesRecordedTest extends AppTestCase
         self::assertSame([['mailbox.deleted', 'T', 'other', null, null], ['sharing.changed', 'T', null, null, null]], $this->rows());
     }
 
+    /** #1754: a change of the address is its mailbox's; a change of the operators' list is every mailbox's that forwards there. */
+    public function testForwardAddressesAndTheListOfDomains(): void
+    {
+        $list = $this->services->forwardDomainService();
+        $id = (string) $list->create($this->actor, ['domain' => 'in.example.com'])['id'];
+        self::assertSame([], $this->rows(), 'nothing forwards there yet');
+        $this->services->mailboxService()->update($this->actor, $this->tenant, $this->mailbox, $this->version(), ['forward_to' => 'a@in.example.com']);
+        self::assertSame([['mailbox.changed', 'T', 'M', null, null]], $this->rows());
+
+        $shared = $this->services->sharedMailboxService();
+        $team = $shared->create($this->actor, $this->tenant, ['address' => 'team@mail.example.com']);
+        $this->rows();
+        $shared->update($this->actor, $this->tenant, $team->publicId, 1, ['forward_to' => 'b@in.example.com']);
+        self::assertSame([['mailbox.changed', 'T', 'other', null, null]], $this->rows());
+
+        $list->delete($this->actor, $id);
+        self::assertSame([['mailbox.changed', 'T', 'M', null, null], ['mailbox.changed', 'T', 'other', null, null]], $this->rows());
+        $list->create($this->actor, ['domain' => 'in.example.com']);
+        self::assertSame([['mailbox.changed', 'T', 'M', null, null], ['mailbox.changed', 'T', 'other', null, null]], $this->rows());
+        $list->create($this->actor, ['domain' => 'example.com']);
+        self::assertSame([], $this->rows(), 'the parent domain is another one');
+    }
+
     public function testARolledBackChangeLeavesNoRow(): void
     {
         try {
@@ -210,7 +233,7 @@ final class MailChangesRecordedTest extends AppTestCase
             if ($file->getExtension() !== 'php') {
                 continue;
             }
-            preg_match_all("/->record\\([^;]*?'((?:mailbox|shared_mailbox|mail_domain|tenant|spam_policy|sender_rule|quarantine)\\.[a-z_]+)'/s", (string) file_get_contents($file->getPathname()), $m);
+            preg_match_all("/->record\\([^;]*?'((?:mailbox|shared_mailbox|mail_domain|tenant|spam_policy|sender_rule|quarantine|forward_domain)\\.[a-z_]+)'/s", (string) file_get_contents($file->getPathname()), $m);
             foreach (array_filter($m[1], static fn (string $a): bool => !str_ends_with($a, '_')) as $action) {
                 $found[$action] = true;
             }
