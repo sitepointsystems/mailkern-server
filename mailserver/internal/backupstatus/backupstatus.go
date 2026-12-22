@@ -38,8 +38,8 @@ type Backup struct {
 	Started  time.Time `json:"started_at"`
 	Finished time.Time `json:"finished_at"`
 	OK       bool      `json:"ok"`
-	// Tenants are the tenants in the store, Failed those of them that were not backed up; FailedIDs names the first.
-	Tenants   int      `json:"tenants"`
+	// Tenants is how many tenants the store has, Failed how many of them were not backed up; FailedIDs names the first.
+	Tenants   int      `json:"tenant_count"`
 	Failed    int      `json:"failed"`
 	FailedIDs []string `json:"failed_ids,omitempty"`
 	// Bytes is the size of the backup files this run wrote.
