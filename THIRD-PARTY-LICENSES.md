@@ -165,6 +165,7 @@ None: the mail server uses the Go standard library only (BSD-3-Clause, see the g
 | pdo_mysql and pcntl (PHP's own extensions) | PHP-3.01 | compiled into the runtime image |
 | CA certificate bundle (Alpine ca-certificates) | MPL-2.0 AND MIT | copied into the mk-mail image |
 | Tailwind CSS base styles | MIT | part of the built stylesheet, public/assets/app.css |
+| Unicode CLDR windowsZones (release-49), the Windows-to-IANA time zone table | Unicode-3.0 | data in mk-mail, mailserver/ical/windowszones.go (made by bin/windows-zones) |
 
 No font files, icon sets or images by others are in the repository: the style names the font Inter and falls back to the system's when it is not installed.
 

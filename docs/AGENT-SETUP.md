@@ -517,7 +517,7 @@ Per provider:
     | api POST /v1/tenants/$T/mailboxes/MAILBOX_ID/imports | jq '{id, state, state_reason}'
   ```
   The mail server logs in first, over TLS; a refusal comes back at once with the field and the reason.
-- **Microsoft 365:** the company registers its own app in Microsoft Entra (a public client with the delegated permission Mail.Read) and sets it once with tool `import_settings_update`. The import (`source` `microsoft_365`) answers with a code that the owner of the old mailbox enters at the address in `sign_in`. *Described here, not yet proven by a recorded run.*
+- **Microsoft 365:** the company registers its own app in Microsoft Entra (a public client with the delegated permission Mail.Read, and Contacts.Read and Calendars.Read to bring the contacts and the calendars too) and sets it once with tool `import_settings_update`. The import (`source` `microsoft_365`, with `brings` `["mail","contacts","calendar"]` for all three) answers with a code that the owner of the old mailbox enters at the address in `sign_in`. *Described here, not yet proven by a recorded run.*
 - **Gmail:** the mailbox keeps the Gmail account as a **linked account**, tool `linked_accounts_create` (`preset` `gmail`, with a Google app password the person makes), or with Google sign-in through the person's **own** Google app (`docs/LINKED-ACCOUNTS-GOOGLE.md`). Mailkern ships no Google app: the person must make it themselves. *Described here, not yet proven by a recorded run.*
 
 **Check:** the scratch mailbox is gone, the real import's state is finished and the counts match part 1, or you tell me which folder differs.

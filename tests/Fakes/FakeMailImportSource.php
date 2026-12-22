@@ -51,6 +51,12 @@ final class FakeMailImportSource implements MailImportSource
     /** @var list<bool> whether each poll asked for the contacts, as $polled */
     public array $polledContacts = [];
 
+    /** @var array<string, bool> code => whether its sign-in asked for the calendars (#1697) */
+    public array $calendars = [];
+
+    /** @var list<bool> whether each poll asked for the calendars, as $polled */
+    public array $polledCalendars = [];
+
     public ?MailImportRefused $refuseToBegin = null;
 
     public int $expiresInSeconds = 900;
@@ -69,7 +75,7 @@ final class FakeMailImportSource implements MailImportSource
         return MailImportSources::MICROSOFT_365;
     }
 
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false): MailImportSignIn
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false): MailImportSignIn
     {
         if ($this->refuseToBegin !== null) {
             throw $this->refuseToBegin;
@@ -78,11 +84,12 @@ final class FakeMailImportSource implements MailImportSource
         $this->apps[$code] = $app;
         $this->archives[$code] = $archive;
         $this->contacts[$code] = $contacts;
+        $this->calendars[$code] = $calendar;
         $this->handles[$code] = 'device-' . bin2hex(random_bytes(16));
         return new MailImportSignIn($code, self::URI, $this->clock->now()->modify("+{$this->expiresInSeconds} seconds"), $this->handles[$code]);
     }
 
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false): ?MailImportGrant
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false): ?MailImportGrant
     {
         $code = array_search($handle, $this->handles, true);
         if ($code === false) {
@@ -92,6 +99,7 @@ final class FakeMailImportSource implements MailImportSource
         $this->polledApps[] = $app;
         $this->polledArchives[] = $archive;
         $this->polledContacts[] = $contacts;
+        $this->polledCalendars[] = $calendar;
         $answer = $this->answers[$code] ?? null;
         if ($answer instanceof \Throwable) {
             throw $answer;

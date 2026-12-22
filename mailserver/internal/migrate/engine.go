@@ -43,6 +43,8 @@ type Progress struct {
 	LastError    string
 	// Contacts are the counts of the contacts of a job with Contacts; nil for any other.
 	Contacts *ContactCounts
+	// Calendar are the counts of the events of a job with Calendar; nil for any other.
+	Calendar *CalendarCounts
 	// PartMessages are the messages, of those in Messages, that came from a part of the source other than the mailbox
 	// itself (Folder.Part: the Online Archive, the one such part there is, #1117).
 	PartMessages int64
@@ -76,6 +78,11 @@ type Job struct {
 	Between func(ctx context.Context) error
 	// Contacts brings the source's contacts too, after the mail (a ContactSource; contacts.go).
 	Contacts bool
+	// Calendar brings the source's calendars too, after the mail and the contacts (a CalendarSource; calendars.go).
+	Calendar bool
+	// Account is the address of the source account, "" when not known: with Calendar it tells the meetings the person
+	// organizes from those they attend.
+	Account string
 	// Place, when set, places a source folder it knows: a linked account's sync (#1155, S3b) keeps where each folder of
 	// the other server is here, so one renamed here is found under its new name, and one deleted here is not made
 	// again. known false is a folder it does not know, placed by its name as always; here "" with known true is one
@@ -98,6 +105,8 @@ type Engine struct {
 	placed  map[string]placement
 	// books are the address books a job's contacts go into (SetAddressBooks)
 	books AddressBooks
+	// cals are the calendars a job's events go into (SetCalendars)
+	cals Calendars
 }
 
 // Errors of a run.
@@ -125,7 +134,8 @@ type run struct {
 	e     *Engine
 	job   Job
 	led   *ledger
-	cled  *contactLedger // the contacts' ledger of a job with Contacts (contacts.go)
+	cled  *contactLedger  // the contacts' ledger of a job with Contacts (contacts.go)
+	eled  *calendarLedger // the calendars' ledger of a job with Calendar (calendars.go)
 	h     *store.Handle
 	p     Progress
 	fails int // this run's errors that a later run tries again
@@ -175,6 +185,12 @@ func (e *Engine) Run(ctx context.Context, job Job) (Progress, error) {
 		r.p.Contacts = &ContactCounts{}
 		if led, err := openContactLedger(e.store, job.Mailbox, job.Origin); err == nil {
 			r.cled = led // its counts are in every report, from the first
+		}
+	}
+	if job.Calendar {
+		r.p.Calendar = &CalendarCounts{}
+		if led, err := openCalendarLedger(e.store, job.Mailbox, job.Origin); err == nil {
+			r.eled = led
 		}
 	}
 	var led *ledger
@@ -242,8 +258,14 @@ func (e *Engine) Run(ctx context.Context, job Job) (Progress, error) {
 			return r.halt(ctx, "the import stopped and is tried again", err)
 		}
 	}
-	if job.Contacts {
-		err := r.contacts(ctx)
+	for _, kind := range []struct {
+		asked bool
+		bring func(context.Context) error
+	}{{job.Contacts, r.contacts}, {job.Calendar, r.calendars}} {
+		if !kind.asked {
+			continue
+		}
+		err := kind.bring(ctx)
 		switch {
 		case err == nil:
 		case errors.Is(err, errStop):
@@ -524,6 +546,9 @@ func (r *run) counts() {
 	}
 	if r.p.Contacts != nil && r.cled != nil {
 		*r.p.Contacts = r.cled.counts()
+	}
+	if r.p.Calendar != nil && r.eled != nil {
+		r.p.Calendar = r.eled.counts()
 	}
 }
 

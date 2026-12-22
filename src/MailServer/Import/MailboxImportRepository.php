@@ -90,9 +90,10 @@ final class MailboxImportRepository
 
     /**
      * The imports waiting for their sign-in, oldest first, with the sealed handle, the app it was started with (null
-     * for the mail server's own), whether it asked for the Online Archive (#1117) and whether for the contacts (#1147).
+     * for the mail server's own), and whether it asked for the Online Archive (#1117), the contacts (#1147) and the
+     * calendars (#1697).
      *
-     * @return list<array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool}>
+     * @return list<array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool}>
      */
     public function waitingForSignIn(int $limit): array
     {
@@ -104,6 +105,7 @@ final class MailboxImportRepository
             'app' => Microsoft365App::fromColumns($r['m365_client_id'], $r['m365_tenant']),
             'archive' => (bool) $r['include_archive'],
             'contacts' => in_array(ImportKinds::CONTACTS, ImportKinds::fromColumn($r['brings']), true),
+            'calendar' => in_array(ImportKinds::CALENDAR, ImportKinds::fromColumn($r['brings']), true),
         ], $this->db->rows(
             'SELECT id, public_id, sign_in_expires_at, sign_in_handle_sealed, m365_client_id, m365_tenant, include_archive, brings FROM mailbox_imports WHERE state = ? ORDER BY id LIMIT ' . max(1, $limit),
             [MailboxImport::WAITING_FOR_SIGN_IN],
@@ -115,7 +117,7 @@ final class MailboxImportRepository
      * restarts), holding a refresh token, in a mailbox and tenant that are not deleted and have their store ids; oldest
      * first. No sealed value. app is the one the import signed in with (#1095), left out for the mail server's own.
      * brings is there only for an import from Microsoft 365 that brings more than the mail: its kinds (#1147 S4, such as
-     * ["mail", "contacts"]), and "archive" for one that asked for the Online Archive (#1117). An import of the mail
+     * ["mail", "contacts", "calendar"]), and "archive" for one that asked for the Online Archive (#1117). An import of the mail
      * alone is queued as it was, without it.
      *
      * @return list<array{id: string, source: string, tenant_store_id: string, mailbox_store_id: string, account: ?string, app?: array{client_id: string, tenant: ?string}, brings?: list<string>}>

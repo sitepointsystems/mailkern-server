@@ -32,6 +32,9 @@ use Mailkern\Tests\Support\AppTestCase;
  */
 final class AiAssistApiTest extends AppTestCase
 {
+    private const string TIMEOUT = 'The model mistralai/mistral-small-2603 did not answer in time. Try again. If it keeps happening, an admin can pick another model on the AI assist page.';
+    private const string EMPTY = 'The model mistralai/mistral-small-2603 sent back an empty answer. Try again. If it keeps happening, an admin can pick another model on the AI assist page.';
+
     private FakeOpenRouter $openRouter;
     /** @var resource */
     private $log;
@@ -255,12 +258,14 @@ final class AiAssistApiTest extends AppTestCase
             [$err(403, 'Key limit exceeded'), 503, 'provider_refused', 'OpenRouter refused this request (a limit or a rule on your organisation\'s account).', null],
             [$err(429, 'Rate limited', 17), 429, 'rate_limit', 'The AI service is busy. Try again in a minute.', null],
             [$err(503, 'No endpoints found matching your data policy'), 503, 'no_provider', 'No provider of mistralai/mistral-small-2603 meets your organisation\'s privacy setting. An admin can pick another model.', null],
-            [$err(502, 'Provider returned error'), 503, 'provider_unavailable', 'The AI service did not answer. Try again.', null],
-            [$err(408, 'Timeout'), 503, 'provider_unavailable', 'The AI service did not answer. Try again.', null],
-            [new \RuntimeException('OpenRouter did not answer (curl error 28).'), 503, 'provider_unavailable', 'The AI service did not answer. Try again.', null],
+            [$err(502, 'Provider returned error'), 503, 'provider_unavailable', 'The provider of the model mistralai/mistral-small-2603 answered with an error (status 502). Try again. If it keeps happening, an admin can pick another model on the AI assist page.', null],
+            [$err(408, 'Timeout'), 503, 'provider_unavailable', self::TIMEOUT, null],
+            [new \RuntimeException('OpenRouter did not answer (curl error 28).', 28), 503, 'provider_unavailable', self::TIMEOUT, null],
+            [new \RuntimeException('OpenRouter did not answer (curl error 6).', 6), 503, 'provider_unavailable', 'OpenRouter could not be reached, so nothing was done. Try again in a few minutes.', null],
             [['status' => 200, 'retry_after' => null, 'body' => ['error' => ['code' => 402, 'message' => 'Insufficient credits']]], 503, 'provider_credits', null, 'providerCredits'],
-            [['status' => 200, 'retry_after' => null, 'body' => ['choices' => [['error' => ['code' => 502, 'message' => 'upstream']]]]], 503, 'provider_unavailable', null, null],
-            [['status' => 200, 'retry_after' => null, 'body' => ['choices' => [['message' => ['content' => '   ']]]]], 503, 'provider_unavailable', null, null],
+            [['status' => 200, 'retry_after' => null, 'body' => ['choices' => [['error' => ['code' => 502, 'message' => 'upstream']]]]], 503, 'provider_unavailable', 'The provider of the model mistralai/mistral-small-2603 answered with an error (inside OpenRouter\'s answer, status 502). Try again. If it keeps happening, an admin can pick another model on the AI assist page.', null],
+            [['status' => 200, 'retry_after' => null, 'body' => ['choices' => [['message' => ['content' => '   ']]]]], 503, 'provider_unavailable', self::EMPTY, null],
+            [$err(404, 'No endpoints found matching your data policy (Zero data retention).'), 503, 'no_provider', null, null],
             [$err(404, 'Model mistralai/mistral-small-2603 is not available'), 503, 'model_unavailable', 'The model mistralai/mistral-small-2603 is no longer offered. An admin can pick another.', 'modelUnavailable'],
             [$err(400, 'mistralai/mistral-small-2603 is not a valid model ID'), 503, 'model_unavailable', null, 'modelUnavailable'],
         ];
@@ -281,6 +286,106 @@ final class AiAssistApiTest extends AppTestCase
         }
         self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM tenant_ai_usage'), 'a failed call costs nothing here');
         self::assertSame(count($cases), (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'ai.rewrite' AND detail NOT LIKE '%\"outcome\":\"ok\"%'"));
+    }
+
+    /**
+     * #1680: a model that stopped answering (as the old default did on 2026-12-21, on Translate) is still in the model
+     * list, so the request is sent. Whatever OpenRouter answers then, the sentence says which it was, and one warning
+     * line names the cause, never the text or OpenRouter's own words.
+     */
+    public function testAModelThatStoppedAnsweringSaysWhyAndLogsTheCause(): void
+    {
+        $this->enable();
+        $canary = 'canary-' . bin2hex(random_bytes(12));
+        $err = static fn (int $status, string $message): array => ['status' => $status, 'retry_after' => null, 'body' => ['error' => ['code' => $status, 'message' => "$message $canary"]]];
+        $cases = [
+            'model_unavailable' => [$err(404, 'No endpoints found.'), 'model_unavailable', 'The model mistralai/mistral-small-2603 is no longer offered. An admin can pick another.'],
+            'no_provider' => [$err(404, 'No allowed providers are available for the selected model.'), 'no_provider', null],
+            'provider_error' => [$err(500, 'Internal error'), 'provider_unavailable', 'The provider of the model mistralai/mistral-small-2603 answered with an error (status 500). Try again. If it keeps happening, an admin can pick another model on the AI assist page.'],
+            'timeout' => [new \RuntimeException('OpenRouter did not answer (curl error 28).', AssistService::CURL_TIMEOUT), 'provider_unavailable', self::TIMEOUT],
+            'unreachable' => [new \RuntimeException('OpenRouter did not answer (curl error 7).', 7), 'provider_unavailable', 'OpenRouter could not be reached, so nothing was done. Try again in a few minutes.'],
+            'empty_reply' => [['status' => 200, 'retry_after' => null, 'body' => ['choices' => [['message' => ['content' => '']]]]], 'provider_unavailable', self::EMPTY],
+        ];
+        $sentences = [];
+        foreach ($cases as $cause => [$answer, $code, $sentence]) {
+            $this->openRouter->chatAnswer = $answer;
+            $r = $this->ai('translate', ['text' => "Hallo $canary", 'target_language' => 'da']);
+            self::assertSame([503, $code], $this->answer($r), $cause);
+            if ($sentence !== null) {
+                self::assertSame($sentence, $r->data()['detail'], $cause);
+            }
+            self::assertStringNotContainsString($canary, $r->body, $cause);
+            $sentences[] = $r->data()['detail'];
+        }
+        self::assertCount(count($cases), array_unique($sentences), 'each cause has its own sentence');
+        // an answer that is not the pieces it was given (#1671)
+        $this->openRouter->chatAnswer = null;
+        $this->openRouter->content = "de\n\n[\"one piece\"]";
+        $r = $this->ai('translate', ['segments' => ['Hallo ', $canary], 'target_language' => 'da']);
+        self::assertSame([503, 'provider_unavailable'], $this->answer($r));
+        self::assertStringContainsString('not with the pieces of text it was given', $r->data()['detail']);
+        // a model OpenRouter no longer lists is refused before anything is sent; a new service, since the one behind
+        // the HTTP door keeps the model list it read for as long as it lives
+        $this->openRouter->models = [$this->openRouter->models[1]];
+        $this->services->redis()->del('openrouter:models:v1');
+        $sent = count($this->openRouter->chats);
+        try {
+            $this->services->assistService()->run($this->actor, 'api', 'translate', ['text' => 'Hallo', 'target_language' => 'da']);
+            self::fail('the model is no longer listed');
+        } catch (\Mailkern\Kernel\Failure $f) {
+            self::assertSame(['model_unavailable', 'The model mistralai/mistral-small-2603 is no longer offered. An admin can pick another.'], [$f->errorCode, $f->detail]);
+        }
+        self::assertCount($sent, $this->openRouter->chats);
+
+        $logged = $this->warnings();
+        self::assertSame([...array_keys($cases), 'unusable_reply', 'model_not_listed'], array_column($logged, 'cause'));
+        self::assertSame(['tenant' => $this->tenant->publicId, 'door' => 'api', 'operation' => 'translate', 'model' => 'mistralai/mistral-small-2603', 'code' => 'provider_unavailable', 'cause' => 'provider_error', 'status' => 500], array_diff_key($logged[2], ['time' => 1, 'level' => 1, 'message' => 1]));
+        self::assertArrayNotHasKey('status', $logged[3], 'a timeout has no status');
+        rewind($this->log);
+        self::assertStringNotContainsString($canary, (string) stream_get_contents($this->log));
+        self::assertStringNotContainsString($this->key, (string) stream_get_contents($this->log, -1, 0));
+    }
+
+    /** #1680: the counter or the model list being away is Mailkern's side, said so, logged, and nothing is sent. */
+    public function testTheCounterOrTheModelListAwaySaysSoAndSendsNothing(): void
+    {
+        $this->enable();
+        $logger = new Logger('debug', $this->log);
+        $build = fn (\Mailkern\Shared\RateLimit\RateLimiter $limiter, \Mailkern\Kernel\RedisProvider $redis): AssistService => new AssistService(
+            $this->services->db(), $this->services->clock(), $this->services->tenantSecret(), $this->services->audit(), $this->openRouter,
+            new \Mailkern\Ai\OpenRouterModels($this->openRouter, $redis, $logger), $limiter, $logger, $this->services->mailboxAiService(),
+        );
+        $away = static fn (): \Redis => throw new \RedisException('Connection refused');
+        $input = ['text' => 'Hallo', 'target_language' => 'en'];
+
+        $noCounter = $build(new \Mailkern\Shared\RateLimit\RateLimiter($away), new \Mailkern\Kernel\RedisProvider($away));
+        try {
+            $noCounter->run($this->actor, 'api', 'translate', $input);
+            self::fail('the counter is away');
+        } catch (\Mailkern\Kernel\Failure $f) {
+            self::assertSame(['provider_unavailable', 'AI assist cannot count its uses right now, so nothing was sent to the AI service. Try again in a few minutes.'], [$f->errorCode, $f->detail]);
+        }
+
+        $this->openRouter->down = true;
+        $noList = $build($this->services->rateLimiter(), new \Mailkern\Kernel\RedisProvider($away));
+        try {
+            $noList->run($this->actor, 'api', 'translate', $input);
+            self::fail('the model list is away');
+        } catch (\Mailkern\Kernel\Failure $f) {
+            self::assertSame(['provider_unavailable', "Mailkern could not load OpenRouter's model list to check the model mistralai/mistral-small-2603 and its price, so nothing was sent. Try again in a few minutes."], [$f->errorCode, $f->detail]);
+        }
+        self::assertSame([], $this->openRouter->chats);
+        $logged = $this->warnings();
+        self::assertSame([['limiter_unavailable', 'RedisException'], ['model_list_unavailable', 'RuntimeException']], array_map(static fn (array $l): array => [$l['cause'], $l['error']], $logged));
+    }
+
+    /** @return list<array<string, mixed>> the warning lines of failed AI actions */
+    private function warnings(): array
+    {
+        rewind($this->log);
+        $lines = array_filter(explode("\n", (string) stream_get_contents($this->log)));
+        $decoded = array_map(static fn (string $l): array => json_decode($l, true, 8, JSON_THROW_ON_ERROR), $lines);
+        return array_values(array_filter($decoded, static fn (array $l): bool => ($l['message'] ?? '') === 'ai assist failed'));
     }
 
     public function testThe31stActionInAnHourIsRateLimitedAndOverTheSizeIsTooLarge(): void

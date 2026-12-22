@@ -214,8 +214,65 @@ final class MailboxImportPagesTest extends AppTestCase
         self::assertSame(['250 contacts'], $this->values($page, '//*[@data-row-contacts]'), 'the list counts the first import\'s contacts');
     }
 
-    /** #1147 S4: the guide under Import sources lists the contacts' permission. */
-    public function testTheAppGuideListsContactsRead(): void
+    /**
+     * #1697 S4: the calendar's tick, on when the page opens; ticked, the sign-in asks for the calendars, and the
+     * progress, the report (with what was left out, lost and skipped, in words) and the list count the events.
+     */
+    public function testTheCalendarIsTickedAndCounted(): void
+    {
+        [$tenant, , $at] = $this->mailbox();
+        $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
+        $tick = $this->dom($this->browser($owner, 'GET', $at))->query('//*[@data-start="microsoft_365"]//input[@type="checkbox"][@name="' . MailboxImportPages::CALENDAR_FIELD . '"]');
+        self::assertSame(1, $tick->length);
+        self::assertTrue($tick->item(0) instanceof \DOMElement && $tick->item(0)->hasAttribute('checked'), 'on when the page opens');
+
+        self::assertSame(303, $this->browser($owner, 'POST', $at, ['source' => 'microsoft_365', MailboxImportPages::CONTACTS_FIELD => '1', MailboxImportPages::CALENDAR_FIELD => '1'])->status);
+        self::assertSame([['FAKE-0001' => true], ['FAKE-0001' => true]], [$this->source->contacts, $this->source->calendars]);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        self::assertStringContainsString('Mail.Read, Contacts.Read and Calendars.Read', implode(' ', $this->values($page, '//*[@data-sign-in-expires]')));
+        $import = $this->values($page, '//*[@data-current-import]/@data-current-import')[0];
+        $this->source->approve('FAKE-0001', 'refresh-token-never-shown', 'person@example.com');
+        $this->services->mailboxImportService()->checkSignIns();
+        $this->progress($import, ['state' => 'running', 'folders_total' => 4, 'folders_done' => 4, 'messages' => 10, 'bytes' => 1024, 'calendar' => ['imported' => 1, 'left_out' => 0]]);
+        self::assertSame(['1 event into the calendars'], $this->values($this->dom($this->browser($owner, 'GET', $at)), '//*[@data-count-calendar]'));
+
+        $this->progress($import, ['state' => 'finished', 'folders_total' => 4, 'folders_done' => 4, 'messages' => 10, 'bytes' => 1024, 'calendar' => [
+            'imported' => 1200, 'left_out' => 5, 'reasons' => ['elsewhere' => 1, 'invalid' => 1, 'malformed' => 3],
+            'lost' => ['attachments' => 2, 'something_new' => 1], 'skipped_calendars' => ['shared' => 1],
+        ]]);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        self::assertSame(['1,200 events into the calendars; 5 left out'], $this->values($page, '//*[@data-report-calendar]'));
+        self::assertSame([
+            '1 event left out: already in another calendar of this mailbox',
+            '4 events left out: could not be converted',
+            '2 attachments were not brought (their events say so)',
+            '1 other detail was not kept',
+            '1 calendar that someone else shares was not brought',
+        ], $this->values($page, '//*[@data-report-calendar-notes]/li'));
+        self::assertStringContainsString('sends its attendees an update', implode(' ', $this->values($page, '//*[@data-report-calendar-meetings]')));
+        self::assertSame(['1'], $this->values($page, '//*[@data-catch-up]//input[@name="' . MailboxImportPages::CALENDAR_FIELD . '"]/@value'), 'Catch up repeats it with the calendars');
+
+        // the contacts alone: no calendar asked and none of its words
+        $this->tick();
+        self::assertSame(303, $this->browser($owner, 'POST', $at, ['source' => 'microsoft_365', MailboxImportPages::CONTACTS_FIELD => '1'])->status);
+        self::assertFalse($this->source->calendars['FAKE-0002']);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        $asks = implode(' ', $this->values($page, '//*[@data-sign-in-expires]'));
+        self::assertStringContainsString('Mail.Read and Contacts.Read', $asks);
+        self::assertStringNotContainsString('Calendars.Read', $asks);
+        self::assertSame(['1,200 events'], $this->values($page, '//*[@data-row-calendar]'));
+
+        // the calendars alone: brought without the contacts
+        $service = $this->services->mailboxImportService();
+        $this->source->decline('FAKE-0002');
+        $service->checkSignIns();
+        $this->tick();
+        self::assertSame(303, $this->browser($owner, 'POST', $at, ['source' => 'microsoft_365', MailboxImportPages::CALENDAR_FIELD => '1'])->status);
+        self::assertSame([false, true], [$this->source->contacts['FAKE-0003'], $this->source->calendars['FAKE-0003']]);
+    }
+
+    /** #1147 S4, #1697 S4: the guide under Import sources lists each kind's permission. */
+    public function testTheAppGuideListsEachPermission(): void
     {
         [$tenant] = $this->mailbox();
         $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
@@ -224,6 +281,7 @@ final class MailboxImportPagesTest extends AppTestCase
         $steps = implode(' ', $this->values($this->dom($guide), '//*[@data-m365-setup]//li'));
         self::assertStringContainsString('Mail.Read', $steps);
         self::assertStringContainsString('Contacts.Read', $steps);
+        self::assertStringContainsString('Calendars.Read', $steps);
     }
 
     /** #1117: the consent refusal, explained on the page; a sign-in without the archive gets no archive words. */

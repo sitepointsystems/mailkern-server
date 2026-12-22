@@ -22,7 +22,8 @@ import (
 // app is the app registered in Microsoft Entra to sign in with, {"client_id": "...", "tenant": "..."}; the poll names
 // the one its sign-in started with. Without it (or null) it is this mk-mail's own, from its settings. "archive": true
 // is a sign-in for an import that reads the Online Archive too (#1116): it asks ArchiveScope, User.Read.All besides.
-// "contacts": true is one for an import that brings the contacts too (#1147): it asks Contacts.Read besides. An app without
+// "contacts": true is one for an import that brings the contacts too (#1147): it asks Contacts.Read besides.
+// "calendar": true is one for an import that brings the calendars too (#1697): it asks Calendars.Read besides. An app without
 // a tenant signs in at DefaultTenant, never at the tenant of the settings. 422 client_id_invalid or tenant_invalid
 // when one of them is not one, before anything is sent to Microsoft; 422 invalid when the body does not read.
 //
@@ -43,6 +44,8 @@ type signInRequest struct {
 	Archive bool `json:"archive"`
 	// Contacts is a sign-in for an import that brings the contacts too: it asks ContactsPermission besides.
 	Contacts bool `json:"contacts"`
+	// Calendar is a sign-in for an import that brings the calendars too: it asks CalendarsPermission besides.
+	Calendar bool `json:"calendar"`
 	App      *struct {
 		ClientID string `json:"client_id"`
 		Tenant   string `json:"tenant"`
@@ -106,7 +109,7 @@ func Handler(cfg Config, token string, log *slog.Logger) http.Handler {
 			problem(w, http.StatusServiceUnavailable, "not_configured")
 			return
 		}
-		cfg.Archive, cfg.Contacts = req.Archive, req.Contacts
+		cfg.Archive, cfg.Contacts, cfg.Calendar = req.Archive, req.Contacts, req.Calendar
 		if r.URL.Path == SignInPath {
 			in, err := BeginSignIn(r.Context(), cfg)
 			if err != nil {

@@ -1414,10 +1414,15 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: mail_domains.update
-      summary: Turn inbound mail for a mail domain on or off
+      summary: Turn inbound mail for a mail domain on or off, or set its catch-all
       description: |
         The domain name itself cannot change. With inbound mail off the mail server refuses mail for
-        the domain, and its mailboxes still log in.
+        the domain, and its mailboxes still log in. With a catch-all (`catch_all_mailbox_id`) that
+        mailbox receives mail to every address in the domain that is no mailbox and no alias; without
+        one, the default, such mail is refused. It is this domain's only, not the tenant's other
+        domains'. The address and aliases of a deleted mailbox stay refused until it is erased. While
+        the catch-all mailbox itself is deleted, mail to unknown addresses is refused; restoring it
+        brings the catch-all back, and erasing it turns the catch-all off.
       tags: [Mail domains]
       x-mailkern-access: tenant
       x-mailkern-scope: mail_domains:write
@@ -2153,7 +2158,9 @@ paths:
         brings ["mail", "contacts"] (#1147, the mail only when left out) brings the source's contacts into address
         books as well: the sign-in also asks Contacts.Read (delegated, no administrator's consent), and
         progress.contacts counts them. mailbox.import_created carries brings, and _finished the contacts' counts, for
-        such an import; one of the mail alone is audited as before.
+        such an import; one of the mail alone is audited as before. "calendar" in brings (#1697) does the same for the
+        person's own calendars, with Calendars.Read (no administrator's consent either) and progress.calendar; nothing
+        is sent to an organizer or attendee.
 
         With source imap (any other server) there is no sign-in: imap names the account and its password. The mail
         server logs in to it first, over TLS, and a refusal is a 422 at once with the field and the reason as its
@@ -2286,7 +2293,7 @@ paths:
       summary: Set the Microsoft 365 app the tenant's imports sign in with, or take it away
       description: |
         #1095. One app serves every mailbox of the company: register it once in Microsoft Entra (a public client with
-        the delegated permission Mail.Read), set it here once, and import any number of mailboxes. It is used from the
+        the delegated permission Mail.Read, and Contacts.Read and Calendars.Read to bring those too), set it here once, and import any number of mailboxes. It is used from the
         next import on; one under way keeps the app it started with. microsoft_365 null takes the app away.
 
         An app registered for one organisation only (single tenant) needs tenant; without it Microsoft refuses the
@@ -2321,7 +2328,7 @@ paths:
         it in plain words, with Microsoft's own error code and text.
 
         ok true means that Microsoft knows the app and starts a sign-in. Whether the app allows public client flows
-        and may have Mail.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
+        and may have Mail.Read, Contacts.Read and Calendars.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
         answer. Counted with the tenant's other checks of outside servers (429 probe_limit with Retry-After, see
         mailbox_imports.create). Owners only: mailbox_imports:write.
       tags: [Mailboxes]
@@ -2635,7 +2642,9 @@ paths:
         Errors: 409 ai_not_available (no key), 429
         rate_limit (30 an hour and 200 a day per key, or OpenRouter busy; Retry-After), 409 cap_reached, 503
         provider_credits, provider_key, provider_refused, no_provider, model_unavailable or provider_unavailable,
-        each with a sentence to show as it is. Nothing is retried. An API key only, with ai:use.
+        each with a sentence to show as it is; provider_unavailable's sentence says which cause it was (no answer in
+        time, OpenRouter not reached, a provider error, an empty answer; #1680). Nothing is retried. An API key only,
+        with ai:use.
       tags: [AI assist]
       x-mailkern-access: key
       x-mailkern-scope: ai:use
@@ -5929,13 +5938,23 @@ components:
     MailDomain:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, domain, inbound_enabled, mailbox_count, dkim, records, dns_status, checked_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, domain, inbound_enabled, catch_all, mailbox_count, dkim, records, dns_status, checked_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^mdm_[0-9A-Z]{26}$" }
         object: { const: mail_domain }
         tenant_id: { type: string, pattern: "^tnt_[0-9A-Z]{26}$" }
         domain: { type: string, description: "The domain name, lower case; fixed once created" }
         inbound_enabled: { type: boolean, description: "Whether the mail server accepts mail for the domain" }
+        catch_all:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [mailbox_id, address]
+          description: |
+            The mailbox that receives mail to addresses in the domain that are no mailbox and no alias, or null: such mail
+            is refused. A deleted mailbox stays named here while it can be restored; until then such mail is refused.
+          properties:
+            mailbox_id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$", description: "A mailbox or a shared mailbox of the tenant" }
+            address: { type: string, description: "Its own address" }
         mailbox_count: { type: integer, minimum: 0, description: "Mailboxes in the domain that are not deleted" }
         dkim:
           type: array
@@ -6056,11 +6075,13 @@ components:
       properties:
         domain: { type: string, maxLength: 253, description: "The domain to receive mail for, like example.com" }
         inbound_enabled: { type: boolean, default: true }
+        catch_all_mailbox_id: { type: [string, "null"], pattern: "^mbx_[0-9A-Z]{26}$", description: "The mailbox or shared mailbox of this tenant, in any of its mail domains, that receives mail to unknown addresses in the domain; null for none (the default)" }
     MailDomainUpdate:
       type: object
       additionalProperties: false
       properties:
         inbound_enabled: { type: boolean }
+        catch_all_mailbox_id: { type: [string, "null"], pattern: "^mbx_[0-9A-Z]{26}$", description: "The mailbox or shared mailbox of this tenant, in any of its mail domains, that receives mail to unknown addresses in the domain; null turns the catch-all off" }
     Mailbox:
       type: object
       additionalProperties: false
@@ -7559,13 +7580,13 @@ components:
         brings:
           type: array
           minItems: 1
-          items: { type: string, enum: [mail, contacts] }
-          description: "#1147: what the import brings, as it was created: always mail, and contacts for a Microsoft 365 import that brings the contacts into the address books too"
+          items: { type: string, enum: [mail, contacts, calendar] }
+          description: "#1147: what the import brings, as it was created: always mail, and for a Microsoft 365 import contacts when it brings the contacts into the address books too, and calendar when it brings the calendars (#1697)"
         token_held: { type: boolean, description: "Whether a sealed refresh token, or over IMAP the password, is kept for it (never shown)" }
         progress:
           type: object
           additionalProperties: false
-          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts]
+          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts, calendar]
           properties:
             folders_total: { type: integer, minimum: 0 }
             folders_done: { type: integer, minimum: 0 }
@@ -7581,6 +7602,26 @@ components:
               properties:
                 imported: { type: integer, minimum: 0 }
                 left_out: { type: integer, minimum: 0 }
+            calendar:
+              type: [object, "null"]
+              description: "#1697: for an import that brings the calendars, the events in the calendars and those left out, a series as one; null for an import that does not bring them"
+              additionalProperties: false
+              required: [imported, left_out, reasons, lost, skipped_calendars]
+              properties:
+                imported: { type: integer, minimum: 0 }
+                left_out: { type: integer, minimum: 0 }
+                reasons:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "Why events were left out, a count by name: full (the calendar is full), elsewhere (the event is in another calendar of the mailbox), too_large, too_many_attendees, refused and not_given (Microsoft did not give it), malformed, occurrence and invalid (it could not be converted)"
+                lost:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "What the events brought lost, a count by name: attachments (never brought), recurrence_pattern (only the series' first event is here), exception, cancelled_occurrence, time_zone (kept at its instants in UTC), description_cut"
+                skipped_calendars:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "The source's calendars not brought, a count by name: shared (someone else's), no_room (more than a mailbox holds)"
         last_error: { type: [string, "null"], description: "The last error, described without any message content" }
         version: { type: integer, minimum: 1 }
         created_at: { $ref: "#/components/schemas/Timestamp" }
@@ -7921,16 +7962,20 @@ components:
         brings:
           type: array
           minItems: 1
-          maxItems: 2
+          maxItems: 3
           uniqueItems: true
-          items: { type: string, enum: [mail, contacts] }
+          items: { type: string, enum: [mail, contacts, calendar] }
           description: |
             #1147: what the import brings. mail is always in it (422 mail_required otherwise: an import that leaves
             the mail out comes later). contacts, only with source microsoft_365 (422 not_allowed otherwise), brings
             every contact folder into an address book of the same name, with photos, each contact once; the sign-in
             then asks Contacts.Read as well (delegated, no administrator's consent), which the app registration needs.
+            calendar (#1697), only with source microsoft_365 too, brings each of the person's own calendars into a
+            calendar of the same name, from 12 months back to everything ahead, each series whole, without attachments;
+            calendars others share are not brought and nothing is sent to anyone; the sign-in then asks Calendars.Read
+            as well (delegated, no administrator's consent), which the app registration needs.
             The kinds are fixed for the import: its token is refreshed with the permissions it was signed in with, so
-            bringing the contacts later is a new import with a new sign-in, and nothing comes twice. Left out: the
+            bringing another kind later is a new import with a new sign-in, and nothing comes twice. Left out: the
             mail only, as before.
         imap:
           type: object

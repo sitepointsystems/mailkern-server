@@ -110,6 +110,24 @@ docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin ver
   - `damaged`: folders that did not load. The exit status is 1 when any did.
 - **Owner: when.** Once after the first deploy, and then monthly. Write the date and the report's counts in `mailserver/README.md` under "Backups".
 
+## The backup gate before real mail (go-live plan #1689, stage 1 step 2; #1694)
+
+No real mail is copied into the production `mk-mail` until all four hold, in this order. Every step on the host is the owner's.
+
+1. **The cron line is in place:** the root crontab holds the line of "Backups" above, unchanged, and the next run's line in `/var/log/mailkern-mail-backup.log` names every tenant with exit status 0.
+2. **The volume is in the host backup:** the next host backup after that run has the mail volume's `backups/` on the Storage Box (the host backup mirrors every Docker volume, "What the host backup copies" above). Check that the newest `mailkern-mail-<tenant id>-….tar.gz` is there.
+3. **`verify-backup` passes** on each tenant's newest file, as in "Checking a backup" above: exit 0, `missing` 0, no `damaged`.
+4. **A restore is tried on a copy,** never on the live volume: an empty volume of its own, with the live volume mounted read-only beside it:
+
+   ```
+   docker volume create mailkern-mail-drill
+   docker run --rm --entrypoint /mk-admin -v <mail volume>:/live:ro -v mailkern-mail-drill:/var/lib/mailkern-mail <mk-mail image> restore /live/backups/<file>
+   ```
+
+   The empty volume is mounted where the image keeps the store, so Docker gives it the image's owner (user 10001) and the restore can write. Repeat the `docker run` for each tenant's file. Each report must show the `messages` of that file's backup line, `missing` 0 and no `damaged`, and the exit status must be 0. Then remove the copy with `docker volume rm mailkern-mail-drill`, and write the date and the counts in `mailserver/README.md` under "Backups".
+
+`TestRestoreDrillOnACopyOfTheVolume` in `mailserver/cmd/mk-admin/drill_test.go` runs the same drill on every test run: it copies a store, backs up the copy with the cron line's command, verifies each file with its scratch store on the volume, restores every tenant into an empty store and compares the folders, messages (bytes and flags), held mail and contacts with the copy. It also checks that neither the live store nor the copy's store is changed.
+
 ## Restoring
 
 `mk-admin restore` puts one tenant from a backup file into a store that does not hold it.
@@ -246,7 +264,7 @@ These are optional, each off while empty (#684 passes them through the compose f
 
 Web push: mk-mail posts each push message to the push service the browser chose (such as `fcm.googleapis.com`, `updates.push.services.mozilla.com` or `web.push.apple.com`) on port 443, so the container needs outbound https. It never posts to a private, loopback or link-local address, whatever the subscription says. The two variables are not passed to the mk-mail service in `docker-compose.yml` yet: turning push on in production is a compose change (two `environment:` lines) for the owner, with the key kept with the other secrets of the deployment. Phones (APNs, FCM) come later, with Apple's and Google's push keys.
 
-Calendars and contacts: a mailbox's "CalDAV and CardDAV" checkbox (protocol `caldav`) allows both. The proxy forwards `X-Forwarded-Proto: https` to JMAP, CalDAV and CardDAV; without it, a login is refused. Address books and calendars, with the todos and their comments, are not in `mk-admin backup` yet.
+Calendars and contacts: a mailbox's "CalDAV and CardDAV" checkbox (protocol `caldav`) allows both. The proxy forwards `X-Forwarded-Proto: https` to JMAP, CalDAV and CardDAV; without it, a login is refused. Address books and calendars, with the todos and their comments, are in `mk-admin backup` since #1146 ("Calendars and contacts (format version 2)" above).
 
 ### 2. The ports
 
@@ -282,7 +300,7 @@ Mail apps check the certificate against `MAILSERVER_CLIENT_HOST`, so mk-mail nee
 - `MK_MAIL_TLS_KEY_PEM`: its private key as PEM text. Keep it as a secret.
 - The text may have real newlines, or the two characters `\n` between its lines (one line). A trailing newline does not matter.
 - mk-mail checks that the key belongs to the certificate when it starts. Its start line says `"tls_source":"environment"`, never the text. Each value may be at most 64 KiB.
-- mk-mail reads them when it starts: after renewing the certificate (at least every 90 days for a Let's Encrypt certificate), set the new text and restart mk-mail.
+- mk-mail reads them when it starts: after renewing the certificate (at least every 90 days for a Let's Encrypt certificate), set the new text and restart mk-mail. Production's route for this, renewed every 60 days, is "The certificate and its renewal" below.
 
 **Certificate files on the volume:**
 - Put the chain and its key in the `mk-mail-data` volume, for example under `tls/` in it.
@@ -566,14 +584,21 @@ For a host where another mail server (the "old server") holds 25, 465, 587 and 9
 
 ### Before any step: what Mailkern must offer that the old server does
 
-Read the old server's settings first (accounts, aliases, lists, catch-alls, scripts, routing) and compare. As of this file, Mailkern does **not** have:
+Read the old server's settings first (accounts, aliases, lists, catch-alls, scripts, routing) and compare. As of this file (2026-12-22), Mailkern does **not** have:
 - **Forwarding to an outside address or a mailing list.** Mailkern sends only through the tenant's SES, and SES refuses mail whose From is not a verified identity, so a forward of an outside sender's mail cannot go that way.
-- **A catch-all** for a mail domain, nor a header with the original recipient on the delivered copy (only `Received: … for <rcpt>`).
-- **STARTTLS on port 25 from the certificate files.** Port 25 offers STARTTLS only with the ACME certificate.
-- **The client address on submission's failed-login log line** (`smtp auth … result=failed`), which a ban tool needs. IMAP and POP3 already log it.
-- **An IMAP import** to copy mailboxes in (MAILSERVER.md, M8).
 
-If the old server uses any of these, that is built first.
+If the old server uses this, that is built first.
+
+Built since the first version of this list, so no longer in the way:
+- **A catch-all per mail domain** (#1704, #1705): set on the mail domain's page, or as `catch_all_mailbox_id` through the API and MCP. Mail to an address of the domain that is no mailbox and no alias goes to that mailbox, one copy per address it was sent to. A domain without one keeps answering `550 5.1.1`. What to know before turning one on:
+  - The address and aliases of a deleted mailbox stay refused until the mailbox is erased.
+  - When the catch-all mailbox is full, the sender gets `452 4.2.2` and tries again. Its mail follows the tenant's spam policy, so what reads the mailbox must read Junk too, and held mail is in the quarantine.
+  - Catch-all mail never gets a vacation reply. Its `stored` event in the mail trace says `via: catch_all`.
+  - Turning it off reaches mk-mail within seconds, through the change feed.
+- **The original recipient on every delivered copy** (#1695): `X-Original-To` is the address the mail was sent to and `Delivered-To` the mailbox's own address, right after `Return-Path`. A program that files mail by address takes the first `X-Original-To`: the sender may have written one of its own further down.
+- **STARTTLS on port 25 with any certificate** (#682): port 25 offers `STARTTLS` with the certificate files, the PEM variables or the ACME certificate alike (step 3 of the section above), as soon as one is loaded.
+- **The IMAP import** (M8.5 slice I5, #899) copies mailboxes in from any server over IMAPS, read only at the source, and a second run brings only what is new (`mailserver/README.md`, "Importing from any other server over IMAP"). Use an app password made at the old server, never the account's own password.
+- **The ban tool's log line** (#1689 S1): a failed login on submission, IMAP and POP3 writes one fixed line with the client address and never the user name or password. The jail is in "The ban tool (fail2ban)" below.
 
 ### The stages
 
@@ -587,6 +612,154 @@ If the old server uses any of these, that is built first.
    - copy any mail that arrived in Mailkern meanwhile back into the old server.
 
    The old server's volumes and its compose stay untouched until the owner says otherwise.
+
+## Production on one shared host (go-live, #1689)
+
+The production host runs Mailkern beside other Coolify applications on one IPv4 address. Mailkern takes the standard mail ports over from the old server there ("option C" of the firewall and exposure design: no second address). This section is what the operator sets up for that. Every step on the production host is the owner's yes and is applied by the operator; this file applies nothing. `<HOST_IPV4>` stands for the host's public address and `mail.example.com`, `mail.example.net` for the mail host names; the real ones are in the go-live plan in the vault, not here.
+
+### The production variables
+
+Names only. Values live in Coolify's variables for the production application and nowhere else: never in the repository, a note, a ticket or a chat. **Secret** marks a value that is kept as a secret in Coolify (a "locked" variable) and never shown in a log, a screenshot or a pull request.
+
+The control plane (web, worker, scheduler):
+
+| Variable | Secret | Set for go-live |
+|---|---|---|
+| `APP_KEY` | secret | required, already set |
+| `DB_PASSWORD`, `DB_ROOT_PASSWORD` | secret | required, already set |
+| `REDIS_PASSWORD` | secret | required, already set |
+| `DB_NAME`, `DB_USER` | | default `mailkern` |
+| `LOG_LEVEL`, `WORKER_LEASE_SECONDS`, `JOBS_RETENTION_DAYS` | | defaults |
+| `PUBLIC_URL`, `MAILSERVER_OAUTH_BASE_URL` | | as today |
+| `DOMAIN_CONNECT_PRIVATE_KEY` | secret | as today |
+| `DOMAIN_CONNECT_KEY_ID` | | as today |
+| `MAILSERVER_MX_HOST`, `MAILSERVER_CLIENT_HOST` | | the MX host and the host mail apps use |
+| `MAILSERVER_CLIENT_IMAPS_PORT`, `MAILSERVER_CLIENT_SUBMISSIONS_PORT`, `MAILSERVER_CLIENT_SUBMISSION_PORT`, `MAILSERVER_CLIENT_POP3S_PORT` | | empty on the standard ports; the temporary ports while mk-mail runs on them |
+| `MAILSERVER_SERVICE_TOKEN` | secret | required, shared with mk-mail |
+| `MAILSERVER_URL` | | `http://mk-mail:8025` |
+
+The mail server (`mk-mail`):
+
+| Variable | Secret | Set for go-live |
+|---|---|---|
+| `MK_MAIL_CONTROL_PLANE_URL` | | `http://web:8081` |
+| `MK_MAIL_SMTP_ADDR`, `MK_MAIL_SUBMISSION_ADDR`, `MK_MAIL_SUBMISSIONS_ADDR`, `MK_MAIL_IMAPS_ADDR` | | `:25`, `:587`, `:465`, `:993` |
+| `MK_MAIL_POP3S_ADDR`, `MK_MAIL_POP3_ADDR` | | empty (POP3 off) unless the owner turns it on |
+| `MK_MAIL_PUBLISH_SMTP`, `MK_MAIL_PUBLISH_SUBMISSION`, `MK_MAIL_PUBLISH_SUBMISSIONS`, `MK_MAIL_PUBLISH_IMAPS` | | the temporary ports first (stage 1 and 2), then `25`, `587`, `465`, `993` at the switch |
+| `MK_MAIL_PUBLISH_POP3S`, `MK_MAIL_PUBLISH_POP3` | | empty |
+| `MK_MAIL_TLS_CERT_PEM` | | the certificate chain (public, but set together with the key) |
+| `MK_MAIL_TLS_KEY_PEM` | secret | its private key |
+| `MK_MAIL_TLS_CERT_FILE`, `MK_MAIL_TLS_KEY_FILE` | | empty (they would win over the PEM variables) |
+| `MK_MAIL_ACME_DIRECTORY_URL`, `MK_MAIL_ACME_NAMES`, `MK_MAIL_ACME_AGREE_TERMS`, `MK_MAIL_ACME_CONTACT` | | empty: the certificate comes from the renewal job below, not from mk-mail's own ACME client |
+| `MK_MAIL_SCAN_ADDR` | | `tcp://clamav:3310` (see "Health and alarms") |
+| `MK_MAIL_SCAN_TIMEOUT`, `MK_MAIL_SCAN_MAX_BYTES`, `MK_MAIL_SCAN_CONCURRENCY` | | defaults |
+| `MK_MAIL_JMAP_ADDR`, `MK_MAIL_JMAP_URL`, `MK_MAIL_CALDAV_ADDR`, `MK_MAIL_CARDDAV_ADDR`, `MK_MAIL_PUBLISH_JMAP`, `MK_MAIL_PUBLISH_CALDAV`, `MK_MAIL_PUBLISH_CARDDAV` | | empty at go-live: no proxy route on the mail host yet (decision D-6) |
+| `MK_MAIL_M365_CLIENT_ID`, `MK_MAIL_M365_TENANT` | | as today (the Microsoft 365 import) |
+
+The web client: `WEBMAIL_PUBLISH`, `WEBMAIL_RELEASE_URL`, `WEBMAIL_RELEASE_SHA256`, empty at go-live.
+
+The renewal job's own secret, the DNS token, is **not** a Coolify variable: see "The certificate and its renewal". A tenant's SES key is not a variable either: it is a tenant secret, entered in the admin UI.
+
+### The firewall limits (DOCKER-USER, option C)
+
+Docker publishes container ports past ufw, so the limits go in the `DOCKER-USER` chain. Packets reach it after Docker's address translation, so the rules match the address and port the client asked for with `--ctorigdst` and `--ctorigdstport`. They match only `<HOST_IPV4>` on Mailkern's ports and end in `RETURN`, so Coolify's proxy (80, 443) and every other container pass as before.
+
+- **Submission, 587 and 465:** at most 20 new connections a minute per address, burst 40, and at most 10 open at once.
+- **Port 25:** at most 20 open connections per address, and no rate drop: other mail servers send in bursts, and a dropped SYN there costs a delay, not a refusal.
+- **993** has no connection limit; its abuse is password guessing, which the ban tool below handles.
+
+Kept in `/etc/ufw/after.rules`, so it survives a ufw reload, a Docker restart and a reboot. Append this block to the end of the file, with the real address in place of `<HOST_IPV4>`. This is the block for the standard ports:
+
+```
+# BEGIN nexus: Mailkern limits (25, 587, 465 on HOST_IPV4, option C)
+*filter
+:DOCKER-USER - [0:0]
+-A DOCKER-USER -p tcp -m conntrack --ctstate NEW --ctorigdst <HOST_IPV4> --ctorigdstport 587 -m hashlimit --hashlimit-name mk587 --hashlimit-mode srcip --hashlimit-above 20/minute --hashlimit-burst 40 -j DROP
+-A DOCKER-USER -p tcp -m conntrack --ctstate NEW --ctorigdst <HOST_IPV4> --ctorigdstport 465 -m hashlimit --hashlimit-name mk465 --hashlimit-mode srcip --hashlimit-above 20/minute --hashlimit-burst 40 -j DROP
+-A DOCKER-USER -p tcp -m conntrack --ctorigdst <HOST_IPV4> --ctorigdstport 587 -m connlimit --connlimit-above 10 --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+-A DOCKER-USER -p tcp -m conntrack --ctorigdst <HOST_IPV4> --ctorigdstport 465 -m connlimit --connlimit-above 10 --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+-A DOCKER-USER -p tcp -m conntrack --ctorigdst <HOST_IPV4> --ctorigdstport 25 -m connlimit --connlimit-above 20 --connlimit-mask 32 -j REJECT --reject-with tcp-reset
+-A DOCKER-USER -j RETURN
+COMMIT
+# END nexus
+```
+
+**While mk-mail runs on the temporary ports** (stage 1 and 2 of "Take over the standard ports", the old server still on the standard ones), the same block goes in first with the host side of the temporary ports in `--ctorigdstport`: the value of `MK_MAIL_PUBLISH_SUBMISSION` for 587, `MK_MAIL_PUBLISH_SUBMISSIONS` for 465 and `MK_MAIL_PUBLISH_SMTP` for 25. At the switch the three port numbers change to 587, 465 and 25, in the same window as the publish variables. The old server on the standard ports is not limited by it before the switch.
+
+Apply and check:
+
+```
+sudo iptables-restore --test --noflush < /etc/ufw/after.rules
+sudo ufw reload
+sudo iptables -S DOCKER-USER
+sudo iptables -L DOCKER-USER -v -n
+```
+
+The first line must print nothing. Before and after each change: the port table from outside the private network (22, 80, 443, 8080, 25, 465, 587, 993 and the temporary ports, and every other port the host's security audit lists), an application behind Coolify's proxy answering 200, and the running containers compared with the list before. The counters of the last command show the rules at work.
+
+- `ufw reload` declares `DOCKER-USER` again and so empties it before the block is applied. That also removes the ban tool's jump: run `sudo fail2ban-client reload --restart mailkern` after every `ufw reload`.
+- The block is IPv4 only. When mk-mail's ports are published on an IPv6 address too, the same block goes in `/etc/ufw/after6.rules` with that address.
+- **Undo:** delete the lines from `# BEGIN nexus: Mailkern limits` to `# END nexus` from `/etc/ufw/after.rules`, then `sudo ufw reload` and the fail2ban line above.
+
+### The ban tool (fail2ban)
+
+mk-mail writes one JSON line on its standard error per failed login, in this fixed shape (since #1689 S1), and never the user name or the password:
+
+```
+{"time":"…","level":"INFO","msg":"smtp login failed","trace_id":"tr_…","remote_ip":"192.0.2.7","attempt":1,"mechanism":"PLAIN"}
+{"time":"…","level":"INFO","msg":"imap login failed","trace_id":"tr_…","remote_ip":"192.0.2.7","attempt":1}
+{"time":"…","level":"INFO","msg":"pop3 login failed","trace_id":"tr_…","remote_ip":"192.0.2.7","attempt":1}
+```
+
+`smtp` is submission on 587 and 465 (port 25 takes no login). `msg`, `trace_id` and `remote_ip` always come in this order, which the tests of `internal/smtpd`, `internal/imapd` and `internal/pop3d` hold. `jmap login failed` and `dav login failed` are not matched: those go through the proxy on 443, where `remote_ip` is the proxy's.
+
+The jail reads Docker's log files of the containers, where each line is wrapped once more as JSON (its quotes then come as `\"`); the filter matches both forms.
+
+`/etc/fail2ban/filter.d/mailkern.conf`:
+
+```ini
+[Definition]
+# mk-mail's failed-login line (#1689 S1), raw or inside Docker's json-file log, where quotes come as \".
+failregex = "msg\\?":\\?"(?:smtp|imap|pop3) login failed\\?",\\?"trace_id\\?":\\?"[^"\\]*\\?",\\?"remote_ip\\?":\\?"<HOST>\\?"
+ignoreregex =
+```
+
+`/etc/fail2ban/jail.d/mailkern.local`:
+
+```ini
+[mailkern]
+enabled   = true
+filter    = mailkern
+backend   = auto
+logpath   = /var/lib/docker/containers/*/*-json.log
+maxretry  = 3
+findtime  = 10m
+bantime   = 1h
+# Container traffic never passes INPUT: ban in DOCKER-USER, before Docker's own rules.
+banaction = iptables-multiport
+chain     = DOCKER-USER
+# The container ports: after Docker's translation these are 25, 465, 587, 993, 995 and 110, also while
+# mk-mail is published on the temporary ports. 80 and 443 are not banned.
+port      = 25,465,587,993,995,110
+protocol  = tcp
+```
+
+- **logpath** is a pattern: fail2ban resolves it when the jail starts, and Coolify makes a new container (a new directory) at every deploy of mk-mail. After every mk-mail deploy, run `sudo fail2ban-client reload --restart mailkern`. The pattern also reads the other containers' logs; only mk-mail writes this line. Docker's json-file logging driver is the default on the host; with another driver the path differs.
+- **Check the filter** before turning the jail on: `sudo fail2ban-regex /var/lib/docker/containers/<mk-mail container id>/<id>-json.log /etc/fail2ban/filter.d/mailkern.conf` counts the lines it matches.
+- **Proof:** three failed logins from a test address are banned (`sudo fail2ban-client status mailkern` lists it, `sudo iptables -S DOCKER-USER` shows the `f2b-mailkern` jump), the same address still reaches 443, and `sudo fail2ban-client set mailkern unbanip <address>` lets it in again.
+- **Undo:** `enabled = false` in the jail file and `sudo fail2ban-client reload`; fail2ban removes its rules.
+
+### The certificate and its renewal
+
+The default route (decision D-9 of the go-live plan): one Let's Encrypt certificate for both mail host names (`mail.example.com` and `mail.example.net` here), issued by **DNS-01** and renewed **every 60 days** by a scheduled job on the production host. It goes into mk-mail as `MK_MAIL_TLS_CERT_PEM` and `MK_MAIL_TLS_KEY_PEM` (step 3 of "Run the mail server where the standard ports are taken").
+
+- **Why DNS-01:** it needs no route on port 80. HTTP-01 through Coolify's proxy is not proven (its Traefik answers `/.well-known/acme-challenge/` itself), so it is only the second choice. mk-mail's own ACME client (`MK_MAIL_ACME_*`) uses HTTP-01 and stays off in production.
+- **The DNS token:** a Cloudflare API token limited to Zone.DNS edit on the zones of the two names and nothing else. It is stored only in the renewal job's credentials file on the production host (readable by root alone), never in Coolify, the repository or a note. Making it is the owner's step.
+- **The job:** an ACME client with a Cloudflare DNS plugin (for example certbot's `dns-cloudflare` or lego), run by a timer every 60 days: a Let's Encrypt certificate lives 90 days, so 60 leaves 30 days to notice a failed run. It writes the full chain and the key, sets them as the two variables of the production application, and redeploys mk-mail only. mk-mail reads the certificate when it starts, so a renewal is a restart of about a second for each port.
+- **The first run is proved before go-live** with Let's Encrypt's staging directory (a short-lived test certificate that no client trusts) on the temporary ports, then repeated once with the real directory.
+- **Check:** `openssl s_client -connect <host>:25 -starttls smtp -servername mail.example.com`, and the same on 465, 587 (`-starttls smtp`) and 993, show both names in the certificate, its new end date, and TLS 1.2 or newer. mk-mail's start line says `"tls_source":"environment"`.
+- **The alarm:** mk-mail's `/healthz` `certificates` alarm (14 days before expiry) belongs to its own ACME client and does **not** watch a certificate given as variables or files. Until it does, the host's monitoring checks the end date from outside (the `openssl` line above, `-enddate`) and alarms 14 days before it.
+- **Undo:** set the variables back to the previous certificate (the job keeps the last one) and redeploy mk-mail.
 
 ## The admin UI: where things are (work items #719, #742 and #740)
 

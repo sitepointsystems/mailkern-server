@@ -66,17 +66,30 @@ final readonly class Mailbox
         public array $tenantStorage = ['bytes' => 0, 'messages' => 0],
         /** The mailbox's own hourly send limit (#1553): mk-mail's outbound spool caps what it keeps at the lower of it and 100. */
         public int $sendLimitHour = SendLimits::DEFAULT_PER_HOUR,
+        /**
+         * The mailbox's own address (#1695): the same as $address, except in an answer about an alias or a catch-all,
+         * where $address is the one asked for. mk-mail writes it into Delivered-To.
+         */
+        public ?string $mailboxAddress = null,
+        /** How the answer about $address was found (#1695): VIA_MAILBOX, VIA_ALIAS or VIA_CATCH_ALL (#1704). */
+        public string $via = self::VIA_MAILBOX,
     ) {
     }
 
+    public const string VIA_MAILBOX = 'mailbox';
+    public const string VIA_ALIAS = 'alias';
+    public const string VIA_CATCH_ALL = 'catch_all';
+
     /**
-     * The mailbox as an alias of it answers (M5.2): the alias's address, everything else the mailbox's, so mail to the
-     * alias lands in the mailbox's store. mk-mail checks that an answer is about the address it asked for.
+     * The mailbox as an alias of it (M5.2) or a catch-all (#1704) answers: the asked address, everything else the
+     * mailbox's, so mail to it lands in the mailbox's store. mk-mail checks that an answer is about the address it asked for. The mailbox's
+     * own address stays in mailbox_address, and via says how it was found (#1695).
      */
-    public function withAddress(string $address): self
+    public function withAddress(string $address, string $via = self::VIA_ALIAS): self
     {
         return new self($this->id, $this->publicId, $this->tenantId, $this->tenantPublicId, $this->tenantStoreId, $address, $this->storeId,
-            $this->quotaBytes, $this->quotaMessages, $this->protocols, $this->state, $this->tenantActive, $this->spamPolicy, $this->senderRules, $this->aliases, $this->shared, $this->quarantineCapBytes, $this->tenantStorage, $this->sendLimitHour);
+            $this->quotaBytes, $this->quotaMessages, $this->protocols, $this->state, $this->tenantActive, $this->spamPolicy, $this->senderRules, $this->aliases, $this->shared, $this->quarantineCapBytes, $this->tenantStorage, $this->sendLimitHour,
+            $this->mailboxAddress ?? $this->address, $via);
     }
 
     /** Whether the mailbox may send as the address (M5.2b): its own, or one of its live aliases. */
@@ -106,6 +119,8 @@ final readonly class Mailbox
             'quarantine_cap_bytes' => $this->quarantineCapBytes,
             'tenant_storage' => $this->tenantStorage,
             'send_limit_hour' => $this->sendLimitHour,
+            'mailbox_address' => $this->mailboxAddress ?? $this->address,
+            'via' => $this->via,
         ];
     }
 }

@@ -142,7 +142,7 @@ func TestSubmissionDeliversToLocalMailboxes(t *testing.T) {
 		}
 	}
 	// Local delivery (M2.4): our verdict for the login, and only ours; the one the client forged is gone.
-	verdict := "Return-Path: <one@example.com>\r\nAuthentication-Results: " + imapHost + ";\r\n\tauth=pass smtp.auth=one@example.com;\r\n" +
+	verdict := "Return-Path: <one@example.com>\r\nX-Original-To: two@example.com\r\nDelivered-To: two@example.com\r\nAuthentication-Results: " + imapHost + ";\r\n\tauth=pass smtp.auth=one@example.com;\r\n" +
 		"\tspf=pass (authenticated submission) smtp.mailfrom=one@example.com\r\nReceived: from "
 	for _, m := range []string{first, second} {
 		if !strings.Contains(m, "with ESMTPSA id tr_") || !strings.HasPrefix(m, verdict) || strings.Count(m, "Authentication-Results") != 1 {

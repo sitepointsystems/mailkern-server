@@ -99,7 +99,7 @@ Run all four. Each client with the mailbox's address as the user, and the mailbo
 
 **Pass:** no certificate warning; steps 3 to 7 work; the same state (read, flags, folders) shows in a second client at once; sent mail arrives.
 **POP3 (once, Thunderbird):** add the account as POP3 on 995 SSL/TLS; the Inbox's messages come down; mark the mailbox's POP3 checkbox first (protocol `pop3`). Port 110 with STLS: the client must refuse the login before STLS.
-**Look at:** the log: `imap login`, `smtp auth … result=…`. A wrong password makes `result=failed` and a client address; **after repeated failures the address is limited**: try five wrong passwords from the PC and see the limit, then check that the right one works from the phone's address.
+**Look at:** the log: `imap login`, `smtp auth … result=…`. A wrong password makes `smtp login failed` (or `imap login failed`, `pop3 login failed`) with `remote_ip`, the client address, and the attempt number; **after repeated failures the address is limited**: try five wrong passwords from the PC and see the limit, then check that the right one works from the phone's address.
 
 ## 9. Calendars and contacts on a phone (CalDAV and CardDAV)
 

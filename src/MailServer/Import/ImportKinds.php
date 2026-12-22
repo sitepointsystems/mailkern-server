@@ -11,7 +11,7 @@ use Mailkern\Kernel\Failure;
 
 /**
  * What an import brings (#1147 S4, docs/MAILSERVER.md section 7): the mail always, and from Microsoft 365 the contacts
- * too when the person who starts it ticks them. The calendar and the notes join in their own slices.
+ * and the calendars (#1697 S4) too when the person who starts it ticks them. The notes join in their own slice.
  *
  * The kinds are kept in mailbox_imports.brings in a fixed order, comma-separated; NULL is the mail only, which every
  * import from before #1147 S4 is. An import's sign-in asks the permissions of its kinds and no others, and its token's
@@ -22,12 +22,18 @@ final class ImportKinds
 {
     public const string MAIL = 'mail';
     public const string CONTACTS = 'contacts';
+    public const string CALENDAR = 'calendar';
 
     /** Every kind, in the order the column keeps them. */
-    public const array ALL = [self::MAIL, self::CONTACTS];
+    public const array ALL = [self::MAIL, self::CONTACTS, self::CALENDAR];
 
     /** The kinds besides the mail that an import from Microsoft 365 can bring. */
-    public const array MICROSOFT_365 = [self::CONTACTS];
+    public const array MICROSOFT_365 = [self::CONTACTS, self::CALENDAR];
+
+    /** The calendar's counts by name (mk-mail's names), each only when there are any. */
+    public const array CALENDAR_DETAILS = ['reasons', 'lost', 'skipped_calendars'];
+    /** The most names kept of one of them. */
+    private const int MAX_NAMES = 50;
 
     /** The kinds of a mailbox_imports row: its brings column, NULL the mail only. @return list<string> */
     public static function fromColumn(mixed $column): array
@@ -48,7 +54,7 @@ final class ImportKinds
 
     /**
      * The brings of a create, checked: a list of known kinds without one twice, the mail always in it (an import that
-     * leaves the mail out is for a later slice), the contacts only from Microsoft 365. Absent is the mail only, so a
+     * leaves the mail out is for a later slice), any other only from Microsoft 365. Absent is the mail only, so a
      * caller from before #1147 S4 gets what it got. The answer is in the fixed order.
      *
      * @return list<string>
@@ -79,11 +85,12 @@ final class ImportKinds
     }
 
     /**
-     * The counts per kind besides the mail, from the kind_counts column: {"contacts": {"imported": n, "left_out": n}}.
-     * A kind the column does not have yet is 0 and 0; one the import does not bring is left out.
+     * The counts per kind besides the mail, from the kind_counts column: {"contacts": {"imported": n, "left_out": n}},
+     * the calendar's with its counts by name. A kind the column does not have yet is 0 and 0; one the import does not
+     * bring is left out.
      *
      * @param list<string> $kinds
-     * @return array<string, array{imported: int, left_out: int}>
+     * @return array<string, array{imported: int, left_out: int, reasons?: array<string, int>, lost?: array<string, int>, skipped_calendars?: array<string, int>}>
      */
     public static function countsFromColumn(mixed $column, array $kinds): array
     {
@@ -94,10 +101,30 @@ final class ImportKinds
                 continue;
             }
             $c = is_array($stored) && is_array($stored[$kind] ?? null) ? $stored[$kind] : [];
-            $out[$kind] = [
-                'imported' => is_int($c['imported'] ?? null) ? max(0, $c['imported']) : 0,
-                'left_out' => is_int($c['left_out'] ?? null) ? max(0, $c['left_out']) : 0,
-            ];
+            $out[$kind] = self::counts($kind, $c);
+        }
+        return $out;
+    }
+
+    /**
+     * One kind's counts, as the mail server reports them or the column keeps them, cleaned: imported and left_out, and
+     * for the calendar also why events were left out (reasons), what the events brought lost (lost) and the source's
+     * calendars not brought (skipped_calendars), each a count by name.
+     *
+     * @param array<string, mixed> $c
+     * @return array{imported: int, left_out: int, reasons?: array<string, int>, lost?: array<string, int>, skipped_calendars?: array<string, int>}
+     */
+    public static function counts(string $kind, array $c): array
+    {
+        $out = [
+            'imported' => is_int($c['imported'] ?? null) ? max(0, $c['imported']) : 0,
+            'left_out' => is_int($c['left_out'] ?? null) ? max(0, $c['left_out']) : 0,
+        ];
+        foreach ($kind === self::CALENDAR ? self::CALENDAR_DETAILS : [] as $detail) {
+            $named = array_filter(is_array($c[$detail] ?? null) ? $c[$detail] : [], static fn (mixed $n, int|string $name): bool
+                => is_int($n) && $n > 0 && preg_match('/\A[a-z][a-z_]{0,63}\z/', (string) $name) === 1, ARRAY_FILTER_USE_BOTH);
+            ksort($named);
+            $out[$detail] = array_slice($named, 0, self::MAX_NAMES);
         }
         return $out;
     }

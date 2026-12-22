@@ -15,6 +15,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/addressbooks"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/calendars"
 )
 
 // CardDAV in mk-mail (M7.6b, work item #683): the listener behind the proxy for the address books, with the logins
@@ -118,6 +119,14 @@ func setImportContacts(imports *migrate.Runner, cal *calDAVListener) error {
 	}
 	imports.SetAddressBooks(addressbooks.New(d))
 	return nil
+}
+
+// setImportCalendars gives the imports the calendars, for the events an import brings (#1697).
+func setImportCalendars(imports *migrate.Runner, cal *calDAVListener) {
+	if imports == nil || cal == nil || cal.cal == nil {
+		return
+	}
+	imports.SetCalendars(calendars.New(cal.cal))
 }
 
 // setIconContacts gives the domain icon lookups (#1480) the address books, for the domains of the contacts.

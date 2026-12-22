@@ -40,7 +40,7 @@ const (
 	VirusVerdict   = "virus_verdict"   // scanner, engine, signatures, result, names or reason, bytes, took_ms, outcome, direction
 	Accepted       = "accepted"        // code, status, reason
 	Rejected       = "rejected"        // code, status, reason
-	Stored         = "stored"          // Tenant, mailbox, folder, uid, blob_size, verdict (M1.11 part 2)
+	Stored         = "stored"          // Tenant, mailbox, folder, uid, blob_size, verdict (M1.11 part 2), via (catch_all, #1705)
 	Quarantined    = "quarantined"     // Tenant, mailbox, blob, blob_size, verdict, reason (spam or virus), names (of the virus)
 	Submitted      = "submitted"       // account's Tenant, size, local and outbound recipient counts
 	OutboundHanded = "outbound_handed" // recipients

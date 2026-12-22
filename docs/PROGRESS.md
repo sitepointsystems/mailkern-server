@@ -2,6 +2,29 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-22
+
+**The calendars in the Microsoft 365 import: sign-in, tick and report** (this pull request, work item #1709, slice S4a of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "The calendar's sign-in, tick and report").
+- **The tick:** Calendar beside Mail and Contacts on the import page, on when it opens; `calendar` in `brings` over the API and MCP. The sign-in then asks `Calendars.Read`, and the token's refresh asks exactly what the import signed in for. An import from before asks nothing new.
+- **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.
+- **For the owner:** the Entra app needs the delegated permission `Calendars.Read`. Not run against a tenant yet.
+- **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the calendars is in it.
+- **Not yet:** the notes (S2a, S2b).
+
+**Catch-all delivery in mk-mail** (PR 32, work item #1705, slice S3, the last of the plan #1695).
+- **One copy per original recipient:** a mail to two unknown addresses of a domain with a catch-all gives its mailbox two copies, each with its own `X-Original-To`. A delivery repeated after a crash, or with a recipient that could not be looked up the first time, makes each copy once. A mailbox's own address and its aliases still share one copy.
+- **No vacation reply** goes to catch-all mail. The mailbox's rules run on each copy.
+- **The trace:** the `stored` event says `via: catch_all`, and the trace page says it in words.
+- **Tested over real SMTP and IMAP** (`TestTheDaemonDeliversToACatchAll`): the copies and their headers, `452 4.2.2` for a full catch-all mailbox, and `550 5.1.1` once the catch-all is turned off, through the change feed.
+- **No migration, no new setting.**
+
+## Status, 2026-12-21
+
+**The catch-all in the control plane** (PR 30, work item #1704, slice S2 of the plan #1695; S1, the two headers, is in PR 28).
+- **The setting:** `catch_all_mailbox_id` on a mail domain, off by default: a live mailbox or shared mailbox of the same tenant, in any of its mail domains. It is set at create or with `mail_domains.update`, over MCP, or on the domain's page through a modal. A change is audited and reaches mk-mail through the change feed's `domain.changed`.
+- **The lookup:** `GET /internal/v1/recipients/{address}` tries the mailbox, then the alias, then the domain's catch-all (`via: catch_all`). The address and aliases of a deleted mailbox stay refused until it is erased. A deleted catch-all mailbox catches nothing until it is restored; erasing it turns the catch-all off, and the preview says so.
+- **Migration 0067** adds `mail_domains.catch_all_mailbox_id`, with `database/rollbacks/0067_mail_domain_catch_all.sql`. **Deploy mk-mail with S1 first:** an older one refuses the answer's fields.
+
 ## Status, 2026-12-20
 
 **The mail server change feed, S2 to S6** (this pull request, work item #1548, in the bundle #1654; [MAILSERVER.md](MAILSERVER.md), "The change feed (as built)"). S1, the feed itself, was already on develop.

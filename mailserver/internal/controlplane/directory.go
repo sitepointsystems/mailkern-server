@@ -141,6 +141,18 @@ func (d *Directory) SubjectTag(recipient string) string {
 	return m.SubjectTag
 }
 
+// MailboxAddress is the own address of the mailbox the recipient delivers into (#1695), from the same cached answer
+// as Lookup's, for the copy's Delivered-To; empty when the recipient cannot be looked up now.
+func (d *Directory) MailboxAddress(recipient string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
+	defer cancel()
+	m, err := d.recipient(ctx, strings.ToLower(recipient))
+	if err != nil {
+		return ""
+	}
+	return m.MailboxAddress
+}
+
 // SenderLists are the recipient's mailbox's and tenant's allow and block lists (M1.11 part 3), from the same cached
 // answer as Lookup's; false when the recipient cannot be looked up now, and the server then applies none.
 func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, bool) {
@@ -157,13 +169,20 @@ func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, 
 // Resolve maps a spool recipient to its mailbox. A recipient that cannot be resolved now (unknown, or the control
 // plane down) waits in the spool and is tried again.
 func (d *Directory) Resolve(recipient string) (store.Mailbox, bool) {
+	mb, _, ok := d.ResolveCatchAll(recipient)
+	return mb, ok
+}
+
+// ResolveCatchAll is Resolve that also tells, from the same answer, whether the domain's catch-all took the recipient
+// (#1705), for the delivery's one copy per original recipient (delivery.CatchAlls).
+func (d *Directory) ResolveCatchAll(recipient string) (mb store.Mailbox, catchAll, ok bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
 	defer cancel()
 	m, err := d.recipient(ctx, recipient)
 	if err != nil || !m.AcceptsMail {
-		return store.Mailbox{}, false
+		return store.Mailbox{}, false, false
 	}
-	return m.Store, true
+	return m.Store, m.Via == ViaCatchAll, true
 }
 
 // Quota is the store's quota source: the quota from the mailbox's last answer, none before the first.

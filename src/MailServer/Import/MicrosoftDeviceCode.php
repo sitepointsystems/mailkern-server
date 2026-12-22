@@ -20,10 +20,10 @@ interface MicrosoftDeviceCode
     /** The tenant asked when an app names none, as mk-mail does (graph.DefaultTenant). */
     public const string ANY_TENANT = 'organizations';
     /**
-     * What a sign-in asks for, as mk-mail does for an import with the page's ticks as they open, the mail and the
-     * contacts (graph.Scope and graph.ContactsPermission, #1147 S4).
+     * What a sign-in asks for, as mk-mail does for an import with the page's ticks as they open: the mail, the
+     * contacts and the calendars (graph.Scope, graph.ContactsPermission, #1147 S4, and graph.CalendarsPermission, #1697 S4).
      */
-    public const string SCOPE = 'https://graph.microsoft.com/Mail.Read offline_access openid profile https://graph.microsoft.com/Contacts.Read';
+    public const string SCOPE = 'https://graph.microsoft.com/Mail.Read offline_access openid profile https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Calendars.Read';
 
     /**
      * @return array{status: int, body: array<string, mixed>} the status, and the JSON object answered ([] when none)

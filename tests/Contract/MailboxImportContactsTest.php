@@ -147,7 +147,7 @@ final class MailboxImportContactsTest extends AppTestCase
             ['source' => 'microsoft_365', 'brings' => []],
             ['source' => 'microsoft_365', 'brings' => ['contacts']],
             ['source' => 'microsoft_365', 'brings' => ['mail', 'mail']],
-            ['source' => 'microsoft_365', 'brings' => ['mail', 'calendar']],
+            ['source' => 'microsoft_365', 'brings' => ['mail', 'notes']],
             ['source' => 'microsoft_365', 'brings' => ['mail', 1]],
             ['source' => 'imap', 'imap' => $imap, 'brings' => ['mail', 'contacts']],
         ] as $i => $body) {
