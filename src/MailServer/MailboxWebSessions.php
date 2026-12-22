@@ -233,15 +233,8 @@ final class MailboxWebSessions
     {
         $s = $this->check($token);
         $mailbox = $s['mailbox'];
-        try {
-            $this->directory->authenticate($mailbox->address, $current, 'jmap', false);
-        } catch (Failure $f) {
-            if ($f->status === 401) {
-                throw Failure::field('/current_password', 'wrong', 'The current password is wrong.');
-            }
-            throw $f;
-        }
-        $tenant = $this->tenants->find($mailbox->tenantPublicId) ?? throw Failure::notFound('tenant');
+        $this->requireCurrentPassword($mailbox, $current);
+        $tenant =$this->tenants->find($mailbox->tenantPublicId) ?? throw Failure::notFound('tenant');
         try {
             $clean = MailRules::forMailboxUpdate(['password' => $new], $mailbox->address, $tenant->name);
         } catch (Failure $f) {
@@ -268,12 +261,16 @@ final class MailboxWebSessions
     }
 
     /**
+     * The owner makes an app password: the current password is asked again first (#1778). An app password has no end
+     * date and outlives the session and a password change, so a session left open must not be enough.
+     *
      * @param array<string, mixed> $input
      * @return array{app_password: MailboxAppPassword, password: string}
      */
-    public function createAppPassword(#[\SensitiveParameter] string $token, array $input): array
+    public function createAppPassword(#[\SensitiveParameter] string $token, #[\SensitiveParameter] string $current, array $input): array
     {
         $mailbox = $this->check($token)['mailbox'];
+        $this->requireCurrentPassword($mailbox, $current);
         return $this->appPasswords->createAsOwner(self::owner($mailbox), $mailbox->id, $input);
     }
 
@@ -290,6 +287,19 @@ final class MailboxWebSessions
         return $this->db->execute("DELETE FROM mailbox_web_sessions WHERE kind = 'browser' AND (expires_at <= ? OR last_seen_at <= ?)", [
             $this->db->format($now), $this->db->format($now->modify('-' . self::IDLE_SECONDS . ' seconds')),
         ]);
+    }
+
+    /** 422 on /current_password unless it is the mailbox's own password: an app password does not count. */
+    private function requireCurrentPassword(Mailbox $mailbox, #[\SensitiveParameter] string $current): void
+    {
+        try {
+            $this->directory->authenticate($mailbox->address, $current, 'jmap', false);
+        } catch (Failure $f) {
+            if ($f->status === 401) {
+                throw Failure::field('/current_password', 'wrong', 'The current password is wrong.');
+            }
+            throw $f;
+        }
     }
 
     /** The platform of an app's marker, checked; null for none. A value not in the marker's form counts as none. */

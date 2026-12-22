@@ -122,10 +122,10 @@ Only where the image is built with an extension that serves devices of its own. 
 **Do:**
 1. `php bin/webmail-check https://mail.example.com` from a computer.
 2. Open `https://mail.example.com/` in a browser, sign in as `alice@example.com` with the mailbox's own password (not an app password). Read, write, reply, search, flag, move; attach a file of 20 MB; drag a message into a folder.
-3. Open the account page `https://mail.example.com/jmap/account`: change the password and make and revoke an app password.
+3. Open the account page `https://mail.example.com/jmap/account`: change the password and make and revoke an app password. Making one asks for the current password: try a wrong one first, and an app password.
 4. Sign out; the browser's back button shows no mail.
 
-**Pass:** the check exits 0; the page loads over https with no mixed content warning; the placeholder says "The route works" if no release of the client is built in; sending works (test 2); a session ends at sign-out.
+**Pass:** the check exits 0; the page loads over https with no mixed content warning; the placeholder says "The route works" if no release of the client is built in; sending works (test 2); a wrong password or an app password makes no app password, and the form says why; a session ends at sign-out.
 **Look at:** the browser's console (no failed request, no CORS error: one origin), the log of `/jmap/auth/`, and the audit log of the tenant (sign-in and password change are recorded under the mailbox's address).
 
 ## 12. A shared mailbox, and send as

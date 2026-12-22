@@ -277,12 +277,21 @@ func (c *Client) WebAppPasswords(ctx context.Context, token string) ([]WebAppPas
 	return nil, webError(status, answer)
 }
 
-// WebCreateAppPassword makes an app password for the session's mailbox. The password is in this answer only.
-func (c *Client) WebCreateAppPassword(ctx context.Context, token, name string) (WebAppPassword, string, error) {
+// WebCreateAppPassword makes an app password for the session's mailbox, the current password asked again (#1778):
+// *Invalid on "/current_password" with the code "wrong" when it is wrong and "required" when none is given. The new
+// password is in this answer only. A control plane of another version refuses the field itself, which says nothing
+// about the password: nothing is made, and that is ErrUnavailable.
+func (c *Client) WebCreateAppPassword(ctx context.Context, token, current, name string) (WebAppPassword, string, error) {
+	if current == "" {
+		return WebAppPassword{}, "", &Invalid{Pointer: "/current_password", Code: "required", Message: "Give your current password."}
+	}
+	if len(current) > maxPassword {
+		return WebAppPassword{}, "", &Invalid{Pointer: "/current_password", Code: "wrong", Message: "The current password is wrong."}
+	}
 	if name == "" || len(name) > MaxAppPasswordName || !utf8.ValidString(name) {
 		return WebAppPassword{}, "", &Invalid{Pointer: "/name", Code: "length", Message: "Give the app password a name of 1 to 100 characters."}
 	}
-	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/app-passwords/create", token, map[string]string{"name": name})
+	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/app-passwords/create", token, map[string]string{"current_password": current, "name": name})
 	switch {
 	case err != nil:
 		return WebAppPassword{}, "", err
@@ -297,7 +306,12 @@ func (c *Client) WebCreateAppPassword(ctx context.Context, token, name string) (
 		p, err := decodeAppPassword(w.AppPassword)
 		return p, w.Password, err
 	}
-	return WebAppPassword{}, "", webError(status, answer)
+	err = webError(status, answer)
+	var inv *Invalid
+	if errors.As(err, &inv) && inv.Pointer == "/current_password" && inv.Code != "wrong" {
+		err = fmt.Errorf("%w: the control plane does not take the current password (%s)", ErrUnavailable, inv.Code)
+	}
+	return WebAppPassword{}, "", err
 }
 
 // WebRevokeAppPassword revokes one of the session mailbox's app passwords: ErrNotFound for any other id.

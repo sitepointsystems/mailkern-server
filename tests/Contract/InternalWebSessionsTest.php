@@ -246,7 +246,7 @@ final class InternalWebSessionsTest extends AppTestCase
         self::assertSame(200, $empty->status, $empty->body);
         self::assertSame(['app_passwords' => []], $empty->data());
 
-        $made = $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'name' => 'Laptop']);
+        $made = $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'current_password' => self::MAILBOX_PW, 'name' => 'Laptop']);
         self::assertSame(201, $made->status, $made->body);
         $this->assertMatches('internalWebAppPasswordCreate', 201, $made->body);
         $password = (string) $made->data()['password'];
@@ -256,6 +256,27 @@ final class InternalWebSessionsTest extends AppTestCase
         self::assertSame(['Laptop'], array_column($listed->data()['app_passwords'], 'name'));
         self::assertStringNotContainsString($password, $listed->body);
         self::assertSame('one@mail.example.com', $this->db->value('SELECT created_by_label FROM mailbox_app_passwords'));
+
+        // the current password is asked again (#1778): without it, with a wrong one or with an app password, nothing is made
+        foreach ([
+            'none' => [[], 'required'],
+            'wrong' => [['current_password' => 'mailkern-not-the-password'], 'wrong'],
+            'an app password' => [['current_password' => $password], 'wrong'],
+        ] as $case => [$given, $code]) {
+            $refused = $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'name' => 'Stolen'] + $given);
+            self::assertSame(422, $refused->status, "$case: $refused->body");
+            $this->assertMatches('internalWebAppPasswordCreate', 422, $refused->body);
+            self::assertSame(['/current_password', $code], [$refused->data()['errors'][0]['pointer'], $refused->data()['errors'][0]['code']], $case);
+            foreach ($given as $secret) {
+                self::assertStringNotContainsString($secret, $refused->body, $case);
+            }
+        }
+        self::assertSame(['Laptop'], array_column($list()->data()['app_passwords'], 'name'));
+        self::assertSame(1, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'mailbox.app_password_created'"));
+        $audit = (string) json_encode($this->db->rows('SELECT * FROM audit_events'), JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        foreach ([self::MAILBOX_PW, 'mailkern-not-the-password', $password] as $secret) {
+            self::assertStringNotContainsString($secret, $audit);
+        }
 
         // another mailbox's app password is not found from here
         $two = $this->services->mailDirectory()->addMailbox($tenant, 'two@mail.example.com', self::MAILBOX_PW, Actor::system(), 5_000_000, null, ['imap', 'jmap']);
@@ -272,16 +293,16 @@ final class InternalWebSessionsTest extends AppTestCase
 
         // the limit holds, and a bad name is refused
         for ($i = 0; $i < 10; $i++) {
-            self::assertSame(201, $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'name' => "Device $i"])->status);
+            self::assertSame(201, $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'current_password' => self::MAILBOX_PW, 'name' => "Device $i"])->status);
         }
-        $full = $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'name' => 'One more']);
+        $full = $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'current_password' => self::MAILBOX_PW, 'name' => 'One more']);
         self::assertSame([409, 'limit_reached'], [$full->status, $full->data()['code']]);
-        self::assertSame(422, $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'name' => ''])->status);
+        self::assertSame(422, $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'current_password' => self::MAILBOX_PW, 'name' => ''])->status);
 
         // without a live session nothing is listed, made or revoked
         $this->internal('/internal/v1/web-sessions/sign-out', ['token' => $token]);
         self::assertSame(401, $list()->status);
-        self::assertSame(401, $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'name' => 'Late'])->status);
+        self::assertSame(401, $this->internal('/internal/v1/web-sessions/app-passwords/create', ['token' => $token, 'current_password' => self::MAILBOX_PW, 'name' => 'Late'])->status);
     }
 
     public function testBadBodiesAreRefusedWithoutEchoingThem(): void
