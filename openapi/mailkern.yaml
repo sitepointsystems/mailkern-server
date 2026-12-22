@@ -2160,7 +2160,9 @@ paths:
         progress.contacts counts them. mailbox.import_created carries brings, and _finished the contacts' counts, for
         such an import; one of the mail alone is audited as before. "calendar" in brings (#1697) does the same for the
         person's own calendars, with Calendars.Read (no administrator's consent either) and progress.calendar; nothing
-        is sent to an organizer or attendee.
+        is sent to an organizer or attendee. "notes" (#1697) brings Outlook's sticky notes into Notes, with
+        ShortNotes.Read (no administrator's consent either) and progress.notes; a top mail folder called Notes is then
+        left out of the mail.
 
         With source imap (any other server) there is no sign-in: imap names the account and its password. The mail
         server logs in to it first, over TLS, and a refusal is a 422 at once with the field and the reason as its
@@ -2293,7 +2295,7 @@ paths:
       summary: Set the Microsoft 365 app the tenant's imports sign in with, or take it away
       description: |
         #1095. One app serves every mailbox of the company: register it once in Microsoft Entra (a public client with
-        the delegated permission Mail.Read, and Contacts.Read and Calendars.Read to bring those too), set it here once, and import any number of mailboxes. It is used from the
+        the delegated permission Mail.Read, and Contacts.Read, Calendars.Read and ShortNotes.Read to bring the contacts, the calendars and the notes too), set it here once, and import any number of mailboxes. It is used from the
         next import on; one under way keeps the app it started with. microsoft_365 null takes the app away.
 
         An app registered for one organisation only (single tenant) needs tenant; without it Microsoft refuses the
@@ -2328,7 +2330,7 @@ paths:
         it in plain words, with Microsoft's own error code and text.
 
         ok true means that Microsoft knows the app and starts a sign-in. Whether the app allows public client flows
-        and may have Mail.Read, Contacts.Read and Calendars.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
+        and may have Mail.Read, Contacts.Read, Calendars.Read and ShortNotes.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
         answer. Counted with the tenant's other checks of outside servers (429 probe_limit with Retry-After, see
         mailbox_imports.create). Owners only: mailbox_imports:write.
       tags: [Mailboxes]
@@ -7752,13 +7754,13 @@ components:
         brings:
           type: array
           minItems: 1
-          items: { type: string, enum: [mail, contacts, calendar] }
-          description: "#1147: what the import brings, as it was created: always mail, and for a Microsoft 365 import contacts when it brings the contacts into the address books too, and calendar when it brings the calendars (#1697)"
+          items: { type: string, enum: [mail, contacts, calendar, notes] }
+          description: "#1147: what the import brings, as it was created: always mail, and for a Microsoft 365 import contacts when it brings the contacts into the address books too, calendar when it brings the calendars and notes when it brings Outlook's sticky notes (#1697)"
         token_held: { type: boolean, description: "Whether a sealed refresh token, or over IMAP the password, is kept for it (never shown)" }
         progress:
           type: object
           additionalProperties: false
-          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts, calendar]
+          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts, calendar, notes]
           properties:
             folders_total: { type: integer, minimum: 0 }
             folders_done: { type: integer, minimum: 0 }
@@ -7794,6 +7796,26 @@ components:
                   type: object
                   additionalProperties: { type: integer, minimum: 0 }
                   description: "The source's calendars not brought, a count by name: shared (someone else's), no_room (more than a mailbox holds)"
+            notes:
+              type: [object, "null"]
+              description: "#1697: for an import that brings Outlook's sticky notes, the notes stored and those left out; null for an import that does not bring them. A note's colour is not among the counts: Microsoft does not give it"
+              additionalProperties: false
+              required: [imported, left_out, reasons, lost, skipped_folders]
+              properties:
+                imported: { type: integer, minimum: 0 }
+                left_out: { type: integer, minimum: 0 }
+                reasons:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "Why notes were left out, a count by name: full (the Notes folder is full; a later run tries again), too_large, malformed and invalid (it could not be converted)"
+                lost:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "What the notes brought lost, a count by name: attachments (pictures and files, never brought; at least this many), categories (a category that cannot be kept here)"
+                skipped_folders:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "The source's mail folders left out of the mail for the notes, a count by name: notes (the top folder called Notes, which holds hidden copies of the notes; mail in it is left out too)"
         last_error: { type: [string, "null"], description: "The last error, described without any message content" }
         version: { type: integer, minimum: 1 }
         created_at: { $ref: "#/components/schemas/Timestamp" }
@@ -8134,9 +8156,9 @@ components:
         brings:
           type: array
           minItems: 1
-          maxItems: 3
+          maxItems: 4
           uniqueItems: true
-          items: { type: string, enum: [mail, contacts, calendar] }
+          items: { type: string, enum: [mail, contacts, calendar, notes] }
           description: |
             #1147: what the import brings. mail is always in it (422 mail_required otherwise: an import that leaves
             the mail out comes later). contacts, only with source microsoft_365 (422 not_allowed otherwise), brings
@@ -8146,6 +8168,10 @@ components:
             calendar of the same name, from 12 months back to everything ahead, each series whole, without attachments;
             calendars others share are not brought and nothing is sent to anyone; the sign-in then asks Calendars.Read
             as well (delegated, no administrator's consent), which the app registration needs.
+            notes (#1697), only with source microsoft_365 too, brings Outlook's sticky notes (not OneNote) into Notes,
+            with their categories and dates, without colours, pictures and files; a note changed at the source replaces
+            the one here in a later import. A top mail folder called Notes is then left out of the mail. The sign-in
+            then asks ShortNotes.Read as well (delegated, no administrator's consent), which the app registration needs.
             The kinds are fixed for the import: its token is refreshed with the permissions it was signed in with, so
             bringing another kind later is a new import with a new sign-in, and nothing comes twice. Left out: the
             mail only, as before.

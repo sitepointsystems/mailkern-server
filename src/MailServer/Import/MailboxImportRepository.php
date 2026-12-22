@@ -90,10 +90,10 @@ final class MailboxImportRepository
 
     /**
      * The imports waiting for their sign-in, oldest first, with the sealed handle, the app it was started with (null
-     * for the mail server's own), and whether it asked for the Online Archive (#1117), the contacts (#1147) and the
-     * calendars (#1697).
+     * for the mail server's own), and whether it asked for the Online Archive (#1117), the contacts (#1147), the
+     * calendars and the notes (#1697).
      *
-     * @return list<array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool}>
+     * @return list<array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool, notes: bool}>
      */
     public function waitingForSignIn(int $limit): array
     {
@@ -106,6 +106,7 @@ final class MailboxImportRepository
             'archive' => (bool) $r['include_archive'],
             'contacts' => in_array(ImportKinds::CONTACTS, ImportKinds::fromColumn($r['brings']), true),
             'calendar' => in_array(ImportKinds::CALENDAR, ImportKinds::fromColumn($r['brings']), true),
+            'notes' => in_array(ImportKinds::NOTES, ImportKinds::fromColumn($r['brings']), true),
         ], $this->db->rows(
             'SELECT id, public_id, sign_in_expires_at, sign_in_handle_sealed, m365_client_id, m365_tenant, include_archive, brings FROM mailbox_imports WHERE state = ? ORDER BY id LIMIT ' . max(1, $limit),
             [MailboxImport::WAITING_FOR_SIGN_IN],

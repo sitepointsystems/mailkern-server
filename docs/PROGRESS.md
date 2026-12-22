@@ -4,7 +4,17 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
-**Forwarding to an outside address, end to end** (this pull request, work item #1755, slice S3, the last of the plan #1718, gap G1 of the go-live plan #1689; [OPERATIONS.md](OPERATIONS.md), "Forwarding to outside addresses").
+**The notes in the Microsoft 365 import** (this pull request, work item #1770, slice S2b and the notes' part of S4 of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "Notes from the Microsoft 365 import").
+- **The notes:** Outlook's sticky notes come into Notes with their text, categories and dates. A second run adds nothing, and a note changed at Microsoft replaces the one here, also one edited here.
+- **The tick:** Notes under Calendar on the import page, on when it opens; `notes` in `brings` over the API and MCP. The sign-in then asks `ShortNotes.Read`; an import without the notes asks nothing new.
+- **The report:** `progress.notes`, in words on the page. Colours are not brought (Microsoft does not give them), nor are pictures, which are counted.
+- **A mail folder called Notes** at the top of the source mailbox is left out of the mail while the notes are brought, so no note comes twice. Ordinary mail in it is left out too, and the report says so.
+- **Fixed:** the notes view could fail on a note with certain letters (such as the Kelvin sign).
+- **For the owner:** the Entra app needs the delegated permission `ShortNotes.Read`. Tested against a fake Graph only.
+- **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the notes is in it.
+- **Not yet:** the run with every tick on the test tenant (S5).
+
+**Forwarding to an outside address, end to end** (PR 39, work item #1755, slice S3, the last of the plan #1718, gap G1 of the go-live plan #1689; [OPERATIONS.md](OPERATIONS.md), "Forwarding to outside addresses").
 - **It works now:** mail to a mailbox or shared mailbox with an outside address, also through an alias, is sent on with its original sender, and the mailbox keeps its copy. Junk, quarantined and catch-all mail is not, nor is mail from the mailbox itself. With no address set the delivery is as before.
 - **Once, through a crash:** the forward is queued before the copy is filed, and a repeated delivery makes neither twice.
 - **Switched off at once:** the control plane is asked before every try, so taking the address or its domain away also stops what waits.
@@ -47,7 +57,7 @@ Short and true. Updated by every pull request.
 - **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.
 - **For the owner:** the Entra app needs the delegated permission `Calendars.Read`. Not run against a tenant yet.
 - **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the calendars is in it.
-- **Not yet:** the notes (S2a, S2b).
+- **The notes** came with S2b (above).
 
 **Catch-all delivery in mk-mail** (PR 32, work item #1705, slice S3, the last of the plan #1695).
 - **One copy per original recipient:** a mail to two unknown addresses of a domain with a catch-all gives its mailbox two copies, each with its own `X-Original-To`. A delivery repeated after a crash, or with a recipient that could not be looked up the first time, makes each copy once. A mailbox's own address and its aliases still share one copy.

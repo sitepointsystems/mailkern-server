@@ -119,6 +119,21 @@ final class MailServerMicrosoft365SourceTest extends TestCase
         ], $mk->calls);
     }
 
+    /** #1697 S2b: and an import with the notes. */
+    public function testTheNotesGoWithEachCallOnlyWhenAsked(): void
+    {
+        $mk = new FakeMailboxData();
+        $source = new MailServerMicrosoft365Source($mk, new FrozenClock(new \DateTimeImmutable('2026-12-22 12:00:00 UTC')));
+        $mk->answer(MailServerMicrosoft365Source::SIGN_IN, 201, ['user_code' => 'ABCD-EFGH', 'verification_uri' => 'https://microsoft.com/devicelogin', 'expires_in' => 900, 'interval' => 5, 'handle' => self::HANDLE]);
+        $mk->answer(MailServerMicrosoft365Source::POLL, 200, ['state' => 'pending', 'refresh_token' => null, 'account' => null]);
+        $source->beginSignIn(null, false, false, false, true);
+        $source->pollSignIn(self::HANDLE, null, true, true, true, true);
+        self::assertSame([
+            [MailServerMicrosoft365Source::SIGN_IN, ['notes' => true]],
+            [MailServerMicrosoft365Source::POLL, ['handle' => self::HANDLE, 'archive' => true, 'contacts' => true, 'calendar' => true, 'notes' => true]],
+        ], $mk->calls);
+    }
+
     /** #1117: mk-mail's consent_required is the reason admin_consent_required, in words that say what to do. */
     public function testAnAdministratorsConsentIsExplained(): void
     {

@@ -55,7 +55,8 @@ use Mailkern\Tenants\TenantRepository;
  * its sign-in then asks Contacts.Read as well, the engine's queue says it brings "contacts", and the report keeps the
  * contacts' counts. The kinds are fixed when the import is created, so an import signed in for the mail alone never
  * asks for more; bringing the contacts as well is a new import, with a new sign-in. The calendars (#1697 S4, "calendar"
- * in brings) are the same in every way, with Calendars.Read and their own counts.
+ * in brings) are the same in every way, with Calendars.Read and their own counts, and so are Outlook's sticky notes
+ * ("notes"), with ShortNotes.Read.
  *
  * An import over IMAP (source imap, slice I5) has no sign-in: the create names the account and its password, mk-mail
  * checks the login first, and the import is queued at once with the password sealed in the refresh token's slot
@@ -105,6 +106,7 @@ final class MailboxImportService
         $brings = ImportKinds::fromInput($input['brings'] ?? null, (string) $clean['source']);
         $contacts = in_array(ImportKinds::CONTACTS, $brings, true);
         $calendar = in_array(ImportKinds::CALENDAR, $brings, true);
+        $notes = in_array(ImportKinds::NOTES, $brings, true);
         if ($clean['source'] === MailImportSources::IMAP) {
             $account = self::imapAccount($input['imap'] ?? null);
         } elseif (array_key_exists('imap', $input)) {
@@ -122,7 +124,7 @@ final class MailboxImportService
         $app = $this->settings->forTenant($tenant->id)->microsoft365;
         // The source is asked outside the transaction: it may be a call over the network (slice I3).
         try {
-            $signIn = $source->beginSignIn($app, $archive, $contacts, $calendar);
+            $signIn = $source->beginSignIn($app, $archive, $contacts, $calendar, $notes);
         } catch (MailImportRefused $e) {
             throw Failure::unavailable('source_refused', 'The source did not start a sign-in: ' . $e->getMessage());
         }
@@ -417,9 +419,10 @@ final class MailboxImportService
      * archive_messages (#1117) is the Online Archive's share of messages, taken only for an import that asked for the
      * archive; a report without it leaves the count as it was. contacts (#1147 S4) is the contacts' counts, imported
      * and left out, taken only for an import that brings them, and kept the same way; so is calendar (#1697 S4), the
-     * events' counts, with why events were left out, what the others lost and the calendars not brought, by name.
+     * events' counts, with why events were left out, what the others lost and the calendars not brought, by name;
+     * and notes, the same for the notes, with the mail folders left out for them.
      *
-     * @param array{state: string, reason?: ?string, folders_total: int, folders_done: int, messages: int, bytes: int, errors: int, last_error?: ?string, archive_messages?: int, contacts?: array<string, mixed>, calendar?: array<string, mixed>} $report
+     * @param array{state: string, reason?: ?string, folders_total: int, folders_done: int, messages: int, bytes: int, errors: int, last_error?: ?string, archive_messages?: int, contacts?: array<string, mixed>, calendar?: array<string, mixed>, notes?: array<string, mixed>} $report
      * @return array{state: string, state_reason: ?string, go_on: bool}
      */
     public function reportProgress(string $publicId, array $report): array
@@ -523,7 +526,7 @@ final class MailboxImportService
     }
 
     /**
-     * @param array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool} $waiting
+     * @param array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool, notes: bool} $waiting
      * @return 'signed_in'|'failed'|'waiting'
      */
     private function checkSignIn(array $waiting): string
@@ -548,7 +551,7 @@ final class MailboxImportService
             return $this->failSignIn($import, 'sign_in_refused');
         }
         try {
-            $grant = $source->pollSignIn($handle, $waiting['app'], $waiting['archive'], $waiting['contacts'], $waiting['calendar']);
+            $grant = $source->pollSignIn($handle, $waiting['app'], $waiting['archive'], $waiting['contacts'], $waiting['calendar'], $waiting['notes']);
         } catch (MailImportRefused $e) {
             return $this->failSignIn($import, $e->reason);
         } catch (\RuntimeException) {
