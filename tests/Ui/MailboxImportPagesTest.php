@@ -282,6 +282,53 @@ final class MailboxImportPagesTest extends AppTestCase
         self::assertStringContainsString('Mail.Read', $steps);
         self::assertStringContainsString('Contacts.Read', $steps);
         self::assertStringContainsString('Calendars.Read', $steps);
+        self::assertStringContainsString('ShortNotes.Read', $steps);
+    }
+
+    /** #1697 S2b: the notes' tick, on when the page opens, with its sign-in, counts, report in words and catch-up. */
+    public function testTheNotesAreTickedAndCounted(): void
+    {
+        [$tenant, , $at] = $this->mailbox();
+        $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
+        $tick = $this->dom($this->browser($owner, 'GET', $at))->query('//*[@data-start="microsoft_365"]//input[@type="checkbox"][@name="' . MailboxImportPages::NOTES_FIELD . '"]');
+        self::assertSame(1, $tick->length);
+        self::assertTrue($tick->item(0) instanceof \DOMElement && $tick->item(0)->hasAttribute('checked'), 'on when the page opens');
+
+        self::assertSame(303, $this->browser($owner, 'POST', $at, ['source' => 'microsoft_365', MailboxImportPages::NOTES_FIELD => '1'])->status);
+        self::assertSame([false, false, true], [$this->source->contacts['FAKE-0001'], $this->source->calendars['FAKE-0001'], $this->source->notes['FAKE-0001']]);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        self::assertStringContainsString('Mail.Read and ShortNotes.Read', implode(' ', $this->values($page, '//*[@data-sign-in-expires]')));
+        self::assertStringContainsString('the mail and the notes', implode(' ', $this->values($page, '//*[@data-sign-in]//li')));
+        $import = $this->values($page, '//*[@data-current-import]/@data-current-import')[0];
+        $this->source->approve('FAKE-0001', 'refresh-token-never-shown', 'person@example.com');
+        $this->services->mailboxImportService()->checkSignIns();
+        $counts = ['folders_total' => 4, 'folders_done' => 4, 'messages' => 10, 'bytes' => 1024];
+        $this->progress($import, ['state' => 'running', 'notes' => ['imported' => 1, 'left_out' => 0]] + $counts);
+        self::assertSame(['1 note into Notes'], $this->values($this->dom($this->browser($owner, 'GET', $at)), '//*[@data-count-notes]'));
+
+        $this->progress($import, ['state' => 'finished', 'notes' => [
+            'imported' => 1200, 'left_out' => 4, 'reasons' => ['invalid' => 1, 'malformed' => 2, 'too_large' => 1],
+            'lost' => ['attachments' => 1, 'categories' => 2], 'skipped_folders' => ['notes' => 1],
+        ]] + $counts);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        self::assertSame(['1,200 notes into Notes; 4 left out'], $this->values($page, '//*[@data-report-notes]'));
+        self::assertSame([
+            '3 notes left out: could not be converted',
+            '1 note left out: larger than a note here can be',
+            '1 picture or attachment was not brought',
+            '2 categories could not be kept',
+            '1 mail folder called Notes was left out of the mail, so no note comes twice (if it holds ordinary mail, import again without Notes)',
+        ], $this->values($page, '//*[@data-report-note-remarks]/li'));
+        self::assertSame(['1'], $this->values($page, '//*[@data-catch-up]//input[@name="' . MailboxImportPages::NOTES_FIELD . '"]/@value'), 'Catch up repeats it with the notes');
+        self::assertSame([], $this->values($page, '//*[@data-catch-up]//input[@name="' . MailboxImportPages::CALENDAR_FIELD . '"]/@value'));
+
+        // the mail alone: nothing of the notes is asked or said
+        $this->tick();
+        self::assertSame(303, $this->browser($owner, 'POST', $at, ['source' => 'microsoft_365'])->status);
+        self::assertFalse($this->source->notes['FAKE-0002']);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        self::assertStringNotContainsString('ShortNotes.Read', implode(' ', $this->values($page, '//*[@data-sign-in]')));
+        self::assertSame(['1,200 notes'], $this->values($page, '//*[@data-row-notes]'), 'the list counts the first import\'s notes');
     }
 
     /** #1117: the consent refusal, explained on the page; a sign-in without the archive gets no archive words. */

@@ -21,9 +21,10 @@ interface MicrosoftDeviceCode
     public const string ANY_TENANT = 'organizations';
     /**
      * What a sign-in asks for, as mk-mail does for an import with the page's ticks as they open: the mail, the
-     * contacts and the calendars (graph.Scope, graph.ContactsPermission, #1147 S4, and graph.CalendarsPermission, #1697 S4).
+     * contacts, the calendars and the notes (graph.Scope, graph.ContactsPermission, #1147 S4, graph.CalendarsPermission
+     * and graph.NotesPermission, #1697).
      */
-    public const string SCOPE = 'https://graph.microsoft.com/Mail.Read offline_access openid profile https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Calendars.Read';
+    public const string SCOPE = 'https://graph.microsoft.com/Mail.Read offline_access openid profile https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Calendars.Read https://graph.microsoft.com/ShortNotes.Read';
 
     /**
      * @return array{status: int, body: array<string, mixed>} the status, and the JSON object answered ([] when none)

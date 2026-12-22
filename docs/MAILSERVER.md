@@ -1630,7 +1630,7 @@ The owner took S4 before S2 and S3, for the contacts alone (question 2361, 2026-
 - **Signing in again only when needed:** the kinds are fixed when an import is created, and the token is always refreshed with the permissions its sign-in asked (Microsoft refuses a refresh that asks more). An import signed in for the mail alone, before or after S4, goes on as it was and asks nothing new; bringing the contacts as well is a new import (the ledger keeps out the mail that came already), with a new sign-in that asks `Contacts.Read`.
 - **The page:** the Microsoft 365 card has "What to bring": Mail (always, a tick that cannot be cleared) and Contacts, ticked when the page opens. The sign-in box names `Contacts.Read` when it is asked; the progress, the last import's report and the list of imports show the contacts in the address books and those left out. A catch-up brings the kinds the last import brought. The guide under Import sources lists `Mail.Read` and `Contacts.Read`, and the app test's message names both.
 - **Release order:** mk-mail first or with the control plane (an mk-mail from before S4 does not ask `Contacts.Read` for `"contacts": true`, and the import's contacts then fail at Graph).
-- **Not yet:** an import without the mail; the calendar (S3) and the notes (S2) and their ticks.
+- **Not yet:** an import without the mail. The calendar and the notes came with #1697, below.
 
 #### Calendars from the Microsoft 365 import (2026-12-21, work item #1706, slice S3b of #1697)
 
@@ -1641,7 +1641,7 @@ The plan "Mailkern: bring calendar events and notes across in the Microsoft 365 
 - **The engine** (`migrate/calendars.go`, `CalendarSource` beside `ContactSource`): 4 events at a time, stored through `caldav.Server.Import` (package `migrate/calendars`), which sends nothing: a test has a mailer and a directory that must never be called. A second run fetches and writes nothing; a changed event replaces its object, one that says the same as before is not written over what a person changed here; nothing deleted at Microsoft is deleted here. The ledger is its own (`imports/<key>.log` beside the mail's and the contacts'), restart-safe.
 - **The report** adds `calendar` for such an import only: `imported`, `left_out`, and by name `reasons` (`full`, `elsewhere`, `too_large`, `too_many_attendees`, `invalid`, `malformed`, `refused`, `not_given`), `lost` (what the converter names, such as `attachments`, `time_zone`, `recurrence_pattern`) and `skipped_calendars` (`shared`, `no_room`). A full calendar does not hold the import open: its events are counted, and a later run tries them again.
 - **Not verified on a tenant** (the plan's probe S2a and test S5): the longest view Graph takes, that an occurrence's `changeKey` follows a change of its series, what the delta answers for a cancelled occurrence, and the `$select` of a series master with its exceptions.
-- **Not yet:** the notes (S2).
+- **The notes** came with S2b, below.
 
 #### The calendar's sign-in, tick and report (2026-12-22, work item #1709, slice S4a of #1697)
 
@@ -1651,7 +1651,22 @@ The plan "Mailkern: bring calendar events and notes across in the Microsoft 365 
 - **The Entra app:** an app set up before needs the delegated permission `Calendars.Read` added by its owner (no administrator's consent by Microsoft's pages, unless the organisation does not let people consent).
 - **Release order:** mk-mail first or together with the control plane. An mk-mail with S3b but without S4a takes the kind but does not ask the permission, so Graph refuses the calendars; one from before S3b refuses the whole queue answer while an import with `calendar` is in it, so no import runs.
 - **Not run against a tenant:** the tests use the fake Graph and a fake sign-in. The plan's end-to-end run with every tick on the test tenant needs `Calendars.Read` on the Entra app and a person's sign-in.
-- **Not yet:** the notes' tick and permission (S2b, after the probe S2a).
+- **The notes' tick and permission** came with S2b, below.
+
+#### Notes from the Microsoft 365 import (2026-12-22, work item #1770, slice S2b and the notes' part of S4 of #1697)
+
+Outlook's sticky notes (its Notes folder; not OneNote, not To Do) into the mailbox's Notes, where the iPhone's Notes app, the JMAP notes view and the control plane's notes page read them.
+
+- **The reader** (`migrate/graph/notes.go`): `GET /me/notes` of Graph v1.0, 50 a page by `@odata.nextLink`, whole in every run, as the plan's probe S2a found it. A note deleted at Microsoft (`isDeleted`) is not brought. The title is the subject, or the first line when there is none; the body keeps its HTML without the head, styles, scripts, comments and the line breaks of its source; the categories and both dates come along.
+- **The engine** (`migrate/notes.go`, `NoteSource` beside the other kinds): each note is a message of `applenote.Build` in the `Notes` folder, its identifier made from the note's id at Microsoft. A second run writes nothing. A note changed at Microsoft replaces its message, in whichever notes folder it is now and with its flags, **also when the note was edited here**; one that did not change there keeps what a person did here, a removal included. Nothing deleted at Microsoft is deleted here. The ledger is its own (`imports/<key>.log`), and a crash between a message and its line leaves one message. A full mailbox pauses the import (`quota_full`), as for the mail.
+- **The source's mail folder Notes** (the plan's decision 5): Exchange can show hidden mail copies of the notes in a top folder of that name. While an import brings the notes, a top-level mail folder called Notes in the mailbox itself is left out of the mail, and the report counts it. Folders below it and the Online Archive's folders come as before. **Ordinary mail in such a folder is left out too;** the report says so, and an import without Notes brings it. Copies that an earlier import of the mail brought are not removed.
+- **What does not come:** a note's colour (Graph does not give it, so it cannot be counted either; the page says so), and pictures and files (counted as `attachments`; Graph says only that there are some, so it is at least that many).
+- **The permission:** `"notes": true` on the sign-in and its poll, and `"notes"` in the queue's `brings`, ask `ShortNotes.Read` besides (graph `Config.Notes`, `NotesPermission`), at the sign-in and at every refresh. By Microsoft's page it is delegated and needs no administrator's consent. An import without the notes asks what it always did.
+- **API, MCP and page:** `notes` in `brings`, only with source `microsoft_365`; `progress.notes` (`imported`, `left_out`, and by name `reasons`: `full`, `too_large`, `malformed`, `invalid`; `lost`: `attachments`, `categories`; `skipped_folders`: `notes`), null for an import without them. A Notes tick under Calendar, on when the page opens; the report in words; Catch up repeats it. The guide under Import sources and the app test name the permission. No migration.
+- **For the owner:** an Entra app set up before needs the delegated permission `ShortNotes.Read` added. Bringing the notes into a mailbox imported before is a new import with a new sign-in.
+- **Release order:** mk-mail first or together with the control plane: one from before this refuses the whole queue answer while an import with `notes` is in it, so no import runs.
+- **Also fixed:** `applenote.Text` could panic on a note with a letter whose lower case has another length in UTF-8 (such as the Kelvin sign), which the JMAP notes view calls for any note.
+- **Not run against a tenant:** the tests use the fake Graph. Not verified: that a note's id stays the same when it is moved or its mailbox is, and how Outlook's own HTML looks in every version. The plan's S5 is the run with every tick on the test tenant.
 
 ### Live linked accounts (Gmail and any IMAP server) and All inboxes
 

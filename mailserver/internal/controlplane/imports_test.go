@@ -104,6 +104,17 @@ func TestImportProgress(t *testing.T) {
 	if _, ok := sent[3]["calendar"]; ok {
 		t.Error("calendar sent for an import without it")
 	}
+	// so does one that brings the notes (#1697)
+	notes := &migrate.NoteCounts{Imported: 4, LeftOut: 1, Reasons: map[string]int64{"too_large": 1}, Lost: map[string]int64{"attachments": 2}, Skipped: map[string]int64{"notes": 1}}
+	if _, err := rep.Report(ctx, importID, migrate.Progress{State: "running", Notes: notes}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(sent[6]["notes"]); string(got) != `{"imported":4,"left_out":1,"lost":{"attachments":2},"reasons":{"too_large":1},"skipped_folders":{"notes":1}}` {
+		t.Errorf("notes %s", got)
+	}
+	if _, ok := sent[5]["notes"]; ok {
+		t.Error("notes sent for an import without them")
+	}
 	sent = sent[:1]
 
 	// a person paused it meanwhile: stop
@@ -200,6 +211,13 @@ func TestImportQueueAndToken(t *testing.T) {
 			t.Errorf("brings %s: %+v %v", brings, got, err)
 		}
 	}
+	// the notes (#1697): only when asked
+	for brings, notes := range map[string]bool{`null`: false, `["mail","calendar"]`: false, `["mail","notes"]`: true, `["notes","calendar","contacts","mail"]`: true} {
+		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`
+		if got, err := q.Runnable(ctx); err != nil || len(got) != 1 || got[0].Notes != notes {
+			t.Errorf("brings %s: %+v %v", brings, got, err)
+		}
+	}
 	// the Online Archive (#1116): only when asked, with the contacts or without
 	for brings, archive := range map[string]bool{`null`: false, `["mail","contacts"]`: false, `["mail","archive"]`: true, `["archive","mail","contacts"]`: true} {
 		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`
@@ -211,7 +229,7 @@ func TestImportQueueAndToken(t *testing.T) {
 	if _, err := q.Runnable(ctx); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("an IMAP import that brings an archive: %v", err)
 	}
-	for _, brings := range []string{`[]`, `["contacts"]`, `["archive"]`, `["mail","archive","archive"]`, `["calendar"]`, `["mail","calendar","calendar"]`, `["mail","mail"]`, `["mail","notes"]`, `"mail"`} {
+	for _, brings := range []string{`[]`, `["contacts"]`, `["archive"]`, `["mail","archive","archive"]`, `["calendar"]`, `["mail","calendar","calendar"]`, `["mail","mail"]`, `["notes"]`, `["mail","notes","notes"]`, `["mail","todos"]`, `"mail"`} {
 		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`
 		if _, err := q.Runnable(ctx); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("brings %s: %v", brings, err)

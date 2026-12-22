@@ -126,6 +126,9 @@ func TestText(t *testing.T) {
 		"<div>cut":                                                      "cut",
 		"a < b":                                                         "a < b",
 		"":                                                              "",
+		// letters whose lower case has another length: an index into the one is not one into the other
+		strings.Repeat("\u212a", 20) + "<div>x</div>":            strings.Repeat("\u212a", 20) + "\nx",
+		strings.Repeat("\u023a", 20) + "<STYLE>p{}</Style>after": strings.Repeat("\u023a", 20) + "after",
 	} {
 		if got := Text(in); got != want {
 			t.Errorf("Text(%q) = %q, want %q", in, got, want)
