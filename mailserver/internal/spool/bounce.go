@@ -26,10 +26,12 @@ import (
 // from the later of its receipt and that time, so nothing that waited before the deploy bounces in its first
 // three days.
 
-// Bounce reasons: the copy did not fit (5.2.2), or the recipient is no longer known here (5.1.1).
+// Bounce reasons: the copy did not fit (5.2.2), the recipient is no longer known here (5.1.1), or its tenant was still
+// suspended after thirty days (5.2.1, #1776).
 const (
 	BounceMailboxFull      = "mailbox_full"
 	BounceUnknownRecipient = "unknown_recipient"
+	BounceTenantSuspended  = "tenant_suspended"
 )
 
 // maxBounceBytes bounds a bounce record on disk.
@@ -44,7 +46,7 @@ type Bounce struct {
 	TraceID string `json:"trace_id"`
 	// Expired names each recipient past the deadline by its index in the envelope's Recipients.
 	Expired []Expired `json:"expired"`
-	// DecidedAt is when the first recipient expired.
+	// DecidedAt is when the last of them expired.
 	DecidedAt time.Time `json:"decided_at"`
 }
 
@@ -76,7 +78,7 @@ func (b Bounce) check(n int) error {
 			return fmt.Errorf("spool: the bounce record names recipient %d twice", e.Index)
 		}
 		seen[e.Index] = true
-		if e.Reason != BounceMailboxFull && e.Reason != BounceUnknownRecipient {
+		if e.Reason != BounceMailboxFull && e.Reason != BounceUnknownRecipient && e.Reason != BounceTenantSuspended {
 			return errors.New("spool: the bounce record has an unknown reason")
 		}
 	}

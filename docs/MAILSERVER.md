@@ -357,7 +357,7 @@ Relational data stays in MariaDB as the house stack requires. The mail index is 
 | `read` | protocol, mailbox; once per message per session, not per FETCH |
 | `moved`, `flagged_spam`, `flagged_ham` | from folder, to folder (the training signal of M6) |
 | `deleted` | expunged by user, by retention, or by tenant erasure |
-| `bounced` | a copy that waited past its deadline in the spool (#1547): mailbox when it has one, `status` (`5.2.2` or `5.1.1`), `reason` (`mailbox_full`, `unknown_recipient`), `sent` (`local`, `outbound`, `none`) and `why` when none |
+| `bounced` | a copy that waited past its deadline in the spool (#1547): mailbox when it has one, `status` (`5.2.2`, `5.1.1` or `5.2.1`), `reason` (`mailbox_full`, `unknown_recipient`, `tenant_suspended`), `sent` (`local`, `outbound`, `none`) and `why` when none |
 | `submitted` | from the submission listener: account, envelope, size, DKIM-signed with which selector |
 | `outbound_handed` | to the sending path: the Mailkern message id per recipient |
 | `outbound_result` | from the ledger: delivered, deferred, bounced, complained, with the provider's code |
@@ -629,6 +629,9 @@ It scores 1000, so the verdict is the tenant's top outcome whatever the threshol
   - **Said plainly:** RFC 3464 wants the null envelope sender `<>`. SES sets its own Return-Path, so a bounce sent through it has SES's envelope sender, not `<>`.
   - **Failures.** A refusal for good (no sending connection, the sender suppressed) drops it with `sent: none`. A control plane that does not answer is tried again with the entry's pause, for 2 more days, then dropped.
   - **A lookup without an answer never expires a copy (#1773).** While the control plane is away or answers with an error, a recipient that cannot be looked up waits in the spool, past the three days too, and is delivered once the control plane answers. `/healthz` counts these entries in `waiting_lookup` of the delivery status, and the log says `delivery deferred` with the reason. Only the control plane's own answer that the address is unknown counts as no longer known.
+  - **A suspended tenant's mail is held (#1776).** Mail accepted before the suspension waits in the spool for as long as the suspension lasts, at most 30 days from its receipt, and is delivered at the next attempt after it ends (at most 30 minutes later). `/healthz` counts the held copies, one per recipient, in `waiting_suspended` of the delivery status. After 30 days a copy expires with status `5.2.1` and the reason `tenant_suspended`; the notification says that the mailbox is not accepting mail, not why. An entry's one notification waits for its held copies, so an unknown or full recipient of the same message is reported with them.
+    - **Said plainly:** a sender with a mailbox here gets the notification. An outside sender gets none while the tenant is still suspended: the control plane refuses to send for a suspended tenant (`403 sender_not_allowed`), and the copy is dropped with `sent: none` and `why: refused`.
+    - Held mail counts in the spool's size, its oldest age and `older_than_alarm`, as any waiting entry does.
   - **The first deploy.** The spool writes a marker `.bounce-since` at its first start; deadlines count from it at the earliest, so nothing that waited before the deploy bounces in its first 3 days. The start log gives the count of entries already past 3 days, never an address.
 
 ### Replacing and removing Haraka

@@ -17,13 +17,15 @@ import (
 )
 
 // The notification for mail that waited in the inbound spool past its deadline (#1547, decision B5 of its plan):
-// a mailbox here stayed full for three days, or the address is no longer known here. One notification names every
-// such recipient of one message, one per-recipient block each (RFC 3464, section 2.3).
+// a mailbox here stayed full for three days, the address is no longer known here, or its tenant stayed suspended
+// (#1776; the notification only says that the mailbox takes no mail). One notification names every such recipient of
+// one message, one per-recipient block each (RFC 3464, section 2.3).
 
 // Reasons a recipient expired, as the spool records them.
 const (
 	ReasonMailboxFull      = "mailbox_full"
 	ReasonUnknownRecipient = "unknown_recipient"
+	ReasonTenantSuspended  = "tenant_suspended"
 )
 
 // MaxHeaders bounds the original header section a notification quotes.
@@ -34,6 +36,8 @@ type ExpiredRecipient struct {
 	// Address as it was given at RCPT.
 	Address string
 	Reason  string
+	// Waited is how long this recipient's copy waited; zero is Expired.Waited.
+	Waited time.Duration
 }
 
 // Expired is what BuildExpired writes about.
@@ -66,7 +70,7 @@ func BuildExpired(e Expired, hostname, fromDomain string, now time.Time) ([]byte
 	}
 	global := !ascii(e.Sender)
 	for _, r := range e.Recipients {
-		if !anyAddress(r.Address) || (r.Reason != ReasonMailboxFull && r.Reason != ReasonUnknownRecipient) {
+		if !anyAddress(r.Address) || (r.Reason != ReasonMailboxFull && r.Reason != ReasonUnknownRecipient && r.Reason != ReasonTenantSuspended) {
 			return nil, errors.New("dsn: a bad recipient")
 		}
 		if !ascii(r.Address) {
@@ -75,12 +79,8 @@ func BuildExpired(e Expired, hostname, fromDomain string, now time.Time) ([]byte
 	}
 	headers := cutHeaders(e.Headers)
 	subject := cleanText(e.Subject, maxSubjectRunes)
-	days := int(e.Waited.Round(time.Hour) / (24 * time.Hour))
-	if days < 1 {
-		days = 1
-	}
 
-	human := expiredText(e, subject, days)
+	human := expiredText(e, subject)
 	var boundary string
 	for range 8 {
 		var rnd [12]byte
@@ -133,9 +133,12 @@ func BuildExpired(e Expired, hostname, fromDomain string, now time.Time) ([]byte
 	for _, r := range e.Recipients {
 		b.WriteString("\r\nFinal-Recipient: " + addrType + "; " + r.Address + "\r\n")
 		b.WriteString("Action: failed\r\n")
-		if r.Reason == ReasonMailboxFull {
+		switch r.Reason {
+		case ReasonMailboxFull:
 			b.WriteString("Status: 5.2.2\r\nDiagnostic-Code: X-Mailkern; 552 5.2.2 Mailbox full\r\n")
-		} else {
+		case ReasonTenantSuspended:
+			b.WriteString("Status: 5.2.1\r\nDiagnostic-Code: X-Mailkern; 550 5.2.1 Mailbox not accepting mail\r\n")
+		default:
 			b.WriteString("Status: 5.1.1\r\nDiagnostic-Code: X-Mailkern; 550 5.1.1 No such recipient here\r\n")
 		}
 		b.WriteString("Last-Attempt-Date: " + now.UTC().Format(time.RFC1123Z) + "\r\n")
@@ -153,7 +156,7 @@ func BuildExpired(e Expired, hostname, fromDomain string, now time.Time) ([]byte
 	return b.Bytes(), nil
 }
 
-func expiredText(e Expired, subject string, days int) string {
+func expiredText(e Expired, subject string) string {
 	var t strings.Builder
 	about := "Your message"
 	if subject != "" {
@@ -162,18 +165,25 @@ func expiredText(e Expired, subject string, days int) string {
 	if !e.ReceivedAt.IsZero() {
 		about += ", sent " + e.ReceivedAt.UTC().Format("2 January 2006 15:04 MST") + ","
 	}
-	waited := "3 days"
-	if days != 3 {
-		waited = itoa(days) + " days"
-		if days == 1 {
-			waited = "1 day"
+	waited := func(r ExpiredRecipient) string {
+		d := r.Waited
+		if d == 0 {
+			d = e.Waited
 		}
+		if days := int(d.Round(time.Hour) / (24 * time.Hour)); days > 1 {
+			return itoa(days) + " days"
+		}
+		return "1 day"
 	}
 	for _, r := range e.Recipients {
-		if r.Reason == ReasonMailboxFull {
-			t.WriteString(about + " could not be delivered to " + r.Address + ": the mailbox is full. It waited " + waited +
+		switch r.Reason {
+		case ReasonMailboxFull:
+			t.WriteString(about + " could not be delivered to " + r.Address + ": the mailbox is full. It waited " + waited(r) +
 				" for space and will not be tried again. Ask the recipient to make room, then send it again.\r\n\r\n")
-		} else {
+		case ReasonTenantSuspended:
+			t.WriteString(about + " could not be delivered to " + r.Address + ": the mailbox is not accepting mail. It waited " + waited(r) +
+				" and will not be tried again.\r\n\r\n")
+		default:
 			t.WriteString(about + " could not be delivered to " + r.Address + ": this address no longer exists here. It will not be tried again.\r\n\r\n")
 		}
 	}

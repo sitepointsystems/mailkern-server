@@ -18,10 +18,12 @@ import (
 )
 
 // catchAllResolver is the test resolver whose domain post.example.com has mailbox one (one@example.com) as its
-// catch-all, as the control plane answers it (#1704). down holds addresses that cannot be looked up now.
+// catch-all, as the control plane answers it (#1704). down holds addresses that cannot be looked up now, suspended the
+// tenants that are suspended (#1776).
 type catchAllResolver struct {
 	*resolver
-	down map[string]bool
+	down      map[string]bool
+	suspended map[string]bool
 }
 
 func (r catchAllResolver) ResolveCatchAll(rcpt string) (store.Mailbox, bool, bool, error) {
@@ -30,17 +32,20 @@ func (r catchAllResolver) ResolveCatchAll(rcpt string) (store.Mailbox, bool, boo
 		return store.Mailbox{}, false, false, errors.New("the control plane is away")
 	}
 	if mb, ok := r.resolver.Resolve(rcpt); ok {
-		return mb, false, true, nil
+		return mb, false, !r.suspended[mb.Tenant], nil
 	}
 	if strings.HasSuffix(rcpt, "@post.example.com") {
-		return one, true, true, nil
+		return one, true, !r.suspended[one.Tenant], nil
 	}
 	return store.Mailbox{}, false, false, nil
 }
 
 func (r catchAllResolver) Resolve(rcpt string) (store.Mailbox, bool) {
 	mb, _, ok, _ := r.ResolveCatchAll(rcpt)
-	return mb, ok
+	if !ok {
+		return store.Mailbox{}, false
+	}
+	return mb, true
 }
 
 func (r catchAllResolver) MailboxAddress(rcpt string) string {
@@ -61,7 +66,7 @@ func catching(t *testing.T) (*env, catchAllResolver) {
 	e.res.set("hello@example.com", one)
 	e.res.set("hi@example.com", one)
 	e.res.set("three@example.com", three)
-	r := catchAllResolver{resolver: e.res, down: map[string]bool{}}
+	r := catchAllResolver{resolver: e.res, down: map[string]bool{}, suspended: map[string]bool{}}
 	e.rewire = func() {
 		var err error
 		if e.agent, err = New(e.spool, e.store, r, "mx.example.com", e.logger); err != nil {

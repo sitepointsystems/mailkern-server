@@ -48,8 +48,8 @@ const (
 	// the mailbox was erased after the message was accepted for it).
 	Discarded = "discarded"
 	// Bounced is a copy that waited past its deadline in the spool and will not be delivered (#1547): Tenant and
-	// mailbox when it has one, status (5.2.2 or 5.1.1), reason (mailbox_full, unknown_recipient), sent (local,
-	// outbound or none) and why when none.
+	// mailbox when it has one, status (5.2.2, 5.1.1 or 5.2.1), reason (mailbox_full, unknown_recipient,
+	// tenant_suspended, #1776), sent (local, outbound or none) and why when none.
 	Bounced = "bounced"
 	// FlaggedSpam and FlaggedHam are a user's Junk and Not-junk actions (M6.2, the learning filter's training
 	// signal): Tenant, mailbox, from, to, via, protocol, and message_trace_id when the action's trace is not the
