@@ -50,7 +50,7 @@ type WebSession struct {
 	Mailbox   Mailbox
 }
 
-// WebClient is what mk-mail tells the control plane about the client that signs in or checks (#1648): the platform of
+// WebClient is what mk-mail tells the control plane about the client that signs in (#1648): the platform of
 // a Mailkern app's MailkernApp/<platform> user agent marker ("" for a browser), and the device name the app gave.
 type WebClient struct {
 	Platform   string
@@ -118,14 +118,14 @@ type wireSessionListed struct {
 // maxListedSessions: 20 devices and 20 browser sessions a mailbox.
 const maxListedSessions = 40
 
-// webClientFields are the sign-in's and the check's client fields: none for a browser, so an answer to a browser is
-// exactly what it was before #1648.
-func webClientFields(cl WebClient, withName bool) map[string]string {
+// webClientFields are the sign-in's client fields: none for a browser, so an answer to a browser is exactly what it
+// was before #1648. A check sends none (#1774).
+func webClientFields(cl WebClient) map[string]string {
 	if !PlatformForm.MatchString(cl.Platform) {
 		return nil
 	}
 	m := map[string]string{"platform": cl.Platform}
-	if name := cleanDeviceName(cl.DeviceName); withName && name != "" {
+	if name := cleanDeviceName(cl.DeviceName); name != "" {
 		m["device_name"] = name
 	}
 	return m
@@ -172,7 +172,7 @@ func (c *Client) WebSignIn(ctx context.Context, username, password, remoteIP str
 		return "", WebSession{}, ErrBadLogin
 	}
 	fields := map[string]string{"username": username, "password": password, "remote_ip": remoteIP}
-	for k, v := range webClientFields(cl, true) {
+	for k, v := range webClientFields(cl) {
 		fields[k] = v
 	}
 	body, _ := json.Marshal(fields)
@@ -195,9 +195,9 @@ func (c *Client) WebSignIn(ctx context.Context, username, password, remoteIP str
 }
 
 // WebCheck gives the live session of a token and its mailbox: ErrNoSession when there is none, *Refused while the
-// mailbox may not log in. A live browser session checked by a Mailkern app (cl.Platform) becomes a device session.
-func (c *Client) WebCheck(ctx context.Context, token string, cl WebClient) (WebSession, error) {
-	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/check", token, webClientFields(cl, false))
+// mailbox may not log in. Only the token is sent: what the client says it is counts at the sign-in alone (#1774).
+func (c *Client) WebCheck(ctx context.Context, token string) (WebSession, error) {
+	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/check", token, nil)
 	switch {
 	case err != nil:
 		return WebSession{}, err

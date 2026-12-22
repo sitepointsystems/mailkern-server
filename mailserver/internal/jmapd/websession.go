@@ -99,8 +99,8 @@ type WebSession struct {
 	Account   Account
 }
 
-// WebClient is the client that signs in or is checked (#1648): Platform from a Mailkern app's user agent marker
-// (AppMarker + "/" + platform), "" for a browser; DeviceName what the app calls the device, at sign-in only.
+// WebClient is the client that signs in (#1648): Platform from a Mailkern app's user agent marker (AppMarker + "/" +
+// platform), "" for a browser; DeviceName what the app calls the device.
 type WebClient struct {
 	Platform   string
 	DeviceName string
@@ -125,8 +125,9 @@ const DeviceCookieAge = 400 * 24 * time.Hour
 
 var appMarkerForm = regexp.MustCompile(`(?:^|[\s(;])` + AppMarker + `/([a-z][a-z0-9-]{0,15})(?:$|[\s);])`)
 
-// appPlatform is the platform of the request's MailkernApp/<platform> marker, "" without one. The marker can be copied
-// by a browser, but only after the right password and only for that person's own session.
+// appPlatform is the platform of the request's MailkernApp/<platform> marker, "" without one. Any client can write the
+// marker, so it is read only at the sign-in, where the password proves the person. It is never read together with a
+// cookie: a stolen browser session could then be made one that never ends (#1774).
 func appPlatform(r *http.Request) string {
 	ua := r.Header.Get("User-Agent")
 	if len(ua) > 1024 {
@@ -150,7 +151,8 @@ type AppPassword struct {
 // answers are ErrBadLogin, *Refused, ErrNoSession, ErrNotFound, *FieldError; anything else counts as unavailable.
 type WebSessions interface {
 	SignIn(ctx context.Context, username, password string, remote netip.Addr, client WebClient) (token string, s WebSession, err error)
-	Check(ctx context.Context, token string, client WebClient) (WebSession, error)
+	// Check is given the token only: a check never changes what kind of session it is (#1774).
+	Check(ctx context.Context, token string) (WebSession, error)
 	SignOut(ctx context.Context, token string) error
 	// Sessions lists the mailbox's live sessions (#1648); EndSession signs one out, ErrNotFound for any other id.
 	Sessions(ctx context.Context, token string) ([]SessionListed, error)
@@ -275,7 +277,7 @@ func (s *Server) liveSession(w http.ResponseWriter, r *http.Request, token strin
 		return sess, true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
-	sess, err := s.web.Check(ctx, token, WebClient{Platform: appPlatform(r)})
+	sess, err := s.web.Check(ctx, token)
 	cancel()
 	var refused *Refused
 	switch {

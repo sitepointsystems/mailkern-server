@@ -20,10 +20,10 @@ use Mailkern\Tenants\Tenant;
 use Mailkern\Tests\Support\AppTestCase;
 
 /**
- * The Mailkern apps stay signed in (work item #1648, plan #1647 S1): a session signed in or checked with an app's
- * platform is a device session, which time never ends; devices are counted apart from browser sessions; the owner
- * lists and signs out sessions, a tenant member or operator signs a mailbox's devices out; a password change still
- * ends them.
+ * The Mailkern apps stay signed in (work item #1648, plan #1647 S1): a session signed in with an app's platform is a
+ * device session, which time never ends; a browser session never becomes one (#1774); devices are counted apart from
+ * browser sessions; the owner lists and signs out sessions, a tenant member or operator signs a mailbox's devices out;
+ * a password change still ends them.
  */
 final class DeviceSessionsTest extends AppTestCase
 {
@@ -107,26 +107,52 @@ final class DeviceSessionsTest extends AppTestCase
         self::assertSame(1, (int) $this->db->value("SELECT COUNT(*) FROM mailbox_web_sessions WHERE kind = 'device' AND platform = 'ios' AND device_name = 'Lisa’s iPhone'"));
     }
 
-    public function testALiveBrowserSessionCheckedByAnAppBecomesADeviceSession(): void
+    /** #1774: any client can write an app's marker, so a stolen browser cookie must not get a session without an end. */
+    public function testALiveBrowserSessionCheckedByAnAppStaysABrowserSession(): void
     {
         $this->setUpMailbox();
-        $token = $this->token($this->webSignIn());
+        $signIn = $this->webSignIn();
+        $token = $this->token($signIn);
+        $end = $signIn->data()['session']['expires_at'];
+
+        // checked by an app every 11 hours: never idle, and still a browser session with the end of its sign-in
+        for ($hours = 11; $hours < 14 * 24; $hours += 11) {
+            $this->clock->advance('PT11H');
+            $check = $this->check($token, 'android');
+            self::assertSame(200, $check->status, "after $hours hours");
+            self::assertSame(['browser', $end, MailboxWebSessions::IDLE_SECONDS], [$check->data()['session']['kind'], $check->data()['session']['expires_at'], $check->data()['session']['idle_seconds']]);
+        }
         $this->clock->advance('PT11H');
-        $check = $this->check($token, 'android');
-        self::assertSame(200, $check->status);
-        self::assertSame('device', $check->data()['session']['kind']);
-        $this->clock->advance('P20D');
-        self::assertSame(200, $this->check($token)->status, 'no idle or absolute end from then on');
+        self::assertSame(401, $this->check($token, 'android')->status, 'ended 14 days after its sign-in, however much an app checked it');
 
-        // one that already ended is not brought back
-        $ended = $this->token($this->webSignIn());
+        // 12 hours idle ends it too
+        $idle = $this->token($this->webSignIn());
+        self::assertSame(200, $this->check($idle, 'android')->status);
         $this->clock->advance('PT13H');
-        self::assertSame(401, $this->check($ended, 'android')->status);
+        self::assertSame(401, $this->check($idle, 'android')->status);
+        self::assertSame(0, (int) $this->db->value("SELECT COUNT(*) FROM mailbox_web_sessions WHERE kind = 'device'"));
+        self::assertSame(0, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'mailbox.web_session_became_device'"));
 
-        // a platform not in the marker's form is no platform
+        // a platform not in the marker's form is refused, as before
         $browser = $this->token($this->webSignIn());
         self::assertSame(422, $this->check($browser, 'iOS App')->status);
         self::assertSame('browser', $this->check($browser)->data()['session']['kind']);
+    }
+
+    /** #1774: an app that was signed in before it had the marker is asked for the password once, and then stays signed in. */
+    public function testAnAppWhoseBrowserSessionEndedSignsInOnceAndIsADevice(): void
+    {
+        $this->setUpMailbox();
+        $old = $this->token($this->webSignIn());
+        $this->clock->advance('PT13H');
+        self::assertSame(401, $this->check($old, 'windows')->status);
+
+        $signIn = $this->webSignIn(['platform' => 'windows']);
+        self::assertSame('device', $signIn->data()['session']['kind']);
+        $device = $this->token($signIn);
+        $this->clock->advance('P20D');
+        self::assertSame(200, $this->check($device)->status);
+        self::assertSame(401, $this->check($old, 'windows')->status, 'the old one stays ended');
     }
 
     public function testDevicesAndBrowsersAreCountedApart(): void

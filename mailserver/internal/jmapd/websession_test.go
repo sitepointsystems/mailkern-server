@@ -29,8 +29,8 @@ type fakeWeb struct {
 	checks   int
 	apps     []AppPassword
 	now      func() time.Time
-	// the client of the last sign-in and the last check (#1648)
-	signInClient, checkClient WebClient
+	// the client of the last sign-in (#1648)
+	signInClient WebClient
 }
 
 const appPasswordOne = "abcd-efgh-ijkm-npqr-stuv"
@@ -75,18 +75,13 @@ func (f *fakeWeb) SignIn(_ context.Context, username, password string, _ netip.A
 	return "", WebSession{}, ErrBadLogin
 }
 
-func (f *fakeWeb) Check(_ context.Context, token string, client WebClient) (WebSession, error) {
+func (f *fakeWeb) Check(_ context.Context, token string) (WebSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.checks++
-	f.checkClient = client
 	s, ok := f.sessions[token]
 	if !ok {
 		return WebSession{}, ErrNoSession
-	}
-	if !s.Device && client.Platform != "" { // a live browser session checked by an app becomes a device session
-		s = f.device(s)
-		f.sessions[token] = s
 	}
 	return s, nil
 }

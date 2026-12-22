@@ -4,6 +4,12 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
+**A browser session cannot become a device session** (this pull request, work item #1774; [MAILSERVER.md](MAILSERVER.md), "Only the password makes a device session").
+- **The hole:** a live browser session became a device session, without an end, when a request said it came from an app. Only the User-Agent said so, so a stolen browser cookie could be made to last. It came with #1648 and was never released.
+- **Now:** only signing in with the mailbox's password makes a device session. A check never changes a session, and mk-mail no longer sends the platform with it.
+- **Who notices:** an app that was signed in before it had the app marker asks for the password once, when its browser session ends.
+- **Migration 0069** signs out once the sessions that were already converted, by the audit log. It changes no table; its rollback brings nothing back. **Deploy in either order.**
+
 **The notes in the Microsoft 365 import** (this pull request, work item #1770, slice S2b and the notes' part of S4 of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "Notes from the Microsoft 365 import").
 - **The notes:** Outlook's sticky notes come into Notes with their text, categories and dates. A second run adds nothing, and a note changed at Microsoft replaces the one here, also one edited here.
 - **The tick:** Notes under Calendar on the import page, on when it opens; `notes` in `brings` over the API and MCP. The sign-in then asks `ShortNotes.Read`; an import without the notes asks nothing new.
