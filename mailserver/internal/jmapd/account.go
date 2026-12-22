@@ -37,7 +37,8 @@ type accountView struct {
 	NewPassword  string
 	Notice       string
 	Error        string
-	FieldError   string
+	FieldError   string // at the password form
+	CreateError  string // at the form that makes an app password
 	Unavailable  bool
 }
 
@@ -119,6 +120,8 @@ var accountTemplate = template.Must(template.New("account").Funcs(template.FuncM
 <form method="post" action="/jmap/account/app-passwords">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Name of the program or device <input type="text" name="name" required maxlength="100"></label>
+<label>Current password <input type="password" name="current_password" autocomplete="current-password" required maxlength="1024"></label>
+{{if .CreateError}}<p class="error" role="alert">{{.CreateError}}</p>{{end}}
 <button type="submit">Make an app password</button>
 </form>
 </section>
@@ -330,21 +333,18 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, token s
 		return
 	}
 	if _, err := s.changePassword(r, token, sess, current, next); err != nil {
-		s.accountCallError(w, r, token, sess, err, true)
+		s.accountCallError(w, r, token, sess, err, func(msg string) accountView { return accountView{FieldError: msg} })
 		return
 	}
 	s.redirect(w, r, "/jmap/account?m=password")
 }
 
 func (s *Server) accountCreate(w http.ResponseWriter, r *http.Request, token string, sess WebSession) {
-	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
-	made, password, err := s.web.CreateAppPassword(ctx, token, r.PostForm.Get("name"))
-	cancel()
+	made, password, err := s.createAppPassword(r, token, sess, r.PostForm.Get("current_password"), r.PostForm.Get("name"))
 	if err != nil {
-		s.accountCallError(w, r, token, sess, err, false)
+		s.accountCallError(w, r, token, sess, err, func(msg string) accountView { return accountView{CreateError: msg} })
 		return
 	}
-	s.log.Info("jmap web app password made", "account", sess.Account.Address, "app_password", made.ID)
 	// shown once, on this answer, never through a redirect
 	s.signedInPage(w, r, http.StatusOK, token, sess, accountView{NewName: made.Name, NewPassword: password})
 }
@@ -355,15 +355,16 @@ func (s *Server) accountRevoke(w http.ResponseWriter, r *http.Request, token str
 	err := s.web.RevokeAppPassword(ctx, token, id)
 	cancel()
 	if err != nil {
-		s.accountCallError(w, r, token, sess, err, false)
+		s.accountCallError(w, r, token, sess, err, func(msg string) accountView { return accountView{Error: msg} })
 		return
 	}
 	s.log.Info("jmap web app password revoked", "account", sess.Account.Address, "app_password", id)
 	s.redirect(w, r, "/jmap/account?m=revoked")
 }
 
-// accountCallError shows a refused or failed call on the page; inPassword puts a field error under the password form.
-func (s *Server) accountCallError(w http.ResponseWriter, r *http.Request, token string, sess WebSession, err error, inPassword bool) {
+// accountCallError shows a refused or failed call on the page; at places the message of a field error: at the form
+// it is about, or at the top.
+func (s *Server) accountCallError(w http.ResponseWriter, r *http.Request, token string, sess WebSession, err error, at func(msg string) accountView) {
 	var fe *FieldError
 	var refused *Refused
 	switch {
@@ -378,11 +379,7 @@ func (s *Server) accountCallError(w http.ResponseWriter, r *http.Request, token 
 		if msg == "" {
 			msg = "That is not valid here."
 		}
-		v := accountView{Error: msg}
-		if inPassword {
-			v = accountView{FieldError: msg}
-		}
-		s.signedInPage(w, r, status, token, sess, v)
+		s.signedInPage(w, r, status, token, sess, at(msg))
 	case errors.Is(err, ErrNoSession):
 		s.webCache.drop(token)
 		clearSessionCookie(w)

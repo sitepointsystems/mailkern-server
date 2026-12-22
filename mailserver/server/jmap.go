@@ -233,8 +233,8 @@ func (c controlPlaneWebSessions) AppPasswords(ctx context.Context, token string)
 	return out, nil
 }
 
-func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, name string) (jmapd.AppPassword, string, error) {
-	a, password, err := c.client.WebCreateAppPassword(ctx, token, name)
+func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, current, name string) (jmapd.AppPassword, string, error) {
+	a, password, err := c.client.WebCreateAppPassword(ctx, token, current, name)
 	if err != nil {
 		return jmapd.AppPassword{}, "", webErr(err)
 	}

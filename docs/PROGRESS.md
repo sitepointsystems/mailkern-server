@@ -10,7 +10,13 @@ Short and true. Updated by every pull request.
 - **Who notices:** an app that was signed in before it had the app marker asks for the password once, when its browser session ends.
 - **Migration 0069** signs out once the sessions that were already converted, by the audit log. It changes no table; its rollback brings nothing back. **Deploy in either order.**
 
-**The notes in the Microsoft 365 import** (this pull request, work item #1770, slice S2b and the notes' part of S4 of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "Notes from the Microsoft 365 import").
+**A new app password asks for the current password** (PR 45, work item #1778; [MAILSERVER.md](MAILSERVER.md), "Security review" of the browser sign-in).
+- **The hole:** whoever held a live web session could make an app password, which has no end date and outlives the session and a password change.
+- **Now:** the account page's form and `POST /jmap/auth/app-passwords` ask for the mailbox's current password. An app password does not count, and a wrong one counts as a failed login. Listing and revoking are unchanged.
+- **Not changed:** app passwords made before this keep working, also after a password change; the dashboard's own way to make them is as it was.
+- **No migration. Deploy `mk-mail`, then the control plane, straight after each other.** Either order is safe: in between, making an app password on the web is refused.
+
+**The notes in the Microsoft 365 import** (PR 40, work item #1770, slice S2b and the notes' part of S4 of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "Notes from the Microsoft 365 import").
 - **The notes:** Outlook's sticky notes come into Notes with their text, categories and dates. A second run adds nothing, and a note changed at Microsoft replaces the one here, also one edited here.
 - **The tick:** Notes under Calendar on the import page, on when it opens; `notes` in `brings` over the API and MCP. The sign-in then asks `ShortNotes.Read`; an import without the notes asks nothing new.
 - **The report:** `progress.notes`, in words on the page. Colours are not brought (Microsoft does not give them), nor are pictures, which are counted.

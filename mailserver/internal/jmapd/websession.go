@@ -46,7 +46,7 @@ import (
 //     cookie sent with a sign-in is replaced.
 //   - Brute force. The sign-in counts with the same failure counts as HTTP Basic, per source and per address, waits
 //     the same delays and refuses a source over its limit with 429. A wrong current password on the password change
-//     counts the same.
+//     or on a new app password (#1778) counts the same.
 //   - Logging. Neither a password nor a token is ever logged; a failed sign-in logs only the source address.
 //   - A live session is remembered here for at most a minute (under an HMAC of the token), so the control plane is
 //     asked about it at most once a minute; a session ended elsewhere (a password changed by an administrator, the
@@ -159,7 +159,9 @@ type WebSessions interface {
 	EndSession(ctx context.Context, token, id string) error
 	ChangePassword(ctx context.Context, token, current, next string) (ended int, err error)
 	AppPasswords(ctx context.Context, token string) ([]AppPassword, error)
-	CreateAppPassword(ctx context.Context, token, name string) (AppPassword, string, error)
+	// CreateAppPassword asks the current password again (#1778): a *FieldError on "current_password" has the code
+	// "wrong" only when the password really is.
+	CreateAppPassword(ctx context.Context, token, current, name string) (AppPassword, string, error)
 	RevokeAppPassword(ctx context.Context, token, id string) error
 }
 
@@ -581,10 +583,8 @@ func (s *Server) changePassword(r *http.Request, token string, sess WebSession, 
 	remote := clientAddr(r)
 	key, hasKey := sourceKey(remote)
 	name := s.names.sum(strings.ToLower(sess.Account.Address))
-	if (hasKey && s.sources.over(key, s.now())) || s.accounts.over(name, s.now()) {
-		s.counts.add(CountLoginsBlocked)
-		s.sleep(r.Context(), s.cfg.AuthFailureDelay)
-		return 0, &FieldError{Field: "current_password", Code: "too_many", Message: "Too many wrong passwords. Try again later."}
+	if err := s.tooManyWrong(r, key, hasKey, name); err != nil {
+		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
 	ended, err := s.web.ChangePassword(ctx, token, current, next)
@@ -602,6 +602,45 @@ func (s *Server) changePassword(r *http.Request, token string, sess WebSession, 
 	return ended, err
 }
 
+// tooManyWrong refuses a call that asks for the current password while the source or the address is over its limit of
+// failed logins, before the password is looked at.
+func (s *Server) tooManyWrong(r *http.Request, key netip.Prefix, hasKey bool, name [sha256.Size]byte) error {
+	if (hasKey && s.sources.over(key, s.now())) || s.accounts.over(name, s.now()) {
+		s.counts.add(CountLoginsBlocked)
+		s.sleep(r.Context(), s.cfg.AuthFailureDelay)
+		return &FieldError{Field: "current_password", Code: "too_many", Message: "Too many wrong passwords. Try again later."}
+	}
+	return nil
+}
+
+// createAppPassword asks the control plane, with the current password (#1778). A wrong one counts as a failed login of
+// the address, as on a password change. None given, or a control plane of another version that refuses the field, does
+// not count: neither is a try at the password.
+func (s *Server) createAppPassword(r *http.Request, token string, sess WebSession, current, label string) (AppPassword, string, error) {
+	if current == "" {
+		return AppPassword{}, "", &FieldError{Field: "current_password", Code: "required", Message: "Give your current password."}
+	}
+	remote := clientAddr(r)
+	key, hasKey := sourceKey(remote)
+	name := s.names.sum(strings.ToLower(sess.Account.Address))
+	if err := s.tooManyWrong(r, key, hasKey, name); err != nil {
+		return AppPassword{}, "", err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
+	made, password, err := s.web.CreateAppPassword(ctx, token, current, label)
+	cancel()
+	var fe *FieldError
+	if errors.As(err, &fe) && fe.Field == "current_password" && fe.Code == "wrong" {
+		s.counts.add(CountWebSignInsFailed)
+		s.log.Info("jmap web app password: wrong current password", "remote_ip", addrString(remote), "account", sess.Account.Address)
+		s.failed(r, key, hasKey, name)
+	}
+	if err == nil {
+		s.log.Info("jmap web app password made", "account", sess.Account.Address, "app_password", made.ID)
+	}
+	return made, password, err
+}
+
 // authAppPasswords: GET /jmap/auth/app-passwords.
 func (s *Server) authAppPasswords(w http.ResponseWriter, r *http.Request, token string, _ WebSession) {
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
@@ -617,22 +656,21 @@ func (s *Server) authAppPasswords(w http.ResponseWriter, r *http.Request, token 
 	s.writeJSON(w, http.StatusOK, map[string]any{"appPasswords": list})
 }
 
-// authCreateAppPassword: POST /jmap/auth/app-passwords {"name"}. The password is in this answer only.
+// authCreateAppPassword: POST /jmap/auth/app-passwords {"currentPassword", "name"}. The new password is in this
+// answer only.
 func (s *Server) authCreateAppPassword(w http.ResponseWriter, r *http.Request, token string, sess WebSession) {
 	var in struct {
-		Name string `json:"name"`
+		Current string `json:"currentPassword"`
+		Name    string `json:"name"`
 	}
 	if !s.webJSON(w, r, &in) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
-	made, password, err := s.web.CreateAppPassword(ctx, token, in.Name)
-	cancel()
+	made, password, err := s.createAppPassword(r, token, sess, in.Current, in.Name)
 	if err != nil {
 		s.webCallError(w, err)
 		return
 	}
-	s.log.Info("jmap web app password made", "account", sess.Account.Address, "app_password", made.ID)
 	s.writeJSON(w, http.StatusCreated, map[string]any{"appPassword": made, "password": password})
 }
 

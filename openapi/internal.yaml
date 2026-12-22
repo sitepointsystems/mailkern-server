@@ -564,7 +564,9 @@ paths:
       summary: Make an app password for the session's mailbox
       description: |
         #687. As `mailbox_app_passwords.create` in the public API: a name of 1 to 100 characters, at most 10 a mailbox
-        (409 `limit_reached`). The password is in this answer only.
+        (409 `limit_reached`). The password is in this answer only. The current password is asked again before anything is
+        made (#1778): 422 with `/current_password` `wrong` when it is not the mailbox's own password, also for an app
+        password (mk-mail counts that as a failed login).
       x-mailkern-access: service
       requestBody:
         required: true
@@ -573,9 +575,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [token, name]
+              required: [token, current_password, name]
               properties:
                 token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                current_password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
                 name: { type: string, minLength: 1, maxLength: 400 }
       responses:
         '201':

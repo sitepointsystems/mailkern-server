@@ -133,7 +133,7 @@ final class InternalApi
                 'app_passwords' => array_map(self::webAppPassword(...), $this->webSessions->appPasswords((string) $b->token)),
             ])),
             'internalWebAppPasswordCreate' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebAppPasswordCreate', function (\stdClass $b): Response {
-                $made = $this->webSessions->createAppPassword((string) $b->token, ['name' => (string) $b->name]);
+                $made = $this->webSessions->createAppPassword((string) $b->token, (string) $b->current_password, ['name' => (string) $b->name]);
                 return Response::json(201, ['app_password' => self::webAppPassword($made['app_password']), 'password' => $made['password']]);
             }),
             'internalImportProgress' => fn (Request $r, array $p): Response => $this->web($r, 'internalImportProgress', fn (\stdClass $b): Response => Response::json(200, $this->imports->reportProgress((string) $p['id'], [
