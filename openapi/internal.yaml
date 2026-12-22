@@ -445,7 +445,8 @@ paths:
         #687. mk-mail checks a cookie's token and caches the answer for at most 60 seconds. 401 when the session is
         unknown or ended (a browser session 12 hours idle or 14 days old; any session signed out, the password changed,
         the mailbox deleted); 403 with the login's codes while the mailbox may not log in (the session stays). #1648: a
-        device session never ends by time; a live browser session checked with a `platform` becomes a device session.
+        device session never ends by time. #1774: a check never changes a session's kind or its end; only a sign-in with
+        the password makes a device session.
       x-mailkern-access: service
       requestBody:
         required: true
@@ -457,7 +458,10 @@ paths:
               required: [token]
               properties:
                 token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
-                platform: { type: string, pattern: '^[a-z][a-z0-9-]{0,15}$' }
+                platform:
+                  type: string
+                  pattern: '^[a-z][a-z0-9-]{0,15}$'
+                  description: '#1774. Accepted and ignored: an mk-mail from before #1774 sends it, a newer one does not.'
       responses:
         '200':
           description: The session is live.

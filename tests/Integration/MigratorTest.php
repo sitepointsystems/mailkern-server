@@ -258,6 +258,62 @@ final class MigratorTest extends TestCase
         self::assertSame(['one@example.com', null, 0], $forward());
     }
 
+    /**
+     * #1774: 0069 signs out exactly the sessions the audit log says were converted. A device that signed in with the
+     * password, a browser session and another mailbox's sessions stay. Its rollback brings nothing back.
+     */
+    public function testTheConvertedDeviceSessionsMigrationAndItsRollback(): void
+    {
+        $name = '0069_end_converted_device_sessions';
+        $file = "$this->dir/$name.sql";
+        $sql = (string) file_get_contents($file);
+        foreach (glob($this->dir . '/*.sql') ?: [] as $later) {
+            if (basename($later) >= "$name.sql") {
+                unlink($later);
+            }
+        }
+        $migrator = new Migrator($this->db, $this->dir);
+        $migrator->migrate();
+
+        $by = "NOW(3), 'system', 'system', NOW(3)";
+        $this->db->execute("INSERT INTO tenants (id, public_id, name, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'tnt_1', 'Acme', $by)");
+        $this->db->execute("INSERT INTO mail_domains (id, public_id, tenant_id, domain, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'mdm_1', 1, 'example.com', $by)");
+        foreach ([1 => 'one', 2 => 'two'] as $id => $local) {
+            $this->db->execute("INSERT INTO mailboxes (id, public_id, tenant_id, mail_domain_id, local_part, address, store_id, password_hash, password_changed_at, created_at, created_by_type, created_by_label, updated_at)"
+                . " VALUES ($id, 'mbx_$id', 1, 1, '$local', '$local@example.com', 'store-$id', 'x', NOW(3), $by)");
+        }
+        $session = function (string $id, int $mailbox, string $kind): void {
+            $this->db->execute("INSERT INTO mailbox_web_sessions (public_id, tenant_id, mailbox_id, token_hash, kind, platform, created_at, last_seen_at, expires_at) VALUES (?, 1, ?, ?, ?, ?, NOW(3), NOW(3), '9999-12-31 23:59:59.000')",
+                [$id, $mailbox, hash('sha256', $id), $kind, $kind === 'device' ? 'ios' : null]);
+        };
+        $audit = function (string $action, string $session): void {
+            $this->db->execute("INSERT INTO audit_events (public_id, tenant_id, actor_type, actor_label, action, target_type, target_public_id, detail, created_at) VALUES (?, 1, 'mailbox', 'one@example.com', ?, 'mailbox', 'mbx_1', ?, NOW(3))",
+                ['aud_' . bin2hex(random_bytes(6)), $action, json_encode(['session' => $session, 'platform' => 'ios'], JSON_THROW_ON_ERROR)]);
+        };
+        $session('wss_converted', 1, 'device');
+        $audit('mailbox.web_signed_in', 'wss_converted');
+        $audit('mailbox.web_session_became_device', 'wss_converted');
+        $audit('mailbox.web_session_became_device', 'wss_gone_already');
+        $session('wss_password', 1, 'device');
+        $audit('mailbox.web_signed_in', 'wss_password');
+        $session('wss_browser', 1, 'browser');
+        $audit('mailbox.web_signed_in', 'wss_browser');
+        $session('wss_other_device', 2, 'device');
+        $session('wss_other_browser', 2, 'browser');
+        $left = fn (): array => array_map('strval', $this->db->column('SELECT public_id FROM mailbox_web_sessions ORDER BY id'));
+        $stay = ['wss_password', 'wss_browser', 'wss_other_device', 'wss_other_browser'];
+
+        file_put_contents($file, $sql);
+        self::assertSame([$name], $migrator->migrate());
+        self::assertSame($stay, $left());
+        self::assertSame(2, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'mailbox.web_session_became_device'"), 'the audit log stays');
+
+        $this->rollBack($name);
+        self::assertSame($stay, $left(), 'the rollback brings nothing back and removes nothing');
+        self::assertSame([$name], $migrator->migrate());
+        self::assertSame($stay, $left());
+    }
+
     /** Run the rollback file as the mariadb client would. */
     private function rollBack(string $name): void
     {

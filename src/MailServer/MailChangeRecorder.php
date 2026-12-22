@@ -94,7 +94,6 @@ final class MailChangeRecorder
         'mailbox.extension_device_removed' => 'mk-mail made the change itself, when the control plane asked it',
         'mailbox.setup_profile_link_created' => 'a link to a setup profile changes no answer to mk-mail',
         'mailbox.web_signed_in' => 'a browser sign-in changes no answer to mk-mail',
-        'mailbox.web_session_became_device' => 'mk-mail asks for each session at its check, so nothing it keeps is stale',
         'mailbox.web_session_ended' => 'mk-mail asks for each session at its check, so nothing it keeps is stale',
         'mailbox.devices_signed_out' => 'mk-mail asks for each session at its check, so nothing it keeps is stale',
         'mailbox.store_erased' => 'mk-mail reported this itself',

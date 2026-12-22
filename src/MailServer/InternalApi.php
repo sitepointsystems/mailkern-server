@@ -110,7 +110,8 @@ final class InternalApi
                 return Response::json(201, ['token' => $in['token'], 'session' => $in['session'], 'mailbox' => $in['mailbox']->toInternal()]);
             }),
             'internalWebSessionCheck' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSessionCheck', function (\stdClass $b): Response {
-                $s = $this->webSessions->check((string) $b->token, isset($b->platform) ? (string) $b->platform : null);
+                // an mk-mail from before #1774 still sends a platform: accepted and ignored
+                $s = $this->webSessions->check((string) $b->token);
                 return Response::json(200, ['session' => $s['session'], 'mailbox' => $s['mailbox']->toInternal()]);
             }),
             // the webmail's "Signed-in devices" (#1648)

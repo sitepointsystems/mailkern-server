@@ -4,7 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
-**A new app password asks for the current password** (this pull request, work item #1778; [MAILSERVER.md](MAILSERVER.md), "Security review" of the browser sign-in).
+**A browser session cannot become a device session** (this pull request, work item #1774; [MAILSERVER.md](MAILSERVER.md), "Only the password makes a device session").
+- **The hole:** a live browser session became a device session, without an end, when a request said it came from an app. Only the User-Agent said so, so a stolen browser cookie could be made to last. It came with #1648 and was never released.
+- **Now:** only signing in with the mailbox's password makes a device session. A check never changes a session, and mk-mail no longer sends the platform with it.
+- **Who notices:** an app that was signed in before it had the app marker asks for the password once, when its browser session ends.
+- **Migration 0069** signs out once the sessions that were already converted, by the audit log. It changes no table; its rollback brings nothing back. **Deploy in either order.**
+
+**A new app password asks for the current password** (PR 45, work item #1778; [MAILSERVER.md](MAILSERVER.md), "Security review" of the browser sign-in).
 - **The hole:** whoever held a live web session could make an app password, which has no end date and outlives the session and a password change.
 - **Now:** the account page's form and `POST /jmap/auth/app-passwords` ask for the mailbox's current password. An app password does not count, and a wrong one counts as a failed login. Listing and revoking are unchanged.
 - **Not changed:** app passwords made before this keep working, also after a password change; the dashboard's own way to make them is as it was.

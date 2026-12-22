@@ -28,9 +28,10 @@ use Mailkern\Tenants\TenantRepository;
  *   not reach the page where the password is changed), and needs JMAP allowed for the mailbox, the tenant active and
  *   the mailbox not paused: what a JMAP login needs. The token is 32 bytes from the CSPRNG, made here at every
  *   sign-in (never taken from the client, so a session cannot be fixed in advance). Only its SHA-256 is stored.
- * - **Two kinds.** A session signed in, or checked, by a Mailkern app (mk-mail passes the platform of its user agent's
- *   `MailkernApp/<platform>` marker) is a *device* session; every other one is a *browser* session. A browser session
- *   that an app checks becomes a device session then, so an app updated while signed in stays signed in.
+ * - **Two kinds.** A session signed in by a Mailkern app (mk-mail passes the platform of its user agent's
+ *   `MailkernApp/<platform>` marker) is a *device* session; every other one is a *browser* session. The kind is set at
+ *   the sign-in and never changes: any client can write the marker, so it is believed only together with the password,
+ *   never together with a session's token (#1774).
  * - **A browser session ends** after 12 hours without use, 14 days after the sign-in, at sign-out, when the mailbox's
  *   password changes (by its owner: every other session; by a tenant member or an operator: all of them), and with the
  *   mailbox. **A device session never ends by time**: it ends at sign-out, when it is signed out from the owner's
@@ -89,7 +90,7 @@ final class MailboxWebSessions
         $expires = $kind === self::BROWSER ? $now->modify('+' . self::MAX_SECONDS . ' seconds') : null;
         $this->db->transaction(function () use ($mailbox, $token, $now, $publicId, $kind, $platform, $deviceName, $expires): void {
             $this->deleteEndedOf($mailbox->id, $now);
-            $this->makeRoom($mailbox->id, $kind, null);
+            $this->makeRoom($mailbox->id, $kind);
             $this->db->insert('mailbox_web_sessions', [
                 'public_id' => $publicId, 'tenant_id' => $mailbox->tenantId, 'mailbox_id' => $mailbox->id,
                 'token_hash' => hash('sha256', $token), 'kind' => $kind, 'platform' => $platform, 'device_name' => $deviceName,
@@ -103,14 +104,13 @@ final class MailboxWebSessions
 
     /**
      * The live session of a token and its mailbox. 401 when there is none (unknown, ended, or its mailbox deleted);
-     * 403 with the login's codes while the mailbox may not log in now. A live browser session checked with an app's
-     * platform becomes a device session.
+     * 403 with the login's codes while the mailbox may not log in now. A check never changes the session's kind or its
+     * end (#1774).
      *
      * @return array{session: array{id: string, kind: string, expires_at: string, idle_seconds: int}, mailbox: Mailbox, row_id: int}
      */
-    public function check(#[\SensitiveParameter] string $token, ?string $platform = null): array
+    public function check(#[\SensitiveParameter] string $token): array
     {
-        $platform = self::platform($platform);
         $now = $this->clock->now();
         $row = preg_match(self::TOKEN_PATTERN, $token) === 1 ? $this->db->row(
             "SELECT id, public_id, mailbox_id, kind, last_seen_at, expires_at FROM mailbox_web_sessions WHERE token_hash = ? AND (kind = 'device' OR (expires_at > ? AND last_seen_at > ?))",
@@ -135,9 +135,6 @@ final class MailboxWebSessions
         }
         $id = (int) $row['id'];
         $kind = (string) $row['kind'];
-        if ($kind === self::BROWSER && $platform !== null) {
-            $kind = $this->convert($mailbox, $id, (string) $row['public_id'], $platform);
-        }
         $utc = new \DateTimeZone('UTC');
         if (new \DateTimeImmutable((string) $row['last_seen_at'], $utc) <= $now->modify('-' . self::TOUCH_SECONDS . ' seconds')) {
             $this->db->execute('UPDATE mailbox_web_sessions SET last_seen_at = ? WHERE id = ?', [$this->db->format($now), $id]);
@@ -320,26 +317,14 @@ final class MailboxWebSessions
         return mb_substr($clean, 0, self::MAX_DEVICE_NAME);
     }
 
-    /** A live browser session becomes a device session; the devices are made room for first. Returns the new kind. */
-    private function convert(Mailbox $mailbox, int $id, string $publicId, string $platform): string
-    {
-        $this->db->transaction(function () use ($mailbox, $id, $publicId, $platform): void {
-            $this->makeRoom($mailbox->id, self::DEVICE, $id);
-            $this->db->execute("UPDATE mailbox_web_sessions SET kind = 'device', platform = ?, expires_at = ? WHERE id = ? AND kind = 'browser'", [$platform, self::NEVER, $id]);
-            $this->audit->record(self::owner($mailbox), $mailbox->tenantId, 'mailbox.web_session_became_device', 'mailbox', $mailbox->publicId, ['session' => $publicId, 'platform' => $platform]);
-        });
-        return self::DEVICE;
-    }
-
     /**
      * Room for one more session of a kind, in a transaction: at most MAX - 1 stay. Browser sessions keep the newest;
-     * devices keep the ones used last. $except is never ended (a session being converted).
+     * devices keep the ones used last.
      */
-    private function makeRoom(int $mailboxId, string $kind, ?int $except): void
+    private function makeRoom(int $mailboxId, string $kind): void
     {
         $order = $kind === self::DEVICE ? 'last_seen_at DESC, id DESC' : 'id DESC';
         $ids = array_map('intval', $this->db->column("SELECT id FROM mailbox_web_sessions WHERE mailbox_id = ? AND kind = ? ORDER BY $order FOR UPDATE", [$mailboxId, $kind]));
-        $ids = array_values(array_filter($ids, static fn (int $i): bool => $i !== $except));
         $max = $kind === self::DEVICE ? self::MAX_DEVICES : self::MAX_PER_MAILBOX;
         foreach (array_slice($ids, $max - 1) as $old) {
             $this->db->execute('DELETE FROM mailbox_web_sessions WHERE id = ?', [$old]);
