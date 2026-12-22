@@ -13,7 +13,7 @@ Everything `mk-mail` keeps is on its volume, mounted at `/var/lib/mailkern-mail`
 | `spool/outbound/` | mailboxes' sent mail waiting while the control plane did not answer (#1553); empty once it answers | no: transient. After a crash `mk-mail` replays it at start and hands it over; `damaged/` holds entries it could not read |
 | `spool/trace/` | the mail trace's journal before it is shipped to the control plane | no: the control plane's database holds the trace, and the host backup dumps that database |
 | `acme/` | the ACME account key and the certificate | no: it holds a private key, and a lost certificate is issued again at start |
-| `backups/` | the backup files `mk-admin backup` writes (the default `-out`) | they are the backup |
+| `backups/` | the backup files `mk-admin backup` writes (the default `-out`), and `status.json`, how the last run and the last restore check went | they are the backup |
 | `tmp/` | files being written | no |
 
 One part of `tenants/` is not in a backup: each mailbox's `search/`, its word index, which is made again from the messages.
@@ -31,6 +31,12 @@ Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB 
 - **Output.** One line per tenant:
   `backup <tenant> <file> mailboxes=… folders=… messages=… held=… bytes=… vanished=… unknown=…`.
   The exit status is 0 only when every tenant was backed up.
+- **The status (#1719).** Each run over every tenant is recorded in the store's `backups/status.json` (mode 0600), also when `-out` puts the files elsewhere: when it started and ended, whether every tenant was backed up, how many tenants there are, the size of the files written, and the store ids of the tenants that failed (the first 1,000). No address or name is in it.
+  - **A failed run** is recorded too, and the last good run is kept beside it. A run that was killed is not recorded: the last one just gets older.
+  - **A run with `-tenant`** is not recorded, because it is not a full backup.
+  - **A status that cannot be written** is a warning on stderr. The backup and its exit status stay as they were.
+  - **`mk-mail` reports it** on the internal `/healthz` under `backups`: `state` is `recorded`, `none` (nothing recorded yet) or `unreadable`, with `last_backup`, `last_good_backup`, `last_check` and `last_good_check`, and at most 20 failed ids (`failed` counts them all). A late or failed backup never changes `status` from `ok`.
+  - **It does not say** whether the host backup carried the files to the Storage Box. Mailkern cannot see that.
 - **Owner: the schedule.** A root cron line on the host, 15 minutes before each run of the host backup (which runs at 00, 06, 12 and 18):
 
   ```
@@ -98,10 +104,11 @@ A set can go to three kinds of target. A target file describes one as JSON:
 ## Checking a backup (the restore drill)
 
 ```
-docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin verify-backup -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>
+docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin verify-backup -store /var/lib/mailkern-mail -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>
 ```
 
 - **What it does:** restores the file into a scratch store, opens every mailbox, loads every folder, and checks that every indexed message has its file. It prints the report as JSON and removes the scratch store.
+- **`-store`:** the store the result is recorded in (`backups/status.json`, "The status" above): the time, passed or not, and the `missing` and `damaged` counts. The store's mail is not touched. Passed is exit status 0, so look at `missing` too. Without the flag nothing is recorded. Only the last check and the last passed one are kept, so when you check several files, look at each one's exit status.
 - **`-tmp`:** the scratch store needs room for one tenant's mail. It must sit on the volume, because the container's root filesystem is read-only.
 - **The report:**
   - `messages`: what the indexes hold.

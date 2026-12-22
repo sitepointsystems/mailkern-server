@@ -11,6 +11,13 @@ Short and true. Updated by every pull request.
 - **Tested** against a fake mail server on loopback only: 20 MiB and 8-bit text byte for byte, a second mail server, private addresses, missing or wrong TLS, every kind of answer, the retries, the limits and the erasure.
 - **No migration, no new setting.** Next: the setting in the control plane (S2), then the delivery, the trace and the docs (S3).
 
+**The mail server records and reports its backups** (this pull request, work item #1719, slice S1 of its plan; [OPERATIONS.md](OPERATIONS.md), "Backups").
+- **The record:** `mk-admin backup` over every tenant writes how it went to the store's `backups/status.json`: times, result, tenant count, size and the failed tenants' store ids. A failed run keeps the last good one beside it. A run for one tenant is not recorded.
+- **The restore check:** `verify-backup` has a new flag, `-store DIR`, for the store it records its result in. The runbook's command has it now.
+- **`/healthz`** has a `backups` part with at most 20 failed ids. A late or failed backup never changes `status`.
+- **No migration, no new setting.** The cron line stays as it is.
+- **Not yet:** the API, the operators' page and the dashboard's warning (S2).
+
 **The calendars in the Microsoft 365 import: sign-in, tick and report** (this pull request, work item #1709, slice S4a of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "The calendar's sign-in, tick and report").
 - **The tick:** Calendar beside Mail and Contacts on the import page, on when it opens; `calendar` in `brings` over the API and MCP. The sign-in then asks `Calendars.Read`, and the token's refresh asks exactly what the import signed in for. An import from before asks nothing new.
 - **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.

@@ -13,8 +13,9 @@
 //	                                a gzipped tar per tenant in DIR (default STORE/backups), the newest N kept
 //	mk-admin restore [-store DIR] FILE
 //	                                restore a tenant from a backup into a store without it, and check it
-//	mk-admin verify-backup [-tmp DIR] [-key-file FILE] FILE
-//	                                restore a backup into a scratch store, check it and remove it
+//	mk-admin verify-backup [-tmp DIR] [-key-file FILE] [-store DIR] FILE
+//	                                restore a backup into a scratch store, check it and remove it; with
+//	                                -store the result is recorded there (#1719)
 //	mk-admin backup-set [-days N] [-key-file FILE] DIR | -target-file FILE
 //	                                a backup set on a target, the sets of N days kept (#1146)
 //	mk-admin backup-sets DIR | -target-file FILE
@@ -68,7 +69,9 @@ const usage = `mk-admin: the mail server's administration tool
                                   STORE/backups; STORE default /var/lib/mailkern-mail) and keep the
                                   newest N (default 2) per tenant; safe while mk-mail runs. Each holds
                                   the tenant's mail, calendars and contacts (default STORE/calendars
-                                  and STORE/contacts; off for none)
+                                  and STORE/contacts; off for none). A run over every tenant is
+                                  recorded in STORE/backups/status.json, which mk-mail reports on
+                                  /healthz; a run for one tenant is not
   mk-admin restore [-store DIR] [-calendars DIR] [-contacts DIR] [-key-file FILE] [-erased FILE] FILE
                                   restore a tenant from a backup file into a store that does not hold
                                   it, check every mailbox, folder, calendar and address book, and
@@ -76,8 +79,10 @@ const usage = `mk-admin: the mail server's administration tool
                                   An erased tenant or mailbox is never restored (skipped_erased): by
                                   the store's tombstones, or the -erased list of bin/mailkern
                                   mail:erased-store-ids when the tombstones are lost too
-  mk-admin verify-backup [-tmp DIR] [-key-file FILE] FILE
-                                  the same into a scratch store in DIR, which is removed afterwards
+  mk-admin verify-backup [-tmp DIR] [-key-file FILE] [-store DIR] FILE
+                                  the same into a scratch store in DIR, which is removed afterwards;
+                                  with -store the result is recorded in that store's
+                                  backups/status.json, which mk-mail reports on /healthz
   mk-admin backup-set [-days N] [-key-file FILE] [-store DIR] [-calendars DIR] [-contacts DIR]
                       DIR | -target-file FILE
                                   write a backup set (every tenant's file and set.json) to a target: the
