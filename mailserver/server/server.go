@@ -1363,9 +1363,11 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		eraser = erasure.New(mail.store, mail.client, log)
 		eraser.SetWaiting(removeWaiting(outSpool, fwd))
 		eraser.Start(ctx)
+		sweep := erasure.NewSweep(eraser, mail.client, log)
+		info.ErasureSweep = func() any { return sweep.Status() }
 		go func() {
 			defer close(eraseDone)
-			erasure.NewSweep(eraser, mail.client, log).Run(ctx)
+			sweep.Run(ctx)
 			eraser.Wait()
 		}()
 	} else {
