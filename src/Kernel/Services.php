@@ -929,6 +929,11 @@ final class Services
         return new \Mailkern\MailServer\VirusScannerService($this->tenantRepository(), $this->mailServerHealth());
     }
 
+    public function backupStatusService(): \Mailkern\MailServer\BackupStatusService
+    {
+        return new \Mailkern\MailServer\BackupStatusService($this->db(), $this->clock, $this->mailServerHealth());
+    }
+
     /**
      * mk-mail's internal API for the mailboxes' calendars and contacts (M7.7): the same MAILSERVER_URL and
      * MAILSERVER_SERVICE_TOKEN as heldMail; null while either is not set, and the calendar and contact calls then
@@ -1537,6 +1542,7 @@ final class Services
             (new MailTraceController($this->mailTrace(), $this->tenantRepository()))->handlers(),
             (new SpamPolicyController($this->spamPolicyService()))->handlers(),
             (new \Mailkern\Api\MailServer\VirusScannerController($this->virusScannerService()))->handlers(),
+            (new \Mailkern\Api\MailServer\BackupStatusController($this->backupStatusService()))->handlers(),
             (new \Mailkern\Api\MailServer\MailStoreErasureController($this->mailStoreErasures()))->handlers(),
             (new SenderRuleController($this->senderRuleService()))->handlers(),
             (new QuarantineController($this->quarantineService()))->handlers(),

@@ -4,6 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
+**The backup status page for operators** (this pull request, work item #1724, slice S2, the last of the plan #1719; [OPERATIONS.md](OPERATIONS.md), "Backups").
+- **The page:** Backups in the platform menu, `/platform/backups`: the last run with its time, size and result, the tenants covered, the failed ones by name, and the last restore check. Read-only, for platform operators; anyone else gets 403.
+- **The API:** `platform_backups.get`, also an MCP tool, with a state and a level for the backup and for the check.
+- **The warnings,** on the page and under the dashboard's "Worth a look": amber when the last complete backup is over 7 hours old, red over 13; red when the last run failed or none is recorded; amber when the last restore check failed or none has passed for 35 days; amber when the mail server cannot be asked. A missing record is no warning while no tenant has mail on the server.
+- **What the page says it cannot tell:** whether the copy on the Storage Box arrived, and an earlier failed check on another tenant's file.
+- **No migration, no new setting.** Not yet seen with a real backup on the test server.
+
 **Forwarding to an outside address: the sender and its spool** (this pull request, work item #1718, slice S1 of its plan, gap G1 of the go-live plan #1689; [mailserver/README.md](../mailserver/README.md), "Forwarding to an outside address").
 - **Built, and called by nothing yet:** `internal/forward` delivers a message straight to the mail servers of one allowed outside address, with the original sender, over TLS with a verified certificate or not at all. A server runs exactly as before.
 - **One way in for a recipient:** the mailbox's saved address, asked for again before every try. The forward spool holds no recipient, and a test fails when another package starts to use the sender.

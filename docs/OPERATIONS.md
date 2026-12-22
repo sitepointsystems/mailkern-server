@@ -36,6 +36,7 @@ Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB 
   - **A run with `-tenant`** is not recorded, because it is not a full backup.
   - **A status that cannot be written** is a warning on stderr. The backup and its exit status stay as they were.
   - **`mk-mail` reports it** on the internal `/healthz` under `backups`: `state` is `recorded`, `none` (nothing recorded yet) or `unreadable`, with `last_backup`, `last_good_backup`, `last_check` and `last_good_check`, and at most 20 failed ids (`failed` counts them all). A late or failed backup never changes `status` from `ok`.
+  - **Platform operators see it** at `/platform/backups` (`platform_backups.get`, #1724), read at `MAILSERVER_URL`: the last run, the tenants it covered, the failed ones by name, and the last restore check. The page and the dashboard's "Worth a look" warn when the last complete backup is over 7 hours old (red over 13), when the last run failed or none is recorded, and when the last restore check failed or none has passed for 35 days.
   - **It does not say** whether the host backup carried the files to the Storage Box. Mailkern cannot see that.
 - **Owner: the schedule.** A root cron line on the host, 15 minutes before each run of the host backup (which runs at 00, 06, 12 and 18):
 

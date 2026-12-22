@@ -1,0 +1,57 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# The mail server's backups (#1724), for operators: the last backup, the tenants it covered and the last restore check (platform_backups.get). Read-only. #}
+{% macro state(part) %}<p class="mb-4 text-sm" data-words><span class="status-dot status-dot-{{ part.tone }}" aria-hidden="true"></span> {{ part.words }}</p>{% endmacro %}
+{% block content %}
+  {% import _self as m %}
+  {{ ui.page_header('Backups', "The mail server's backups of every tenant's mail, calendars and contacts, and the last time a restore was tried.", null, null) }}
+
+  <section class="card mb-4" aria-labelledby="h-backup" data-backup data-state="{{ backup.state }}" data-tone="{{ backup.tone }}">
+    <div class="card-body">
+      <h2 id="h-backup" class="mb-1">Last backup</h2>
+      {{ m.state(backup) }}
+      {% if backup.last %}
+        {% set b = backup.last %}
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <div><dt class="muted">Last run</dt><dd data-finished>{{ b.finished_at|when }}</dd></div>
+          <div><dt class="muted">Result</dt><dd data-result>{{ b.ok ? 'Complete' : 'Failed' }}</dd></div>
+          <div><dt class="muted">Tenants covered</dt><dd data-covered>{{ b.tenants_backed_up|number_format }} of {{ b.tenants|number_format }}</dd></div>
+          <div><dt class="muted">Size</dt><dd data-size>{{ b.bytes|bytes }}</dd></div>
+          <div><dt class="muted">Last complete backup</dt><dd data-last-good>{{ backup.last_good_at ? backup.last_good_at|when ~ ' (' ~ backup.ago ~ ')' : 'None recorded' }}</dd></div>
+        </dl>
+        {% if b.tenants_failed > 0 %}
+          <h3 class="mb-1 mt-4">Not backed up in the last run</h3>
+          <ul class="text-sm" data-failed>
+            {% for t in b.failed_tenants %}
+              <li class="break-words" data-failed-tenant="{{ t.store_id }}">{% if t.tenant_id %}<a href="/tenants/{{ t.tenant_id|url_encode }}">{{ t.name }}</a>{% else %}A tenant that is no longer here{% endif %} <code class="muted text-xs">{{ t.store_id }}</code></li>
+            {% endfor %}
+          </ul>
+          {% if b.tenants_failed > b.failed_tenants|length %}<p class="muted mt-1 text-sm" data-failed-more>And {{ (b.tenants_failed - b.failed_tenants|length)|number_format }} more. The backup's log on the server names them all.</p>{% endif %}
+        {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card mb-4" aria-labelledby="h-check" data-check data-state="{{ check.state }}" data-tone="{{ check.tone }}">
+    <div class="card-body">
+      <h2 id="h-check" class="mb-1">Last restore check</h2>
+      {{ m.state(check) }}
+      {% if check.last %}
+        {% set c = check.last %}
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <div><dt class="muted">Last check</dt><dd data-finished>{{ c.finished_at|when }}</dd></div>
+          <div><dt class="muted">Result</dt><dd data-result>{{ c.ok ? 'Passed' : 'Failed' }}</dd></div>
+          <div><dt class="muted">Missing messages</dt><dd data-missing>{{ c.missing|number_format }}</dd></div>
+          <div><dt class="muted">Damaged folders</dt><dd data-damaged>{{ c.damaged|number_format }}</dd></div>
+          <div><dt class="muted">Last passed check</dt><dd data-last-good>{{ check.last_good_at ? check.last_good_at|when ~ ' (' ~ check.ago ~ ')' : 'None recorded' }}</dd></div>
+        </dl>
+        <p class="muted mt-3 text-xs">A check can pass with messages missing. A few are normal, because mail is deleted while a backup runs. Many mean something is wrong.</p>
+      {% endif %}
+      <p class="muted mt-3 text-xs" data-check-limit>A check covers one tenant's backup file, and only the last check is kept. A pass here can hide an earlier failure on another tenant's file.</p>
+    </div>
+  </section>
+
+  <p class="alert-info text-sm" data-offsite>Mailkern does not check the copy on the Storage Box. This page says only that the backup files were written on the mail server.</p>
+{% endblock %}

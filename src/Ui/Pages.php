@@ -265,6 +265,7 @@ final class Pages
             ['key' => 'raw_events', 'label' => 'Feedback events', 'href' => '/raw-events'],
             ['key' => 'domain_icons', 'label' => 'Domain icons', 'href' => '/platform/domain-icons'],
             ['key' => 'platform_mail_traces', 'label' => 'Platform mail trace', 'href' => '/platform/mail-traces'],
+            ['key' => 'platform_backups', 'label' => 'Backups', 'href' => '/platform/backups'],
         ];
     }
 
