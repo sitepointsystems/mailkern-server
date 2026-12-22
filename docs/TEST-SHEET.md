@@ -169,7 +169,7 @@ Only where the image is built with an extension that serves devices of its own. 
 **Do:**
 1. Note the state of `alice@example.com`: the folder list with the message count of each (IMAP `STATUS`), one message's checksum.
 2. `docker compose exec -T mk-mail /mk-admin backup`: one line per tenant: `backup <tenant> <file> mailboxes=… folders=… messages=… held=… bytes=… vanished=… unknown=…`.
-3. `docker compose exec -T mk-mail /mk-admin verify-backup -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>`.
+3. `docker compose exec -T mk-mail /mk-admin verify-backup -store /var/lib/mailkern-mail -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>`.
 4. Restore (OPERATIONS.md, "One tenant, the server otherwise fine"): stop mk-mail; **move the tenant's directory aside** (`tenants/<tenant id>` to `tenants-aside/<tenant id>-<date>`: the owner's step, it is a move in the volume); run `restore` with the image; start mk-mail. On this single test server you may try the whole case, "The whole server lost", into an empty volume on a **second** machine; say which one you did.
 5. Log in as alice again; compare the folders, counts and the checksum.
 
