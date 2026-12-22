@@ -39,6 +39,8 @@ type Queued struct {
 	Contacts bool
 	// Calendar is an import that brings the source's calendars too, after the mail (#1697).
 	Calendar bool
+	// Notes is an import that brings the source's notes too, after the mail (#1697).
+	Notes bool
 	// Archive is a Microsoft 365 import that reads the Online Archive too (#1116), a Microsoft preview.
 	Archive bool
 }
@@ -178,7 +180,7 @@ func (r *Runner) one(ctx context.Context, q Queued) {
 			defer c.Close() // a source over a connection (IMAP) logs out after its run
 		}
 		p, err = r.engine.Run(ctx, Job{ID: q.ID, Mailbox: q.Mailbox, Origin: origin, Source: src, CatchUp: true,
-			Contacts: q.Contacts, Calendar: q.Calendar, Account: q.Account})
+			Contacts: q.Contacts, Calendar: q.Calendar, Notes: q.Notes, Account: q.Account})
 	} else {
 		p = r.engine.counted(q.Mailbox, origin, q)
 	}
@@ -292,6 +294,12 @@ func (e *Engine) counted(mb store.Mailbox, origin string, q Queued) Progress {
 		p.Calendar = &CalendarCounts{}
 		if led, err := openCalendarLedger(e.store, mb, origin); err == nil {
 			p.Calendar = led.counts()
+		}
+	}
+	if q.Notes {
+		p.Notes = &NoteCounts{}
+		if led, err := openNoteLedger(e.store, mb, origin); err == nil {
+			p.Notes = noteCounts(led)
 		}
 	}
 	return p

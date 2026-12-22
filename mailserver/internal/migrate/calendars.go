@@ -531,7 +531,8 @@ func usableLosses(lost map[string]int) map[string]int {
 	return out
 }
 
-// The calendars' ledger: one per mailbox and origin, beside the mail's and the contacts', in its own lines.
+// The calendars' ledger: one per mailbox and origin, beside the mail's and the contacts', in its own lines. The notes
+// have a ledger of their own with the same lines (notes.go).
 //
 //	{"b":"<source calendar>","i":"<calendar>"}   a source calendar goes into this calendar
 //	{"c":"<source calendar>","v":"<cursor>"}     a source calendar's listing is read up to the cursor
@@ -581,7 +582,12 @@ func calendarLedgerKey(mb store.Mailbox, origin string) string {
 }
 
 func openCalendarLedger(st *store.Store, mb store.Mailbox, origin string) (*calendarLedger, error) {
-	l := &calendarLedger{st: st, mb: mb, key: calendarLedgerKey(mb, origin),
+	return openItemLedger(st, mb, calendarLedgerKey(mb, origin), "calendars")
+}
+
+// openItemLedger opens a ledger of these lines; what names it in an error.
+func openItemLedger(st *store.Store, mb store.Mailbox, key, what string) (*calendarLedger, error) {
+	l := &calendarLedger{st: st, mb: mb, key: key,
 		placed: map[string]string{}, cursor: map[string]string{}, skip: map[string]int{}, event: map[string]calendarEntry{}}
 	data, err := st.ReadImportLog(mb, l.key)
 	if err != nil {
@@ -597,7 +603,7 @@ func openCalendarLedger(st *store.Store, mb store.Mailbox, origin string) (*cale
 		dec := json.NewDecoder(bytes.NewReader(line))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&e); err != nil || dec.More() || !l.apply(e) {
-			return nil, fmt.Errorf("%w: the calendars' line %d", ErrLedgerDamaged, n)
+			return nil, fmt.Errorf("%w: the %s' line %d", ErrLedgerDamaged, what, n)
 		}
 	}
 	return l, nil
