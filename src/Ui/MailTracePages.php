@@ -401,7 +401,7 @@ final class MailTracePages
             'virus_verdict' => self::describeVirus($data),
             'spam_verdict' => 'Score ' . ($s('score') ?: '?') . ', ' . (self::OUTCOME_LABELS[$s('outcome')] ?? ($s('outcome') === 'accept' ? 'not spam' : ($s('outcome') === 'reject' ? 'refused' : $s('outcome')))),
             'accepted', 'rejected' => $reply(),
-            'stored' => 'In ' . ($s('folder') ?: 'the inbox') . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : ''),
+            'stored' => 'In ' . ($s('folder') ?: 'the inbox') . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : '') . ($s('via') === 'catch_all' ? ', through the domain\'s catch-all' : ''),
             'quarantined' => 'Held in quarantine' . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : ''),
             'released' => 'Released into ' . ($s('folder') ?: 'the inbox') . ($s('by') !== '' ? ' by ' . $s('by') : ''),
             'outbound_handed' => ($s('recipients') !== '' ? $s('recipients') . ' recipients' : '') . ($s('spooled') === 'yes' ? ' (after waiting)' : ''),

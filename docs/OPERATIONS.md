@@ -584,13 +584,18 @@ For a host where another mail server (the "old server") holds 25, 465, 587 and 9
 
 ### Before any step: what Mailkern must offer that the old server does
 
-Read the old server's settings first (accounts, aliases, lists, catch-alls, scripts, routing) and compare. As of this file (2026-12-21), Mailkern does **not** have:
+Read the old server's settings first (accounts, aliases, lists, catch-alls, scripts, routing) and compare. As of this file (2026-12-22), Mailkern does **not** have:
 - **Forwarding to an outside address or a mailing list.** Mailkern sends only through the tenant's SES, and SES refuses mail whose From is not a verified identity, so a forward of an outside sender's mail cannot go that way.
-- **A catch-all** for a mail domain, nor a header with the original recipient on the delivered copy (only `Received: … for <rcpt>`).
 
-If the old server uses any of these, that is built first.
+If the old server uses this, that is built first.
 
 Built since the first version of this list, so no longer in the way:
+- **A catch-all per mail domain** (#1704, #1705): set on the mail domain's page, or as `catch_all_mailbox_id` through the API and MCP. Mail to an address of the domain that is no mailbox and no alias goes to that mailbox, one copy per address it was sent to. A domain without one keeps answering `550 5.1.1`. What to know before turning one on:
+  - The address and aliases of a deleted mailbox stay refused until the mailbox is erased.
+  - When the catch-all mailbox is full, the sender gets `452 4.2.2` and tries again. Its mail follows the tenant's spam policy, so what reads the mailbox must read Junk too, and held mail is in the quarantine.
+  - Catch-all mail never gets a vacation reply. Its `stored` event in the mail trace says `via: catch_all`.
+  - Turning it off reaches mk-mail within seconds, through the change feed.
+- **The original recipient on every delivered copy** (#1695): `X-Original-To` is the address the mail was sent to and `Delivered-To` the mailbox's own address, right after `Return-Path`. A program that files mail by address takes the first `X-Original-To`: the sender may have written one of its own further down.
 - **STARTTLS on port 25 with any certificate** (#682): port 25 offers `STARTTLS` with the certificate files, the PEM variables or the ACME certificate alike (step 3 of the section above), as soon as one is loaded.
 - **The IMAP import** (M8.5 slice I5, #899) copies mailboxes in from any server over IMAPS, read only at the source, and a second run brings only what is new (`mailserver/README.md`, "Importing from any other server over IMAP"). Use an app password made at the old server, never the account's own password.
 - **The ban tool's log line** (#1689 S1): a failed login on submission, IMAP and POP3 writes one fixed line with the client address and never the user name or password. The jail is in "The ban tool (fail2ban)" below.

@@ -254,6 +254,23 @@ final class MailTracePagesTest extends AppTestCase
         self::assertSame('HELO [192.0.2.1]', MailTracePages::describe('helo', ['name' => '[192.0.2.1]', 'is_ip_literal' => true, 'fqdn' => false, 'matches_rdns' => null], null));
     }
 
+    /** #1705: a copy the domain's catch-all took says so, in words and in the raw data; any other copy says nothing. */
+    public function testACatchAllCopySaysHowItWasAccepted(): void
+    {
+        $tenant = $this->mailTenant('Acme', 'mail.example.com', 'one');
+        $store = (string) $this->db->value('SELECT store_id FROM mailboxes WHERE tenant_id = ? AND address = ?', [$tenant->id, 'one@mail.example.com']);
+        $this->ingest([
+            self::event(self::CONN . '.1', 1, '2026-12-06T12:00:01Z', 'rcpt', ['code' => 250], 'abc123@mail.example.com'),
+            self::event(self::CONN . '.1', 1 << 20, '2026-12-06T12:00:02Z', 'stored', ['mailbox' => $store, 'folder' => 'INBOX', 'uid' => 1, 'blob_size' => 2100, 'verdict' => 'accept', 'via' => 'catch_all'], tenant: (string) $tenant->publicId),
+        ]);
+        $owner = $this->signIn($this->member($tenant, 'owner'));
+        $page = $this->dom($this->browser($owner, 'GET', "/tenants/{$tenant->publicId}/mail-traces/" . self::CONN . '.1'));
+        self::assertSame(["In INBOX, 2100 bytes, through the domain's catch-all"], $this->texts($page, '//li[@data-event="stored"]//*[@data-says]'));
+        $raw = json_decode((string) $page->query('//li[@data-event="stored"]//*[@data-raw]')->item(0)?->textContent, true);
+        self::assertSame('catch_all', $raw['via'] ?? null);
+        self::assertSame('In INBOX, 2100 bytes', MailTracePages::describe('stored', ['folder' => 'INBOX', 'blob_size' => 2100], null));
+    }
+
     public function testFuzzedSearchesNeverFail(): void
     {
         $tenant = $this->mailTenant('Acme', 'mail.example.com', 'one');
