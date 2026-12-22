@@ -429,8 +429,15 @@ func TestDirectory(t *testing.T) {
 			t.Fatalf("%s: %v %v", address, ok, err)
 		}
 	}
-	if _, ok := d.Resolve("suspended@mail.example.com"); ok {
+	if mb, ok := d.Resolve("suspended@mail.example.com"); ok || mb != (store.Mailbox{}) {
 		t.Fatal("a suspended tenant's mailbox resolved")
+	}
+	// #1776: a suspended tenant's mailbox is named, an unknown address has none
+	if mb, _, _, _ := d.ResolveCatchAll("suspended@mail.example.com"); mb != storeOne {
+		t.Fatalf("suspended: %+v", mb)
+	}
+	if mb, _, _, _ := d.ResolveCatchAll("nobody@mail.example.com"); mb != (store.Mailbox{}) {
+		t.Fatalf("unknown: %+v", mb)
 	}
 	if q := d.Quota(storeOne); q.Bytes != 5000000 {
 		t.Fatalf("quota %+v", q)

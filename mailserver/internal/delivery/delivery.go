@@ -16,7 +16,8 @@
 // An entry that cannot be delivered now (a recipient the mailbox file no longer has, a store error, a message
 // whose bytes no longer match the SHA-256 in its envelope) stays in the spool and is tried again later, with a
 // growing pause. The spool's age alarm reports it. A copy that waits because its mailbox is full, or whose address
-// is no longer known, expires after three days and its sender gets a bounce (bounce.go, #1547); a store error, a
+// is no longer known, expires after three days and its sender gets a bounce (bounce.go, #1547); a copy for a
+// suspended tenant's mailbox is held for the suspension and expires after thirty days (#1776); a store error, a
 // damaged spool file or a recipient that cannot be looked up now (the control plane away, #1773) never bounces.
 package delivery
 
@@ -96,6 +97,14 @@ var (
 	errLookup = errors.New(errPrefix + "an address cannot be looked up now")
 )
 
+// heldSuspended is the recipients of an entry whose tenant is suspended (#1776): their copies wait, up to
+// SuspendedAfter.
+type heldSuspended struct{ copies, of int }
+
+func (h heldSuspended) Error() string {
+	return fmt.Sprintf(errPrefix+"a recipient's tenant is suspended (%d of %d)", h.copies, h.of)
+}
+
 // Agent is the delivery worker.
 type Agent struct {
 	spool       Spool
@@ -129,6 +138,7 @@ type retry struct {
 	attempts int
 	next     time.Time
 	lookup   bool // the last attempt had a lookup without an answer (#1773)
+	held     int  // the copies held for a suspended tenant at the last attempt (#1776)
 }
 
 // New makes the worker. hostname is our name in the Received field.
@@ -350,6 +360,9 @@ func (a *Agent) postpone(id string, r retry, err error) {
 	pause := firstRetry << min(r.attempts-1, 5)
 	r.next = a.now().Add(min(pause, maxRetry))
 	r.lookup = errors.Is(err, errLookup)
+	var held heldSuspended
+	_ = errors.As(err, &held)
+	r.held = held.copies
 	a.mu.Lock()
 	a.waiting[id] = r
 	a.deferrals++
@@ -390,6 +403,7 @@ func (a *Agent) deliver(id string) error {
 	unresolved := 0
 	var unknown []int // unresolved recipients, by index
 	unanswered := 0   // recipients whose lookup got no answer (#1773): they wait, and never expire for it
+	var held []int    // recipients whose tenant is suspended (#1776), by index
 	for i, r := range env.Recipients {
 		if hasBounce && bounce.Has(i) {
 			continue // past its deadline: never delivered again (#1547)
@@ -397,6 +411,10 @@ func (a *Agent) deliver(id string) error {
 		mb, catchAll, ok, err := a.resolve(r)
 		if err != nil {
 			unanswered++
+			continue
+		}
+		if suspended(mb, ok) {
+			held = append(held, i)
 			continue
 		}
 		if !ok {
@@ -543,16 +561,25 @@ func (a *Agent) deliver(id string) error {
 	if unanswered > 0 {
 		errs = append(errs, fmt.Errorf("%w (%d of %d recipients)", errLookup, unanswered, len(env.Recipients)))
 	}
-	// past the deadline, the full and the unknown recipients expire (#1547): recorded before anything is sent
-	if len(full)+len(unknown) > 0 && !errors.Is(errs, errCorrupt) && !a.now().Before(a.deadline(env)) {
-		if bounce, hasBounce, err = a.expire(id, env, bounce, hasBounce, full, unknown); err != nil {
+	if len(held) > 0 {
+		errs = append(errs, heldSuspended{len(held), len(env.Recipients)})
+	}
+	// past the deadline, the full and the unknown recipients expire (#1547), and past their own, later one those of a
+	// suspended tenant (#1776): recorded before anything is sent
+	heldOver := !a.now().Before(a.deadline(env, SuspendedAfter))
+	if !heldOver {
+		held = nil
+	}
+	if len(full)+len(unknown)+len(held) > 0 && !errors.Is(errs, errCorrupt) && !a.now().Before(a.deadline(env, BounceAfter)) {
+		if bounce, hasBounce, err = a.expire(id, bounce, hasBounce, full, unknown, held); err != nil {
 			return append(errs, err)
 		}
-		// every full and unknown recipient is in the record now: they no longer hold the entry
+		// every recipient past its deadline is in the record now: they no longer hold the entry
 		kept := joined{}
 		for _, e := range errs {
 			var of ownFull
-			if !errors.As(e, &of) && !errors.Is(e, errUnresolved) {
+			var hs heldSuspended
+			if !errors.As(e, &of) && !errors.Is(e, errUnresolved) && !(heldOver && errors.As(e, &hs)) {
 				kept = append(kept, e)
 			}
 		}
@@ -955,10 +982,13 @@ type Status struct {
 	Waiting int `json:"waiting"`
 	// WaitingLookup is how many of them wait because an address could not be looked up (the control plane is away or
 	// answers with an error, #1773). They never expire for that.
-	WaitingLookup int    `json:"waiting_lookup,omitempty"`
-	Deferrals     uint64 `json:"deferrals"`
-	LastError     string `json:"last_error,omitempty"`
-	// Bounced is the number of copies that expired in the spool after three days (#1547).
+	WaitingLookup int `json:"waiting_lookup,omitempty"`
+	// WaitingSuspended is the number of copies (one per recipient, not per entry) held because their tenant is
+	// suspended (#1776), as of each entry's last attempt.
+	WaitingSuspended int    `json:"waiting_suspended,omitempty"`
+	Deferrals        uint64 `json:"deferrals"`
+	LastError        string `json:"last_error,omitempty"`
+	// Bounced is the number of copies that expired in the spool past their deadline (#1547, #1776).
 	Bounced uint64 `json:"bounced,omitempty"`
 }
 
@@ -966,11 +996,12 @@ type Status struct {
 func (a *Agent) Status() Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	lookup := 0
+	lookup, held := 0, 0
 	for _, r := range a.waiting {
 		if r.lookup {
 			lookup++
 		}
+		held += r.held
 	}
-	return Status{Copies: a.copies, Entries: a.entries, Quarantined: a.quarantined, Waiting: len(a.waiting), WaitingLookup: lookup, Deferrals: a.deferrals, LastError: a.lastError, Bounced: a.bounced}
+	return Status{Copies: a.copies, Entries: a.entries, Quarantined: a.quarantined, Waiting: len(a.waiting), WaitingLookup: lookup, WaitingSuspended: held, Deferrals: a.deferrals, LastError: a.lastError, Bounced: a.bounced}
 }

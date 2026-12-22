@@ -29,7 +29,8 @@ const viaCatchAll = "catch_all"
 // merged away. Without it (the mailbox-file mode) nothing is a catch-all copy.
 //
 // err is a lookup that got no answer (#1773): temporary, so the recipient waits and never expires for it. Not ok
-// without an error is the answer that no mailbox takes the recipient's mail.
+// without an error is the answer that no mailbox takes the recipient's mail: mb is empty for an unknown address, and
+// names the mailbox when it is known but its tenant is suspended (#1776).
 type CatchAlls interface {
 	ResolveCatchAll(recipient string) (mb store.Mailbox, catchAll, ok bool, err error)
 }
@@ -42,6 +43,10 @@ func (a *Agent) resolve(rcpt string) (mb store.Mailbox, catchAll, ok bool, err e
 	mb, ok = a.resolver.Resolve(rcpt)
 	return mb, false, ok, nil
 }
+
+// suspended reports whether a resolve's answer is a known mailbox that takes no mail while its tenant is suspended
+// (#1776).
+func suspended(mb store.Mailbox, ok bool) bool { return !ok && mb != (store.Mailbox{}) }
 
 // catchAllRef is the spool reference of the catch-all copy for recipient i: the entry's id and the place of the first
 // recipient with the same address in any case. It depends on the envelope alone, never on which recipients resolved in

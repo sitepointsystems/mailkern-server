@@ -52,6 +52,29 @@ func TestExpiredNamesEveryRecipientWithItsOwnStatus(t *testing.T) {
 	}
 }
 
+// #1776: a suspended tenant's recipient gets its own status and its own wait, and the notification does not say why.
+func TestExpiredForASuspendedTenant(t *testing.T) {
+	e := expired()
+	e.Recipients = append(e.Recipients, ExpiredRecipient{Address: "held@example.com", Reason: ReasonTenantSuspended, Waited: 30 * 24 * time.Hour})
+	msg, err := BuildExpired(e, host, "example.com", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.ReplaceAll(string(msg), "=\r\n", "")
+	for _, want := range []string{
+		"Final-Recipient: rfc822; held@example.com\r\nAction: failed\r\nStatus: 5.2.1\r\n",
+		"held@example.com: the mailbox is not accepting mail. It waited 30 days",
+		"full@example.com: the mailbox is full. It waited 3 days",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q\n%s", want, s)
+		}
+	}
+	if strings.Contains(strings.ToLower(s), "suspend") {
+		t.Fatalf("the notification says the tenant is suspended\n%s", s)
+	}
+}
+
 func TestExpiredAddsNoHeaderFieldFromCRLF(t *testing.T) {
 	e := expired()
 	e.Subject = "Hi\r\nBcc: victim@example.org"

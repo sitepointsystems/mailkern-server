@@ -186,13 +186,17 @@ func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, 
 // plane down) waits in the spool and is tried again.
 func (d *Directory) Resolve(recipient string) (store.Mailbox, bool) {
 	mb, _, ok, _ := d.ResolveCatchAll(recipient)
-	return mb, ok
+	if !ok {
+		return store.Mailbox{}, false
+	}
+	return mb, true
 }
 
 // ResolveCatchAll is Resolve that also tells, from the same answer, whether the domain's catch-all took the recipient
 // (#1705), for the delivery's one copy per original recipient (delivery.CatchAlls). err is set when the control plane
-// gave no answer about the recipient (#1773): that is temporary and says nothing about the address. An address the
-// control plane does not know, and a mailbox that takes no mail now, are not ok without an error.
+// gave no answer about the recipient (#1773): that is temporary and says nothing about the address. Not ok without
+// an error is an answer: no mailbox for an address the control plane does not know, and the mailbox itself while its
+// tenant is suspended and it takes no mail (#1776).
 func (d *Directory) ResolveCatchAll(recipient string) (mb store.Mailbox, catchAll, ok bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
 	defer cancel()
@@ -202,10 +206,8 @@ func (d *Directory) ResolveCatchAll(recipient string) (mb store.Mailbox, catchAl
 		return store.Mailbox{}, false, false, nil
 	case err != nil:
 		return store.Mailbox{}, false, false, err
-	case !m.AcceptsMail:
-		return store.Mailbox{}, false, false, nil
 	}
-	return m.Store, m.Via == ViaCatchAll, true, nil
+	return m.Store, m.Via == ViaCatchAll, m.AcceptsMail, nil
 }
 
 // Quota is the store's quota source: the quota from the mailbox's last answer, none before the first.
