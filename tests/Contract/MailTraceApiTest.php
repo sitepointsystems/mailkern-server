@@ -161,6 +161,34 @@ final class MailTraceApiTest extends AppTestCase
         self::assertContains($this->http('GET', "/v1/tenants/{$b->publicId}/mail-traces", $secretA)->status, [403, 404]);
     }
 
+    /** #1755: a forward's events are in the trace of the mailbox's tenant only, its outside address never kept in clear. */
+    public function testAForwardIsInItsTenantsTraceOnly(): void
+    {
+        $a = $this->mailTenant('Trace A', 'mail.example.com', 'one');
+        $b = $this->mailTenant('Trace B', 'other.example.com', 'two');
+        $store = (string) $this->db->value('SELECT mail_store_id FROM tenants WHERE id = ?', [$a->id]);
+        $msg = 'tr_CDEFGHIJKLMNOPQRSTUVWXYZ23.1';
+        $this->assertInternal(200, $this->post(['events' => [
+            self::event($msg, 1, '2026-12-22T12:00:00Z', 'rcpt', ['code' => 250], 'one@mail.example.com'),
+            self::event($msg, 2, '2026-12-22T12:00:00Z', 'rcpt', ['code' => 250], 'two@other.example.com'),
+            self::event($msg, 1310720, '2026-12-22T12:00:01Z', 'forward_queued', ['domain' => 'in.example.net', 'size' => 10], 'Box@in.example.net', $store),
+        ]]));
+        // what became of it comes later, in batches of their own
+        $r = $this->post(['events' => [
+            self::event($msg, 1310721, '2026-12-22T12:00:02Z', 'forward_waiting', ['domain' => 'in.example.net', 'reason' => 'connect', 'attempts' => 1], tenant: $store),
+            self::event($msg, 1310975, '2026-12-22T12:01:02Z', 'forward_failed', ['domain' => 'in.example.net', 'reason' => 'refused', 'code' => 550, 'attempts' => 2], tenant: $store),
+        ]]);
+        self::assertSame(['accepted' => 2, 'skipped' => 0], $r->data());
+        self::assertSame([4, 1], [$this->heldBy($a, $msg), $this->heldBy($b, $msg)]);
+        self::assertStringNotContainsStringIgnoringCase('box@in.example.net', json_encode($this->db->rows('SELECT * FROM mail_trace_events'), JSON_THROW_ON_ERROR));
+        $got = $this->http('GET', "/v1/tenants/{$a->publicId}/mail-traces/$msg", $this->key($a, [Scope::MAIL_TRACES_READ], 'Trace key')['secret']);
+        $this->assertMatchesResponseSchema('mail_traces.get', 200, $got->data());
+        self::assertSame(
+            [['rcpt', 'one@mail.example.com'], ['forward_queued', 'box@in.example.net'], ['forward_waiting', null], ['forward_failed', null]],
+            array_map(static fn (array $e): array => [$e['event'], $e['address']], $got->data()['events']),
+        );
+    }
+
     public function testStoredEventsNameTheMailboxByItsPublicId(): void
     {
         $a = $this->mailTenant('Trace A', 'mail.example.com', 'one');

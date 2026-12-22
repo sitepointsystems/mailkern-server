@@ -25,8 +25,8 @@ import (
 )
 
 // users are the packages that may use this one: it is the only code that sends to an outside server, so a new user is
-// a decision, not an import. The daemon joins it to the delivery in slice S3 of #1718.
-var users = []string{}
+// a decision, not an import. The daemon joins it to the delivery (#1755).
+var users = []string{"server"}
 
 func TestNoOtherPackageUsesTheSender(t *testing.T) {
 	root := filepath.Join("..", "..")
@@ -37,6 +37,15 @@ func TestNoOtherPackageUsesTheSender(t *testing.T) {
 			return err
 		}
 		files++
+		if !strings.HasSuffix(path, "_test.go") {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if bytes.Contains(src, []byte(".SetRoute(")) {
+				t.Errorf("%s sends forwards elsewhere than to port 25 at a public address", path)
+			}
+		}
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err

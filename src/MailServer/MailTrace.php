@@ -45,6 +45,8 @@ final class MailTrace
         'rdns', 'dnsbl',
         // the outbound spool while the sending path does not answer (#1553): waiting, refused once handed over, expired
         'outbound_spooled', 'outbound_refused_later', 'outbound_expired',
+        // a copy sent on to its mailbox's outside address (#1755)
+        'forward_queued', 'forward_sent', 'forward_waiting', 'forward_failed', 'forward_skipped',
     ];
 
     /** The reverse DNS results (#1554): pass and mismatch (forward-confirmed or not), none, temperror. */

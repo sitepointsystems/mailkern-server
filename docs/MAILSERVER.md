@@ -217,7 +217,7 @@ The risk, stated: while the control plane is down, a password change or a delete
       imports/<key>.log                     an import's ledger (M8.5): what came over from one source account
       search/                               the word index, made from the messages (docs/SEARCH-INDEX.md, 4.1)
     quarantine/<blob-id>.eml + quarantine.log
-  spool/inbound/   spool/outbound/   spool/trace/
+  spool/inbound/   spool/outbound/   spool/forward/   spool/trace/
   tmp/                                      on the same file system, so rename is atomic
 ```
 
@@ -361,6 +361,11 @@ Relational data stays in MariaDB as the house stack requires. The mail index is 
 | `submitted` | from the submission listener: account, envelope, size, DKIM-signed with which selector |
 | `outbound_handed` | to the sending path: the Mailkern message id per recipient |
 | `outbound_result` | from the ledger: delivered, deferred, bounced, complained, with the provider's code |
+| `forward_queued` | a copy waits to be sent to its mailbox's outside address (#1755): that address (hashed and encrypted), its `domain`, `size`. Like the next four it goes to the mailbox's tenant only |
+| `forward_sent` | the other mail server took it: `domain`, `host`, `tls`, `code`, `status`, `attempts`, `waited_s` |
+| `forward_waiting` | after each try that did not send it: `domain`, `host`, `code`, `status`, `reason`, `attempts`, `next_at` |
+| `forward_failed` | never sent: the same without `next_at`; the mailbox gets a notice |
+| `forward_skipped` | not sent on purpose: `domain` and `reason` (`own_address`, `already_delivered`, `too_many_hops`, or `not_allowed` when the address or its domain was taken away while it waited) |
 
 ### Schema in MariaDB, after ingestion
 
@@ -466,7 +471,7 @@ It scores 1000, so the verdict is the tenant's top outcome whatever the threshol
 ### Headers we write
 
 - **`Return-Path: <…>`**, the envelope sender, first of all (RFC 5321 section 4.4).
-- **`X-Original-To: <the address the mail was sent to>` and `Delivered-To: <the mailbox's own address>`** (#1695), the second and third lines of every copy, in lower case. They differ for an alias and for a catch-all; on a copy a mail rule forwards, `Delivered-To` is the receiving mailbox. Fields of these names that the sender wrote stay, below ours, so the first one is always ours.
+- **`X-Original-To: <the address the mail was sent to>` and `Delivered-To: <the mailbox's own address>`** (#1695), the second and third lines of every copy, in lower case. They differ for an alias and for a catch-all; on a copy a mail rule forwards, `Delivered-To` is the receiving mailbox. A forward to an outside address (#1755) carries both too, with the mailbox that forwards in `Delivered-To`. Fields of these names that the sender wrote stay, below ours, so the first one is always ours.
 - **`Authentication-Results: mx.mailkern.example; spf=pass smtp.mailfrom=…; dkim=pass header.d=… header.s=…; dmarc=pass header.from=…`** (RFC 8601). The authserv-id is our host name, and any incoming `Authentication-Results` carrying that id is removed first, so a sender cannot fake our verdict.
 - **`Received-SPF: pass (mx.mailkern.example: domain of … designates … as permitted sender) client-ip=…; envelope-from=…; helo=…;`** (RFC 7208 section 9.1).
 - **`X-Mailkern-Spam`** with the score and, on tag, the rules.
@@ -661,15 +666,15 @@ Haraka is in production but inert: the compose file publishes no port (slice 11,
 
 - **Verified (Hetzner Cloud FAQ, 2026-12-05):** Hetzner blocks ports 25 and 465 by default on all cloud servers. After a month as a customer and the first invoice paid, a limit request can unblock them for a valid use case, and Hetzner decides case by case. **The FAQ does not say whether the block is outbound only or both directions.** Its wording is about sending mail, so outbound is the likely reading, but that is **unverified**.
 - **What that means for us**:
-  - **Outbound port 25 does not matter.** Mailkern never connects to other servers' port 25: all outbound goes to SES over HTTPS (443) through the existing path.
+  - **Outbound port 25 matters for one thing: forwards to an outside address** (#1718). `mk-mail` sends those straight to the mail servers of the address's domain, on their port 25, and only to domains on the operators' list. All other outbound goes to SES over HTTPS (443) through the existing path. While outbound 25 is blocked the forwards wait, and fail after three days; the mailboxes have their copies, and nothing else is affected. OPERATIONS.md, "Forwarding to outside addresses", has the check.
   - **Outbound 465** is not used either.
-  - **Inbound port 25 is what matters.** It is the whole of receiving mail.
+  - **Inbound port 25 is what matters most.** It is the whole of receiving mail.
 - **Unknown: whether `ryzen-prod` is a Hetzner Cloud server or a dedicated (Robot) server.** The name suggests a dedicated AX machine, but that is **unverified**. Hetzner's dedicated-server documentation was not found stating a port-25 policy. **Before M1 can receive real mail**, the owner or Nexus checks two things:
   1. In the Hetzner console: what kind of server `ryzen-prod` is, and whether a limit request is needed.
   2. With a throw-away listener: whether port 25 reaches the server from outside. That is an operations action, done only with the owner's approval.
   If inbound 25 is blocked and the request is refused, receiving needs another host. That is decision D3.
-- **PTR (reverse DNS).** The server's IPv4 address (and IPv6 address, if used) gets a PTR record of `mx.mailkern.example`, which resolves back forward, set in the Hetzner console. For receiving, a PTR is a courtesy. For sending it would matter, but SES sends.
-- **A clean IP.** Because SES sends, our IP's reputation hardly matters for deliverability, which is the largest operational risk this design avoids. It matters only if we ever send directly, which we do not plan. The IP is checked once against public blocklists by hand, as a verifier.
+- **PTR (reverse DNS).** The server's IPv4 address (and IPv6 address, if used) gets a PTR record of `mx.mailkern.example`, which resolves back forward, set in the Hetzner console. For receiving, a PTR is a courtesy. For the forwards to outside addresses it is needed: many mail servers refuse a client whose address has none. All other mail SES sends.
+- **A clean IP.** Because SES sends, our IP's reputation hardly matters for deliverability, which is the largest operational risk this design avoids. It matters for the forwards to outside addresses (#1718), the only mail we send directly: they go only to domains on the operators' list, only for mail the spam filter accepts, and at most 200 an hour per mailbox. The IP is checked once against public blocklists by hand, as a verifier.
 
 ### DNS records generated per domain
 
@@ -1480,7 +1485,7 @@ What is not in place:
   - **Kept in the mailbox.** `settings/sieve.json` in the store (the second store setting after `identities`): the scripts, the active one, a change counter and the last 256 destroyed ids, so `SieveScript/changes` can answer. `mk-admin backup` and restore carry it.
   - **JMAP** (`jmapd/sieve.go`). `SieveScript/get`, `/changes`, `/query`, `/queryChanges` (always `cannotCalculateChanges`), `/set` with `onSuccessActivateScript` and `onSuccessDeactivateScript`, and `/validate`. A script's content is an upload's blob; a stored script's `blobId` is `R` and a digest of its text, which the download URL serves. A script that does not compile is `invalidSieve` with its line and reason, and nothing is stored. Push type `SieveScript`. Each change is logged (`jmap sieve script created`, `updated`, `destroyed`, `activated`, `deactivated`) with the account, tenant and script id, never the text.
   - **The delivery** (`delivery/rules.go`). For each recipient whose copy is headed for the Inbox, the active script runs on the message as stored (our own header fields first). The script is compiled once and then cached by its digest. `fileinto` finds the folder by its JMAP id (`:mailboxid`, `store.JMAPMailboxID`), then by its name, and makes it with `:create`. A folder that is not there means the Inbox. The first folder's copy has the delivery's blob id. Each other folder's copy has a blob id derived from it and the folder, and every copy carries the spool reference in its folder's index. A delivery repeated after a crash therefore skips each copy it already made and makes no copy twice (`TestRuleCopiesAndRepeats`). Junk (tag verdict) and quarantined mail never run rules.
-  - **Forwarding stays inside the tenant.** `/set` refuses a redirect whose address the directory does not place in the account's own tenant. mk-mail hands the directory to the JMAP server (`SetRecipients`), and without one every redirect is refused. At delivery the address is resolved again. Another tenant, no mailbox, no room, the copy's own mailbox, or a copy that was itself forwarded: the redirect is not done, and the message is kept in the Inbox instead. A forwarded copy goes into the other mailbox through that mailbox's rules, with their redirects not followed, so rules cannot loop. No forwarding to outside is built; outside sends are the owner's to switch on.
+  - **Forwarding stays inside the tenant.** `/set` refuses a redirect whose address the directory does not place in the account's own tenant. mk-mail hands the directory to the JMAP server (`SetRecipients`), and without one every redirect is refused. At delivery the address is resolved again. Another tenant, no mailbox, no room, the copy's own mailbox, or a copy that was itself forwarded: the redirect is not done, and the message is kept in the Inbox instead. A forwarded copy goes into the other mailbox through that mailbox's rules, with their redirects not followed, so rules cannot loop. A rule never forwards to outside; the mailbox's own outside address (#1718) is a setting beside the rules, and a copy that a rule forwarded to a mailbox is not sent on to that mailbox's outside address.
   - **Never a lost message.** A setting that cannot be read, a script that does not compile (for example one restored from an older backup), a run past a limit, or a keyword past the folder's limits: the copy is filed into the Inbox (or without the keywords), and the reason is logged. `discard` is the one way a rule drops a copy, and it is logged as `message discarded by a mail rule`.
   - **Tests.** `sieve`: `TestTests` (every test, true and false), `TestActions`, `TestCompileErrors` (each refusal with its line, and each limit), `TestRunLimits` (redirects, the work budget on a backtracking pattern, the clock), `TestTheWebmailExample` (the script in `docs/JMAP-RULES.md`), `TestGlob`, `TestMailAddress`, `FuzzCompile`. `delivery`: `TestRuleFilesIntoAFolder`, `TestRuleCopiesAndRepeats`, `TestRuleDiscards`, `TestRuleRedirectsWithinTheTenantOnly`, `TestRuleRedirectToARecipientOrNobody`, `TestRulesThatFailDeliverToTheInbox`, `TestRulesSkipJunkAndInactiveScripts`, `TestRulesSeeOurHeaderFields`. `jmapd`: `TestSieveScriptLifecycle`, `TestSieveScriptValidation`, `TestSieveScriptLimits`, `TestSieveScriptIsolationAndSession`.
   - **Next (#836):** the vacation response (RFC 8621, `urn:ietf:params:jmap:vacationresponse`) through the existing outbound policy and its test mode, and its part of `docs/JMAP-RULES.md`.

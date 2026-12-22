@@ -621,6 +621,23 @@ func TestTheForwardAddressDecodes(t *testing.T) {
 	}
 }
 
+// Where a mailbox forwards its mail, for the delivery (#1755): its own address first, then its aliases; nowhere for an
+// address only the catch-all takes, and not known while the control plane has never answered about it.
+func TestForwardOf(t *testing.T) {
+	f, c := newFake(t)
+	d := NewDirectory(c)
+	if to, own, ok := d.ForwardOf("One@mail.example.com"); !ok || to != "" || strings.Join(own, " ") != "one@mail.example.com hello@mail.example.com sales@shop.example" {
+		t.Fatalf("%q %q %v", to, own, ok)
+	}
+	if to, own, ok := d.ForwardOf("caught@mail.example.com"); !ok || to != "" || own != nil {
+		t.Fatalf("%q %q %v", to, own, ok)
+	}
+	f.setDown(true)
+	if _, _, ok := d.ForwardOf("new@mail.example.com"); ok {
+		t.Fatal("known while the control plane is down")
+	}
+}
+
 // The tenant's spam policy in the recipients answer (M1.11 part 2): tenths of a point, null for off, all three
 // required, rising; absent from an older control plane gives the defaults.
 func TestTheSpamPolicyDecodes(t *testing.T) {

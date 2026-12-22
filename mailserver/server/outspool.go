@@ -16,10 +16,12 @@ import (
 // envOutboundSpoolDir is the outbound spool's directory (#1553), or "off".
 const envOutboundSpoolDir = "MK_MAIL_OUTBOUND_SPOOL_DIR"
 
-// withOutbound is /healthz's spool with the outbound spool under outbound.
-type withOutbound struct {
+// withSpools is /healthz's spool with the outbound spool under outbound, when it is on, and the forwards to outside
+// addresses under forward (#1755).
+type withSpools struct {
 	spool.Status
-	Outbound spool.OutboundStatus `json:"outbound"`
+	Outbound *spool.OutboundStatus `json:"outbound,omitempty"`
+	Forward  forwardStatus         `json:"forward"`
 }
 
 // openOutboundSpool opens the outbound spool next to the inbound one (or where MK_MAIL_OUTBOUND_SPOOL_DIR says), lets

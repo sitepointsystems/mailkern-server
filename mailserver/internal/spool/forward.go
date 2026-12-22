@@ -77,6 +77,8 @@ var (
 	ErrForwardUnavailable = errors.New("forward spool: unavailable")
 	ErrForwardTooLarge    = errors.New("forward spool: the message is too large")
 	ErrForwardDamaged     = errors.New("forward spool: the entry is damaged")
+	// ErrForwardInvalid: the envelope can never be queued, so trying again does not help.
+	ErrForwardInvalid = errors.New("forward spool: not a valid entry")
 )
 
 // ForwardTry is what the last try gave. It never holds an address or the other server's text.
@@ -95,6 +97,8 @@ type ForwardEntry struct {
 	// Ref names the copy this forward belongs to; the same delivery repeated gives the same Ref.
 	Ref     string `json:"ref"`
 	TraceID string `json:"trace_id"`
+	// Rcpt is the recipient's place in the message's envelope, for the seqs of its trace events (trace.ForwardSeq).
+	Rcpt int `json:"rcpt,omitempty"`
 	// Tenant is the tenant's public id, Mailbox the forwarding mailbox's own address, StoreTenant and StoreMailbox its
 	// store ids.
 	Tenant       string `json:"tenant,omitempty"`
@@ -132,7 +136,7 @@ func (e ForwardEntry) check() error {
 		return errors.New("forward spool: a bad sender")
 	case e.Domain == "" || len(e.Domain) > 253 || !printable(e.Domain) || strings.Contains(e.Domain, "@"):
 		return errors.New("forward spool: a bad domain")
-	case e.QueuedAt.IsZero() || e.Size <= 0 || e.Size > MaxForwardMessage+MaxForwardFields || len(e.SHA256) != 64 || !isLowerHex(e.SHA256) || e.Attempts < 0:
+	case e.QueuedAt.IsZero() || e.Size <= 0 || e.Size > MaxForwardMessage+MaxForwardFields || len(e.SHA256) != 64 || !isLowerHex(e.SHA256) || e.Attempts < 0 || e.Rcpt < 0:
 		return errors.New("forward spool: a bad envelope")
 	}
 	return nil
@@ -356,7 +360,7 @@ func (f *Forward) Put(e ForwardEntry, fields, msg []byte) (bool, error) {
 	e.QueuedAt = e.QueuedAt.UTC()
 	e.NextAt, e.Attempts, e.Last, e.FailedAt = e.QueuedAt, 0, ForwardTry{}, nil
 	if err := e.check(); err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %w", ErrForwardInvalid, err)
 	}
 	env, err := json.Marshal(e)
 	if err != nil {

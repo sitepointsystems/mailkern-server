@@ -21,8 +21,10 @@ package forward
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -115,6 +117,18 @@ func New(sp *spool.Forward, targets Targets, tell Observer, dns dnsq.Resolver, h
 	return &Worker{spool: sp, targets: targets, tell: tell, log: log, now: time.Now,
 		send:    &sender{dns: dns, hostname: hostname, port: 25, times: defaultTimeouts},
 		running: map[string]bool{}, domains: map[string]int{}, sent: map[string]bool{}, hour: hourly{}, wake: make(chan struct{}, 1)}, nil
+}
+
+// Route is where a test's tries go, in the place of port 25 at a public address and the system's root certificates.
+type Route struct {
+	Port  uint16
+	Allow func(netip.Addr) bool
+	Roots *x509.CertPool
+}
+
+// SetRoute is for the daemon's own tests: a test fails when any other code calls it. Call it before Run.
+func (w *Worker) SetRoute(r Route) {
+	w.send.port, w.send.allow, w.send.roots = r.Port, r.Allow, r.Roots
 }
 
 // Run sends until ctx ends, and returns once every try has stopped.
