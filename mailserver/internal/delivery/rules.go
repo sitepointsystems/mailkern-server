@@ -282,9 +282,10 @@ func placementBlob(ref string, mb store.Mailbox, i int, folder string) string {
 	return store.DeliveryBlobID(ref+"\x00folder\x00"+folder, mb)
 }
 
-// forwardRef is the spool reference of a copy forwarded by a rule of mailbox from: the entry's id and a digest of
-// the forwarding mailbox, so each forwarder's copy is its own and a repeated delivery finds it.
-func forwardRef(spoolID string, from store.Mailbox) string {
+// forwardRef is the spool reference of a copy forwarded by a rule of mailbox from: the reference of the copy the
+// rule ran on (the entry's id, or a catch-all copy's own) and a digest of the forwarding mailbox, so each forwarder's
+// copy is its own and a repeated delivery finds it.
+func forwardRef(ref string, from store.Mailbox) string {
 	sum := sha256.Sum256([]byte("mailkern forward v1\x00" + from.Tenant + "\x00" + from.ID))
-	return spoolID + "-f" + hex.EncodeToString(sum[:8])
+	return ref + "-f" + hex.EncodeToString(sum[:8])
 }
