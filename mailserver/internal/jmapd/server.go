@@ -63,6 +63,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/caldav"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/carddav"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/training"
@@ -104,6 +105,7 @@ type Server struct {
 	store       *store.Store
 	log         *slog.Logger
 	logins      *loginCache
+	open        *sessions.Registry // the event-source streams as open sessions (#1548 S5); nil keeps none
 	sources     *failures[netip.Prefix]
 	accounts    *failures[[sha256.Size]byte]
 	names       hmacKey
@@ -145,7 +147,7 @@ type Server struct {
 	mountMu sync.Mutex
 	// push: SetPush (push.go, #689); nil without a push transport.
 	push *pusher
-	// apns: SetAPNs (apns.go, #1477); nil without the APNs relay for the iOS app.
+	// apns: SetAPNs and SetFCM (apns.go, #1477 and #1504); nil without the relay for the iOS and Android apps.
 	apns *apnsRelay
 	// linked and linkedCap: SetLinkedAccounts (linkedaccounts.go, #1060); nil without the linked accounts.
 	linked    LinkedAccounts
@@ -160,6 +162,7 @@ type Server struct {
 	iconTenants iconTenants
 	// ai and aiCaps: SetAI (ai.go, #1467); nil without AI assist, and the capability per mailbox as last asked.
 	ai     AI
+	copyRules CopyRules // the calendar copy rules (copyrules.go, #1144 S2)
 	aiCaps aiCaps
 }
 
@@ -281,6 +284,8 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /jmap/auth/app-passwords", s.webAuthed(s.authAppPasswords))
 		mux.Handle("POST /jmap/auth/app-passwords", s.webAuthed(s.authCreateAppPassword))
 		mux.Handle("DELETE /jmap/auth/app-passwords/{id}", s.webAuthed(s.authRevokeAppPassword))
+		mux.Handle("GET /jmap/auth/sessions", s.webAuthed(s.authSessions))
+		mux.Handle("DELETE /jmap/auth/sessions/{id}", s.webAuthed(s.authEndSession))
 		s.accountRoutes(mux)
 	}
 	s.apnsRoutes(mux)
@@ -496,6 +501,9 @@ func (s *Server) sessionState(acc Account) string {
 	if v, ok := s.aiCapability(context.Background(), acc); ok {
 		list = append(list, map[string]any{CapAI: v})
 	}
+	if s.copyRulesOffered() {
+		list = append(list, CapCalendarCopyRules)
+	}
 	caps, _ := json.Marshal(list)
 	sum := sha256.Sum256([]byte("mailkern jmap session v2\x00" + accountID(acc.Mailbox) + "\x00" + acc.Address + "\x00" + string(caps)))
 	return hex.EncodeToString(sum[:8])
@@ -534,6 +542,10 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, acc Account) {
 	// AI assist (ai.go, #1467): the mailbox's own session, while its tenant has a key
 	if v, ok := s.aiCapability(r.Context(), acc); ok {
 		caps[CapAI], accountCaps[CapAI], primary[CapAI] = map[string]any{}, v, id
+	}
+	// the calendar copy rules (copyrules.go, #1144 S2): the mailbox's own session, with the calendars
+	if s.copyRulesOffered() {
+		caps[CapCalendarCopyRules], accountCaps[CapCalendarCopyRules], primary[CapCalendarCopyRules] = map[string]any{}, copyRulesCapability(), id
 	}
 	accounts := map[string]accountInfo{id: {Name: acc.Address, IsPersonal: true, AccountCapabilities: accountCaps}}
 	if s.sharing != nil {

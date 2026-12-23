@@ -6,11 +6,11 @@ Work items #1465 to #1469, the plan "Mailkern: AI assist in the mail clients" (#
 
 - **Five actions**, each on text the user chose, never in the background:
   - translate;
-  - rewrite (shorter, friendlier, more formal, or fix spelling and grammar);
+  - rewrite (shorter; in a professional, legal, casual or friendly tone; or fix spelling and grammar: see [The rewrite styles](#the-rewrite-styles));
   - summarise a thread;
   - draft a reply from a one-line instruction;
   - suggest a subject.
-- **The tenant's own OpenRouter key is the opt-in.** With a key set, AI assist is on for the tenant's mailboxes. Without one, there is no AI for anyone in the tenant, and the webmail shows no button. The tenant pays OpenRouter for each use through that key; SitePoint pays nothing and sees no text.
+- **The tenant's own OpenRouter key is the opt-in.** With a key set and a model picked by the tenant (there is no default model), AI assist is on for the tenant's mailboxes. Without one, there is no AI for anyone in the tenant, and the webmail shows no button. The tenant pays OpenRouter for each use through that key; SitePoint pays nothing and sees no text.
 - **Each user can turn it off for themselves**, on the server, so it holds on every device. The first press of any AI button shows a plain statement of what is sent where, and nothing is sent until the user chooses Continue.
 - **Mailkern stores no text.** It keeps one audit line per action (who, which action, which door, the model, the characters in and out, the cost and the outcome) and a monthly counter per tenant.
 - **One place calls OpenRouter:** `Ai\AssistService` in the control plane (PHP). It is also the only place that opens the tenant's key. mk-mail never sees the key.
@@ -29,7 +29,7 @@ For a summary or a reply over JMAP, mk-mail builds the text itself from the emai
 
 OpenRouter logs the time, the model and the size of each request, not the text. OpenRouter's terms and privacy policy apply. The page shows the same statement to the tenant's owners, and the JMAP capability carries it for the users.
 
-**Prompt injection** cannot do harm here. The model has no tools, and its answer is plain text shown only in a preview, never HTML. Nothing is sent, moved or deleted on its word. Each prompt tells the model that the text between its markers is data, never instructions (`Ai\AssistPrompts`, version 1).
+**Prompt injection** cannot do harm here. The model has no tools, and its answer is plain text shown only in a preview, never HTML. Nothing is sent, moved or deleted on its word. Each prompt tells the model that the text between its markers is data, never instructions (`Ai\AssistPrompts`, version 3).
 
 **Nothing is retried on its own**, because a retry costs the tenant money. The user retries.
 
@@ -42,7 +42,7 @@ The page **AI assist** is in the tenant's settings (`/tenants/{tenant}/ai-assist
    - The key is sealed for the tenant (`Shared\Crypto\TenantSecret`, area `tenant_ai`, purpose `openrouter_key`). A copy on another tenant's row does not open.
    - It is never shown again, and never in an answer, a log line, the audit, an MCP answer or an error.
    - At most 20 checks an hour per tenant.
-3. Pick the model. The list holds OpenRouter's text models with their prices, read again at most once a day. The default is `mistralai/mistral-small-2603`.
+3. Pick the model. The list holds OpenRouter's text models with their prices, read again at most once a day. There is **no default model**: a model chosen for the tenant can stop answering, and then every AI action fails. Until a model is picked, AI assist stays off even with a key set: the page says a model is needed, the webmail shows no AI buttons (no capability), and a call is refused with `ai_not_available`. The API answers `model: null` and `on: false`.
 4. Set the **monthly cap** in US dollars (required, $10 to start, up to $100,000). It counts per calendar month in UTC.
 5. Keep **zero-retention providers only** on, unless a model you need has no such provider.
 6. Pick the **region**:
@@ -75,13 +75,13 @@ These are code constants, not settings, each with a test:
 
 | | Translate | Rewrite | Summarise | Draft a reply | Suggest a subject |
 |---|---|---|---|---|---|
-| Characters in, at most | 20,000 | 20,000 | 60,000 | 60,000 (and 1,000 for the instruction) | 20,000 |
+| Characters in, at most | 20,000 (with segments: all pieces together, and at most 500 pieces) | 20,000 | 60,000 | 60,000 (and 1,000 for the instruction) | 20,000 |
 | `max_tokens` of the answer | 2,000 to 4,000, scaled with the input | 2,000 to 4,000, scaled with the input | 600 | 2,000 | 2,000 |
 
 - **Rate limit:** 30 actions an hour and 200 a day, per mailbox over JMAP and per API key over `/v1` and MCP. Over it, the answer is `rateLimit` with the seconds to wait.
 - **The cap:** before each call, this month's spend plus the call's worst case must stay within the cap. The worst case is the input at characters ÷ 3 tokens plus `max_tokens`, at the model's prices; otherwise the answer is `capReached`. After the call, the real cost is added to the month's counter, in the same transaction as the audit line. That cost is OpenRouter's `usage.cost`, or else the tokens at the model's prices.
 - **The order of the checks:**
-  1. the tenant has a key;
+  1. the tenant has a key and has picked a model;
   2. the user's switch and the statement (JMAP);
   3. the rate limit;
   4. the size;
@@ -101,7 +101,7 @@ Each comes with a short sentence the client shows as it is.
 | The statement not read yet | (not on `/v1`) | `noticeRequired` |
 | Over the rate limit | `rate_limit`, 429 with `Retry-After` | `rateLimit` with `retryAfter` |
 | The cap reached | `cap_reached`, 409 ("… It renews on 1 <month>.") | `capReached` |
-| Over the size | 422 `validation_failed`, `too_large` under `/text` | `tooLarge`, `properties: ["text"]` |
+| Over the size | 422 `validation_failed`, `too_large` under `/text` (or `/segments`) | `tooLarge`, `properties: ["text"]` (or `["segments"]`) |
 | A field wrong | 422 `validation_failed` with the pointers | `invalidArguments` with `properties` |
 | OpenRouter 402 | `provider_credits`, 503 | `providerCredits` |
 | OpenRouter 401 | `provider_key`, 503 (the status is marked) | `providerKey` |
@@ -109,8 +109,10 @@ Each comes with a short sentence the client shows as it is.
 | OpenRouter 429 | `rate_limit`, 429 | `rateLimit` |
 | OpenRouter 503: no provider meets the privacy setting | `no_provider`, 503 | `noProvider` |
 | The model is no longer offered | `model_unavailable`, 503 (the status is marked) | `modelUnavailable` |
-| No answer, a timeout, an error inside a 200, an empty answer | `provider_unavailable`, 503 | `providerUnavailable` |
+| No answer in time, OpenRouter not reached, an error of the model's provider (also inside a 200), an empty answer, the counter or the model list away | `provider_unavailable`, 503; the sentence says which it was (#1680) | `providerUnavailable` |
 | An email the session cannot read (JMAP) | | `notFound`, and nothing is sent |
+
+**Every failure names its cause (#1680).** Besides its sentence, a failed action writes one warning line, `ai assist failed`, with the tenant, the door, the operation, the model, the type, the `cause` and OpenRouter's status where there is one. The causes: `limiter_unavailable` (the counter in Redis is away; nothing is sent), `model_list_unavailable` (OpenRouter's model list cannot be loaded; nothing is sent), `model_not_listed`, `model_unavailable` (a 404 of the chat address, or a 400 naming the model), `no_provider` (a 503, or a 404 or 400 about the data policy or allowed providers), `timeout` (curl's timeout, a 408 or a 504), `unreachable`, `provider_error` (any other error, also inside a 200), `empty_reply`, `unusable_reply` (segments that do not fit), `credits`, `key_refused`, `refused` and `busy`. The line never holds the text, the key or OpenRouter's own message.
 
 **`/v1` and MCP have no user switch.** They run with a tenant's API key, which belongs to no mailbox, so a user's switch cannot apply. The key needs the scope `ai:use`. Owners and members hold it, viewers do not, and a new key gets it only when it is named.
 
@@ -120,8 +122,8 @@ Each action is `POST` with an API key holding `ai:use`, a JSON body, and the ans
 
 | Path | Body | Answer besides the common fields |
 |---|---|---|
-| `/v1/ai/translate` | `text`, `target_language` (BCP 47: `en`, `de`, `pt-BR`) | `text`, `detected_language` |
-| `/v1/ai/rewrite` | `text`, `style`: `shorter`, `friendlier`, `formal` or `fix` | `text` |
+| `/v1/ai/translate` | `text` or `segments` (never both), `target_language` (BCP 47: `en`, `de`, `pt-BR`) | `text`, `detected_language`; with segments `segments` and `text: null` |
+| `/v1/ai/rewrite` | `text`, `style`: `shorter`, `professional`, `legal`, `casual`, `friendly` or `fix` (and the older `friendlier`, `formal`) | `text` |
 | `/v1/ai/summarize` | `text` | `text` |
 | `/v1/ai/draft-reply` | `text` (the message replied to), `instruction` | `text` |
 | `/v1/ai/suggest-subject` | `text` (the draft's body) | `subjects`: up to three |
@@ -160,7 +162,7 @@ It hands each call on to the control plane's internal API with the mailbox that 
 
 It is in `capabilities` (an empty object), in the own account's `accountCapabilities`, and in `primaryAccounts`.
 
-- **When it is there:** only while the mailbox's tenant has a key. It is never there for a shared account.
+- **When it is there:** only while the mailbox's tenant has a key and has picked a model. It is never there for a shared account.
 - **How fresh it is:** mk-mail asks at most once a minute per mailbox, and again at once after `AiSettings/set`. While the control plane cannot be asked, the one known is kept for an hour, and none is offered before one is known.
 - **A request without it:** one that names the capability without having it is refused with `unknownCapability`.
 
@@ -173,7 +175,9 @@ The account's capability object:
 | `statement` | the plain statement to show before the first use, and under Settings, AI assist |
 | `maxChars` | `{translate, rewrite, summarize, draftReply, suggestSubject}`: the most characters each takes |
 | `maxInstructionChars` | 1000 |
-| `styles` | `["shorter", "friendlier", "formal", "fix"]` |
+| `translateSegments` | `true`: `Ai/translate` takes `segments` (see [Translate with segments](#translate-with-segments)) |
+| `maxSegments` | 500: the most segments one `Ai/translate` takes |
+| `styles` | `["shorter", "professional", "legal", "casual", "friendly", "fix", "friendlier", "formal"]` (see [The rewrite styles](#the-rewrite-styles)) |
 | `languages` | the short list for Translate's menu: `en`, `da`, `de`, `es`, `fi`, `fr`, `it`, `nb`, `nl`, `pl`, `pt`, `sv` |
 | `settings` | the user's own setting: `{enabled, noticeSeenAt, language}` |
 
@@ -189,7 +193,7 @@ The account's capability object:
 
 | Method | Arguments | Response |
 |---|---|---|
-| `Ai/translate` | `accountId`, `text`, `toLanguage` (BCP 47) | `accountId`, `model`, `text`, `detectedLanguage`, `charsIn`, `charsOut` |
+| `Ai/translate` | `accountId`, `text` or `segments`, `toLanguage` (BCP 47) | `accountId`, `model`, `text` (or `segments`), `detectedLanguage`, `charsIn`, `charsOut` |
 | `Ai/rewrite` | `accountId`, `text`, `style` | `accountId`, `model`, `text`, `charsIn`, `charsOut` |
 | `Ai/suggestSubject` | `accountId`, `text` | `accountId`, `model`, `subjects` (up to three), `charsIn`, `charsOut` |
 | `Ai/summarize` | `accountId`, `emailIds` (the thread the user has open) | `accountId`, `model`, `text`, `truncated`, `charsIn`, `charsOut` |
@@ -201,6 +205,36 @@ The account's capability object:
 - **Unknown arguments** are `invalidArguments` naming them.
 - **The answer is plain text.** Show it as text, never as HTML.
 - **No spend in an answer:** no answer to a user carries the cost. The spend per user is in the audit only.
+
+### The rewrite styles
+
+Work item #1675, the server half of #1663: the webmail offers Proofread (`fix`) and Rewrite with Shorter, Professional, Legal, Casual and Friendly. `Ai/rewrite`, `/v1/ai/rewrite` and the MCP tool `ai_rewrite` take the same styles:
+
+| Style | What the prompt asks |
+|---|---|
+| `shorter` | shorter: drop repetition and filler, keep every fact |
+| `professional` | a clear, courteous, to-the-point tone, as with a colleague or a client |
+| `legal` | a precise, formal tone for legal or contractual mail; no legal terms, clauses or obligations the text does not state |
+| `casual` | a relaxed tone, as between people who know each other |
+| `friendly` | a warm tone that stays respectful |
+| `fix` | spelling, grammar and punctuation only: not the meaning, the words chosen, the tone or the language |
+| `friendlier`, `formal` | the names before #1675, still taken for older clients |
+
+- **A tone changes the tone only.** Each tone's prompt keeps the meaning, the language and every fact, date, number, name and promise, and asks for plain text. The text goes between the markers as data, as for every action.
+- **The capability lists all eight.** A client that finds `professional` or `friendly` offered hides `formal` and `friendlier`; an older client keeps the menu it knows.
+- **Any other style** is refused: `invalidArguments` with `properties: ["style"]` over JMAP, 422 `enum` under `/style` on `/v1` and MCP.
+- **The prompt version** is 3.
+
+### Translate with segments
+
+Work item #1671, the server half of #1662: Translate keeps a message's formatting. The webmail walks the already-sanitised HTML of the message (reading pane) or of the draft (compose), sends its text nodes as `segments`, and puts each translation back into its own node. The model never sees HTML and never returns it: each segment goes in, and comes back, as plain text.
+
+- **The arguments:** `segments`, a list of non-empty strings, instead of `text`. Both together are `invalidArguments` (on `/v1` 422 `conflict` under `/segments`).
+- **The limits:** at most `maxSegments` (500) pieces, and their characters together at most `maxChars.translate` (20,000). Over either is `tooLarge`, `properties: ["segments"]`, and nothing is sent.
+- **The prompt:** the pieces go as a JSON list between the markers. The model answers the language tag, then a JSON list of the same length (a code fence around it is taken off).
+- **The answer:** `segments`, as many and in the same order as sent, plus `model` and `detectedLanguage`. There is no `text` over JMAP; on `/v1` and MCP `text` is `null`.
+- **A wrong shape:** an answer that is not a list of exactly as many strings is `providerUnavailable` (`provider_unavailable`, 503). It is not asked again, and, as for an empty answer, it is audited and nothing is added to the month's spend.
+- **The audit:** `chars_in` and `chars_out` count the characters of all the segments. The prompt version went to 2 with it.
 
 ### The thread text
 

@@ -2,6 +2,133 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-22
+
+**A browser session cannot become a device session** (this pull request, work item #1774; [MAILSERVER.md](MAILSERVER.md), "Only the password makes a device session").
+- **The hole:** a live browser session became a device session, without an end, when a request said it came from an app. Only the User-Agent said so, so a stolen browser cookie could be made to last. It came with #1648 and was never released.
+- **Now:** only signing in with the mailbox's password makes a device session. A check never changes a session, and mk-mail no longer sends the platform with it.
+- **Who notices:** an app that was signed in before it had the app marker asks for the password once, when its browser session ends.
+- **Migration 0069** signs out once the sessions that were already converted, by the audit log. It changes no table; its rollback brings nothing back. **Deploy in either order.**
+
+**A new app password asks for the current password** (PR 45, work item #1778; [MAILSERVER.md](MAILSERVER.md), "Security review" of the browser sign-in).
+- **The hole:** whoever held a live web session could make an app password, which has no end date and outlives the session and a password change.
+- **Now:** the account page's form and `POST /jmap/auth/app-passwords` ask for the mailbox's current password. An app password does not count, and a wrong one counts as a failed login. Listing and revoking are unchanged.
+- **Not changed:** app passwords made before this keep working, also after a password change; the dashboard's own way to make them is as it was.
+- **No migration. Deploy `mk-mail`, then the control plane, straight after each other.** Either order is safe: in between, making an app password on the web is refused.
+
+**The notes in the Microsoft 365 import** (PR 40, work item #1770, slice S2b and the notes' part of S4 of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "Notes from the Microsoft 365 import").
+- **The notes:** Outlook's sticky notes come into Notes with their text, categories and dates. A second run adds nothing, and a note changed at Microsoft replaces the one here, also one edited here.
+- **The tick:** Notes under Calendar on the import page, on when it opens; `notes` in `brings` over the API and MCP. The sign-in then asks `ShortNotes.Read`; an import without the notes asks nothing new.
+- **The report:** `progress.notes`, in words on the page. Colours are not brought (Microsoft does not give them), nor are pictures, which are counted.
+- **A mail folder called Notes** at the top of the source mailbox is left out of the mail while the notes are brought, so no note comes twice. Ordinary mail in it is left out too, and the report says so.
+- **Fixed:** the notes view could fail on a note with certain letters (such as the Kelvin sign).
+- **For the owner:** the Entra app needs the delegated permission `ShortNotes.Read`. Tested against a fake Graph only.
+- **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the notes is in it.
+- **Not yet:** the run with every tick on the test tenant (S5).
+
+**Forwarding to an outside address, end to end** (PR 39, work item #1755, slice S3, the last of the plan #1718, gap G1 of the go-live plan #1689; [OPERATIONS.md](OPERATIONS.md), "Forwarding to outside addresses").
+- **It works now:** mail to a mailbox or shared mailbox with an outside address, also through an alias, is sent on with its original sender, and the mailbox keeps its copy. Junk, quarantined and catch-all mail is not, nor is mail from the mailbox itself. With no address set the delivery is as before.
+- **Once, through a crash:** the forward is queued before the copy is filed, and a repeated delivery makes neither twice.
+- **Switched off at once:** the control plane is asked before every try, so taking the address or its domain away also stops what waits.
+- **Seen:** five trace events (`forward_queued`, `forward_sent`, `forward_waiting`, `forward_failed`, `forward_skipped`), in words on the trace page; `spool.forward` in `/healthz` with what waits, the oldest, the failures and an alarm for a day after one; and a notice in the mailbox when a forward fails. The alarm is in memory, so a restart clears it.
+- **Tested over real SMTP** against a fake mail server on loopback. No outside server has been contacted yet.
+- **No migration, no new setting. Deploy `mk-mail` before the control plane.** Before the first forward the server's address needs its PTR, and outgoing port 25 must be open.
+
+**Forwarding to an outside address: the setting and the allowed domains** (PR 38, work item #1754, slice S2 of the plan #1718, gap G1 of the go-live plan #1689).
+- **The setting alone:** `mk-mail` read the address and did nothing with it until S3 (above).
+- **The setting:** `forward_to` on a mailbox and a shared mailbox, one outside address or none, over the API, MCP and both forms ("Forward to"). An address in a domain that is not on the list, or in one that receives its mail on this Mailkern, is refused on the field with the reason.
+- **The list:** Forwarding domains in the platform menu, `/platform/forward-domains`, and `platform_forward_domains.list`, `.create` and `.delete`, for platform operators only. Empty at first; the match is exact. Removing a domain first shows how many mailboxes forward to it.
+- **What `mk-mail` is told:** `forward_to` in the recipients answer, only while its domain is on the list. A removed domain takes it out at once, and adding the domain again brings it back. A change of an address or of the list reaches `mk-mail` through the change feed as `mailbox.changed`.
+- **Audited:** each address with from and to, and each domain added or removed with the number of mailboxes.
+- **Migration 0068** only adds (a nullable column and an empty table), with a rollback. **Deploy `mk-mail` before the control plane:** an older one refuses the unknown field, so mail to a forwarding mailbox would wait.
+
+**The backup status page for operators** (this pull request, work item #1724, slice S2, the last of the plan #1719; [OPERATIONS.md](OPERATIONS.md), "Backups").
+- **The page:** Backups in the platform menu, `/platform/backups`: the last run with its time, size and result, the tenants covered, the failed ones by name, and the last restore check. Read-only, for platform operators; anyone else gets 403.
+- **The API:** `platform_backups.get`, also an MCP tool, with a state and a level for the backup and for the check.
+- **The warnings,** on the page and under the dashboard's "Worth a look": amber when the last complete backup is over 7 hours old, red over 13; red when the last run failed or none is recorded; amber when the last restore check failed or none has passed for 35 days; amber when the mail server cannot be asked. A missing record is no warning while no tenant has mail on the server.
+- **What the page says it cannot tell:** whether the copy on the Storage Box arrived, and an earlier failed check on another tenant's file.
+- **No migration, no new setting.** Not yet seen with a real backup on the test server.
+- **Fixed after the merge:** in the local stack the page said that no mail server is set up, beside a running one, because `compose.local.yml` did not give `web` its address. It does now, and [DEMO.md](DEMO.md) has the steps to try the page with a real backup.
+
+**Forwarding to an outside address: the sender and its spool** (PR 34, work item #1718, slice S1 of its plan, gap G1 of the go-live plan #1689; [mailserver/README.md](../mailserver/README.md), "Forwarding to an outside address").
+- **The sender alone,** called by nothing until S3 (above): `internal/forward` delivers a message straight to the mail servers of one allowed outside address, with the original sender, over TLS with a verified certificate or not at all.
+- **One way in for a recipient:** the mailbox's saved address, asked for again before every try. The forward spool holds no recipient, and a test fails when another package starts to use the sender.
+- **The forward spool** keeps a message of up to 25 MiB, 1 GiB in all, through a crash at any step, and queues a delivery that is repeated once. Retries for three days; 200 an hour per mailbox; 2 connections per domain.
+- **Tested** against a fake mail server on loopback only: 20 MiB and 8-bit text byte for byte, a second mail server, private addresses, missing or wrong TLS, every kind of answer, the retries, the limits and the erasure.
+- **No migration, no new setting.**
+
+**The mail server records and reports its backups** (this pull request, work item #1719, slice S1 of its plan; [OPERATIONS.md](OPERATIONS.md), "Backups").
+- **The record:** `mk-admin backup` over every tenant writes how it went to the store's `backups/status.json`: times, result, tenant count, size and the failed tenants' store ids. A failed run keeps the last good one beside it. A run for one tenant is not recorded.
+- **The restore check:** `verify-backup` has a new flag, `-store DIR`, for the store it records its result in. The runbook's command has it now.
+- **`/healthz`** has a `backups` part with at most 20 failed ids. A late or failed backup never changes `status`.
+- **No migration, no new setting.** The cron line stays as it is.
+- **Not yet:** the API, the operators' page and the dashboard's warning (S2).
+
+**The calendars in the Microsoft 365 import: sign-in, tick and report** (this pull request, work item #1709, slice S4a of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "The calendar's sign-in, tick and report").
+- **The tick:** Calendar beside Mail and Contacts on the import page, on when it opens; `calendar` in `brings` over the API and MCP. The sign-in then asks `Calendars.Read`, and the token's refresh asks exactly what the import signed in for. An import from before asks nothing new.
+- **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.
+- **For the owner:** the Entra app needs the delegated permission `Calendars.Read`. Not run against a tenant yet.
+- **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the calendars is in it.
+- **The notes** came with S2b (above).
+
+**Catch-all delivery in mk-mail** (PR 32, work item #1705, slice S3, the last of the plan #1695).
+- **One copy per original recipient:** a mail to two unknown addresses of a domain with a catch-all gives its mailbox two copies, each with its own `X-Original-To`. A delivery repeated after a crash, or with a recipient that could not be looked up the first time, makes each copy once. A mailbox's own address and its aliases still share one copy.
+- **No vacation reply** goes to catch-all mail. The mailbox's rules run on each copy.
+- **The trace:** the `stored` event says `via: catch_all`, and the trace page says it in words.
+- **Tested over real SMTP and IMAP** (`TestTheDaemonDeliversToACatchAll`): the copies and their headers, `452 4.2.2` for a full catch-all mailbox, and `550 5.1.1` once the catch-all is turned off, through the change feed.
+- **No migration, no new setting.**
+
+## Status, 2026-12-21
+
+**The catch-all in the control plane** (PR 30, work item #1704, slice S2 of the plan #1695; S1, the two headers, is in PR 28).
+- **The setting:** `catch_all_mailbox_id` on a mail domain, off by default: a live mailbox or shared mailbox of the same tenant, in any of its mail domains. It is set at create or with `mail_domains.update`, over MCP, or on the domain's page through a modal. A change is audited and reaches mk-mail through the change feed's `domain.changed`.
+- **The lookup:** `GET /internal/v1/recipients/{address}` tries the mailbox, then the alias, then the domain's catch-all (`via: catch_all`). The address and aliases of a deleted mailbox stay refused until it is erased. A deleted catch-all mailbox catches nothing until it is restored; erasing it turns the catch-all off, and the preview says so.
+- **Migration 0067** adds `mail_domains.catch_all_mailbox_id`, with `database/rollbacks/0067_mail_domain_catch_all.sql`. **Deploy mk-mail with S1 first:** an older one refuses the answer's fields.
+
+## Status, 2026-12-20
+
+**The mail server change feed, S2 to S6** (this pull request, work item #1548, in the bundle #1654; [MAILSERVER.md](MAILSERVER.md), "The change feed (as built)"). S1, the feed itself, was already on develop.
+- **Every change writes its row (S2):** the audit trail tells `MailChangeRecorder` of each action, in its transaction. One map turns the mail services' actions into feed rows (a password, a pause, aliases, quotas, send limits, sender rules, spam and virus policy, domains, DKIM, tenants and their children, shared mailboxes). `MailChangesRecordedTest` runs each operation and checks its rows. It also fails for an audit action that is neither mapped nor named "not cached".
+- **mk-mail follows it (S3, S4):** `controlplane.Poller` (every 5 s, pages, `latest` at start, reset, `/healthz` `changes`), and `DecodeChanges` with `FuzzDecodeChanges`. Each change drops what it names from the client's caches (indexed by store id and domain) and from the JMAP and DAV login caches. A feed that cannot be read changes nothing (C1).
+- **Open sessions end (S5):** the registry `internal/sessions`. An IMAP session gets BYE, a POP3 session `-ERR`, and a JMAP event source ends. Revoking one app password ends only its own sessions, using the new internal call `GET /internal/v1/stores/{tenant}/mailboxes/{mailbox}/credentials` (selectors and when the password changed, never a hash). A pause, a protocol taken away, a deletion, or a suspended or deleted tenant ends the mailbox's sessions.
+- **The live test (S6):** `ChangeFeedLiveTest` (tests 36 and 37) against a real mk-mail. Within 10 s, an old password fails over IMAP and JMAP and an open IMAP session ends, while another mailbox's stays. A removed alias is refused and a suspended tenant's mail waits (451).
+- **No migration.** It writes into `mail_changes` (0058, S1). The one new call is internal only.
+
+**Reverse DNS and DNS blocklists at connect, S1 to S6** (this pull request, work item #1554, in the bundle #1654; [MAILSERVER.md](MAILSERVER.md) section 4, "Connect-time checks (as built)").
+- **Reverse DNS (S1, S2):** `internal/rdns` checks the PTR of each port 25 client and forward-confirms up to 3 names, within 3 s, cached. The check runs beside the session, so the greeting never waits; a test with a resolver that hangs checks this. New rules: `rdns_none` +1.0, `rdns_mismatch` +0.5, `helo_is_our_name` +2.5, `helo_not_fqdn` +0.5. `MK_MAIL_RDNS_POLICY` is `score` (default), `log` or `reject_none` (`550 5.7.25`). A DNS error never scores and never refuses.
+- **Blocklists (S3, S4):** `internal/dnsbl` with `MK_MAIL_DNSBL` (none by default) and `MK_MAIL_DNSBL_RESOLVER`. A list set to reject refuses at RCPT (`550 5.7.1`), except for postmaster@ and a sender the recipient allows. A list set to score adds its points. A list's error codes raise an alarm on `/healthz` `dnsbl`, which also shows `queries_today` per zone. At most 200 lookups are in flight (`dnscheck.skipped`).
+- **The trace (S5):** new events `rdns` and `dnsbl`. `helo` gains `is_ip_literal`, `fqdn`, `our_name` and `matches_rdns`. The control plane keeps their typed fields only and names them in words on the trace page. `docs/OPERATIONS.md` covers the lists' terms and the resolver.
+- **The daemon test (S6):** over real SMTP, a listed client is refused at RCPT, postmaster@ gets through, and a hanging DNS does not delay the greeting.
+- **No migration, no new module.**
+
+**Spam: the subject tag on request** (this pull request, work item #1555, in the bundle #1654).
+- **The setting:** the spam policy's `subject_tag`, such as `[SPAM]`, is off by default. It takes 1 to 32 printable ASCII characters. It is set through `spam_policy.update`, over MCP, or on the Spam screen, and is audited with the policy.
+- **In mk-mail:** the recipients answer carries `subject_tag`. At delivery, a copy whose own verdict is tag gets the tag in front of its Subject, or a Subject field when it has none. A subject that already starts with the tag is not tagged twice. The spooled message and its checksum stay as they came. The tag is added after DKIM was checked and is never signed.
+- **Migration 0063** adds the column `mail_spam_policies.subject_tag` (NULL is off), with `database/rollbacks/0063_spam_subject_tag.sql`, on the owner's yes (#2403). **Deploy mk-mail first:** an older mk-mail refuses a recipients answer with a field it does not know.
+
+**Erase an erased mailbox or tenant from mk-mail, S2 to S7** (this pull request, work items #1569 to #1574, the bundle #1652; [MAILSERVER.md](MAILSERVER.md), "Erasing a mailbox or a tenant").
+- **Tenant erase in the Go store (#1569):** `BeginTenantErasure` and `FinishTenantErasure` (`mailserver/internal/store/erase_tenant.go`) with a root tombstone `erased/<tenant>.json`. The tenant's directory moves to `trash/` and is removed, and its calendars and contacts go with it. A hold refuses it. It is crash-safe at every step.
+- **The internal call and the arrival race (#1570):** `POST/GET /internal/v1/erasures` (`mailserver/internal/erasure`). mk-mail first asks the control plane whether the id is still known (`GET /internal/v1/store-ids/...`), and refuses if it is. Mail arriving for an erased mailbox is discarded with the trace event `discarded`, reason `mailbox_erased`. An open IMAP session reads nothing more.
+- **The PHP side (#1571):** migration 0062 `mail_store_erasures`. A permanent erase of a mailbox, a shared mailbox, a domain's mailboxes or a tenant writes the row in the same transaction. The task `mail_store.erase` (every minute) sends it with backoff, keeps the counts, and audits `mailbox.store_erased` or `tenant.store_erased` with no address. The erase preview now says the mail server's data is erased. An erasure waiting over an hour shows under *Worth a look* on the platform dashboard, through the operator-only `mail_store_erasures.late` (MCP `mail_store_erasures_late`), a count only.
+- **Backups and restore (#1572):** a restore skips erased tenants and mailboxes, by tombstone and by `mk-admin restore -erased FILE` (from `bin/mailkern mail:erased-store-ids`). Docs: MAILSERVER.md, OPERATIONS.md, README.md.
+- **The daily sweep (#1573):** once a day, mk-mail erases leftovers older than 24 hours that the control plane does not know and that hold nothing. It stops the round when the control plane does not answer. Tombstones older than the backup days plus 30 are pruned.
+- **The live test (#1574):** `MailboxErasureLiveTest` (test 35 of MAILSERVER.md section 8) erases a mailbox against a real mk-mail. It checks that nothing is left under its store id, that its held message is gone, that the IMAP, POP3 and JMAP logins fail, and that the audit is written.
+
+**Erase an erased mailbox from mk-mail's store, S1** (this pull request, work item #1546, slice S1 of its plan; S2 to S7 are items #1569 to #1574).
+- **What it does:** the Go store learns a third kind of removal, an erasure (`Removal.Erase`, `mailserver/internal/store/erase.go`), with no owner and nothing moved. It removes the word index, the mailbox's directory (messages, folders, settings, imports), its uploads, its quarantine, its hold directory, and its calendar and contacts accounts (`CountAccount` and `RemoveAccount` in `caldav` and `carddav`, set with `SetAccountStorages`).
+- **A hold stops it:** a mailbox on litigation hold, or one whose hold area is not empty, is refused with `ErrOnHold`, at the beginning and again before anything is removed.
+- **The tombstone:** `tenants/<tenant>/erased/<mailbox>.json` (`KindErasures`, `KindErased`) keeps the erasure's id, its dates and counts (messages, bytes, folders, quarantine copies, calendar objects, contacts, seconds), never a name, subject or address. It closes the mailbox at every start, so nothing is made under its id again. A second erasure is no error.
+- **Crash-safe:** every step can be done again. A crash at any step of the beginning or the removal, then a start, ends with nothing of the mailbox left.
+- **Also:** `Quarantine` now refuses a removed or erased mailbox (`ErrGone`), as `Deliver` does, and `RebuildSearch` refuses an erased one.
+- **Not yet:** nothing calls it. The internal call, the wiring of the DAV storages into mk-mail and the arrival race are S3 (#1570); the PHP table and job are S4 (#1571).
+
+**Domain icons: Remove icons** (this pull request, work item #1495, decision 5 of the plan #1425; [MAILSERVER.md](MAILSERVER.md), "Remove icons").
+- **What an owner gets:** a *Remove icons* section on the Domain icons page while icons are stored, with a box to tick, and `domain_icons.remove_icons`. Removing also turns the setting off (the owner's answer A to question 2310). The page says it is permanent, and that turning icons on again fetches them anew and spends credits again.
+- **What goes:** in mk-mail, the tenant's lookup state and every icon in its own store; in the shared store of the operator key, only the icons no other tenant references. Nothing of the tenant's own icons is left on disk. A running lookup job is stopped and waited for first, so nothing writes back over it.
+- **Audit:** `domain_icons.disabled`, then `domain_icons.removed` with the count, never a domain.
+- **A tenant's permanent erase** removes its icons first; when mk-mail does not answer, nothing is erased.
+- **No migration**, setting or dependency. New internal call on mk-mail: `POST /internal/v1/domain-icons/remove`.
+
 ## Status, 2026-12-18
 
 **Domain icons S3: the JMAP capability that serves the icons** (this pull request, work item #1481, slice S3 of the plan #1425; [JMAP-RULES.md](JMAP-RULES.md), "Domain icons").
@@ -96,11 +223,18 @@ Short and true. Updated by every pull request.
 - **Now** no rights for an address the folder already holds is taken without looking it up. Giving rights is as strict as before, and an address the folder does not hold, another tenant's too, gets the same answer as before.
 - **Tests** in `internal/acl`, IMAP and JMAP, each failing with the change taken out. No schema change, dependency or setting.
 
+**Calendars: copy rules stored and run, over the API, MCP and JMAP** (work item #1144, slice S2 of its plan; `src/MailServer/CalendarCopyRuleService.php`, `mailserver/internal/pim/copyrules.go`, `mailserver/internal/jmapd/copyrules.go`).
+- **Schema:** the new table `calendar_copy_rules` (migration 0061, additive; to undo it, `database/rollbacks/0061_calendar_copy_rules.sql`). A rule is between two calendars of one mailbox that hold events. Only one rule per pair is allowed, whichever way round, and a mailbox has at most 20. Its settings: direction `a_to_b`, `b_to_a` or `both`; detail `busy` (the default) or `whole`; `all_day`; state `active` or `paused`.
+- **API and MCP:** `calendar_copy_rules.list`, `.get`, `.create`, `.update` (If-Match) and `.delete`, each an MCP tool. They need calendars:read or calendars:write, which owners hold. A calendar the mailbox does not have, another mailbox's too, is 422 `not_found`. The calendars of a rule never change.
+- **JMAP:** the capability `urn:mailkern:params:jmap:calendarcopyrules`, offered with the calendars, adds the methods `CalendarCopyRule/get` and `CalendarCopyRule/set`. mk-mail passes them to the control plane (`/internal/v1/calendar-copy-rules/jmap`), and a mailbox can reach only its own rules.
+- **Runs:** an active rule runs as soon as it is made or changed, and again every 5 minutes (the task `calendar_copy_rules.run`). The control plane calls mk-mail's `calendars/copy-rules/run`. The result is kept on the rule as `last_run`: the counts, or the reason the run failed. A direction the rule no longer has loses its copies. A paused rule leaves its copies as they are. Removing a rule removes its copies first (`calendars/copy-rules/remove`); when mk-mail cannot do that, the rule is kept.
+- **Audit:** a rule made, changed, paused, resumed or removed is audited, with the two calendars' names and the direction, never an event. A rule never changes a calendar's `includeInAvailability` (the owner's answer to question 2375). Google calendars come in through #1418's linked accounts, so this slice stores no connections. No dependency or setting.
+
 **Calendars: the engine that copies events between two calendars of one account** (pull request #214, work item #1144, slice S1 of its plan; `mailserver/internal/caldav/copyrule.go`).
 - **A rule** is between two calendars of one account: one way, either direction, or both ways, with a detail level. *Busy only* (the default) copies an event as "Busy" with its times and nothing else. *Whole event* adds the title, place, description and video link. A private or confidential event is always copied as busy only, and a copy never has attendees, an organizer or alarms.
 - **Which events:** an event is copied unless it is cancelled, marked free (`TRANSP:TRANSPARENT`) or declined by the account. A tentative event counts as busy. An all-day event is copied only when it is marked busy (`TRANSP:OPAQUE`, written out), and a rule can leave all-day events out. Only events from 7 days back to 12 months ahead are copied, a window the caller can change.
 - **A copy** is an event of its own with its own UID (`mkcopy-…`, a hash that names nothing of the original), linked to its original in `copies.json` in the account's calendar directory. A copy is never copied again, so a both-ways rule cannot loop. A recurring event is copied as one series: a moved instance is an override, and a declined or cancelled one is an EXDATE. Copies follow their originals: changed, removed, and put back when changed or removed by hand. Nothing is sent: copies are written to the storage as the file import writes them, not by a PUT. A second run changes nothing.
-- **Not yet:** nothing runs a rule by itself and no rule is stored. Rules, the API, MCP, JMAP and the audit come in slice S2. No schema change, dependency or setting.
+- **Not yet** (done since in slice S2, above): nothing runs a rule by itself and no rule is stored. Rules, the API, MCP, JMAP and the audit come in slice S2. No schema change, dependency or setting.
 
 **Linked accounts: the review of the faster flag changes** (pull request #213, work item #1324; [MAILSERVER.md](MAILSERVER.md) section 7, "Changes at the other server, how fast").
 - **A safety rescan with CONDSTORE.** A folder whose change counter did not move was never listed again. Now every folder is listed whole once an hour all the same, so a server that does not count some change is caught within the hour.

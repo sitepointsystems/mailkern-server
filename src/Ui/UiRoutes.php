@@ -7,7 +7,6 @@ namespace Mailkern\Ui;
 use Mailkern\Api\Api;
 use Mailkern\Api\ApiResult;
 use Mailkern\Auth\SessionAuth;
-use Mailkern\Auth\SetPasswordLinks;
 use Mailkern\Auth\ViewAs;
 use Mailkern\Http\Request;
 use Mailkern\Http\Response;
@@ -25,7 +24,6 @@ use Mailkern\MailServer\ClientSetup\ClientPorts;
 final class UiRoutes
 {
     public const string SIGN_IN_COOKIE = 'mk_signin';
-    public const string SET_PASSWORD_COOKIE = 'mk_setpw';
     /** "collapsed" while the person keeps the sidebar folded on a wide screen (work item #740); set by app.js. */
     public const string NAV_COOKIE = 'mk_nav';
     /** Where a session on an initial password is held until the person chooses their own (docs/PLAN.md, R2a). */
@@ -37,7 +35,6 @@ final class UiRoutes
         private readonly View $view,
         private readonly Pages $pages,
         private readonly bool $secureCookies,
-        private readonly SetPasswordLinks $links,
         private readonly ViewAs $viewAs,
         /** Whether "Connect your DNS" (Domain Connect, work item #602) is set up. */
         private readonly bool $domainConnect = false,
@@ -62,8 +59,6 @@ final class UiRoutes
         // Signing out while viewing as a user is "Return to my account": the operator's own session stays theirs to end.
         $router->add('POST', '/sign-out', fn (Request $r): Response => $this->signedIn($r, [], fn (Request $r, array $p, UiContext $ctx): Response => $ctx->actor->isViewAs() ? $this->returnFromViewAs($r, $ctx) : $this->signOut($r)));
 
-        $router->add('GET', '/set-password/{token}', fn (Request $r, array $params): Response => $this->setPasswordPage($r, $params['token']));
-        $router->add('POST', '/set-password/{token}', fn (Request $r, array $params): Response => $this->setPassword($r, $params['token']));
         $router->add('GET', self::CHOOSE_PASSWORD, fn (Request $r): Response => $this->signedIn($r, [], fn (Request $r, array $p, UiContext $ctx): Response => $this->choosePasswordPage($r, $ctx)));
         $router->add('POST', self::CHOOSE_PASSWORD, fn (Request $r): Response => $this->signedIn($r, [], fn (Request $r, array $p, UiContext $ctx): Response => $this->choosePassword($r, $ctx)));
 
@@ -212,6 +207,18 @@ final class UiRoutes
         foreach ($rawEvents->routes() as [$method, $path, $handler]) {
             $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $rawEvents->$handler(...)));
         }
+        $platformTraces = new PlatformMailTracePages($this->pages);
+        foreach ($platformTraces->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $platformTraces->$handler(...)));
+        }
+        $platformBackups = new PlatformBackupPages($this->pages);
+        foreach ($platformBackups->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $platformBackups->$handler(...)));
+        }
+        $forwardDomains = new PlatformForwardDomainPages($this->pages);
+        foreach ($forwardDomains->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $forwardDomains->$handler(...)));
+        }
     }
 
     /**
@@ -351,7 +358,7 @@ final class UiRoutes
 
     /**
      * "Choose your password", for a person who signed in with the initial password "Add member" gave them:
-     * the set-password page's form, under their session, with the same rules. Anyone else goes home.
+     * the first-password form, under their session, with the same rules. Anyone else goes home.
      *
      * @param array<string, string> $errors
      */
@@ -448,56 +455,6 @@ final class UiRoutes
         } catch (Failure $failure) {
             $message = $failure->status === 429 ? $failure->detail : 'The e-mail address or the password is not right.';
             return $this->signInPage($r, ['' => $message], $email, $failure->status === 429 ? 429 : 422);
-        }
-        return Response::redirect('/')->withCookie($this->cookie($result['token'], SessionAuth::LIFETIME_DAYS * 86400));
-    }
-
-    /**
-     * The public page behind a set-password link (Mailkern\Auth\SetPasswordLinks): a form for the first
-     * password while the link works, one neutral message when it does not. Like sign-in, its form's CSRF
-     * token is bound to a short-lived cookie of its own, so nobody can sign a visitor in to an account
-     * of theirs. The page sends no referrer, so the link does not leak to other sites.
-     *
-     * @param array<string, string> $errors
-     */
-    private function setPasswordPage(Request $r, string $token, array $errors = [], int $status = 200): Response
-    {
-        try {
-            $user = $this->links->accountFor($token, $r->ip);
-        } catch (Failure $failure) {
-            return $this->publicPage($r, 'auth/set_password.twig', ['title' => 'Choose your password', 'invalid' => $failure->detail, 'errors' => []], $failure->status);
-        }
-        if ($user === null) {
-            return $this->publicPage($r, 'auth/set_password.twig', ['title' => 'Choose your password', 'invalid' => SetPasswordLinks::INVALID, 'errors' => []], 404);
-        }
-        $nonce = (string) $r->cookie(self::SET_PASSWORD_COOKIE);
-        if (preg_match('/^[0-9a-f]{32}$/', $nonce) !== 1) {
-            $nonce = bin2hex(random_bytes(16));
-        }
-        return $this->publicPage($r, 'auth/set_password.twig', [
-            'title' => 'Choose your password',
-            'invalid' => null,
-            'email' => $user->email,
-            'name' => $user->name,
-            'action' => SetPasswordLinks::PATH . $token,
-            'errors' => $errors,
-            'csrf' => $this->auth->csrfToken('set-password:' . $nonce),
-        ], $status)->withCookie(self::SET_PASSWORD_COOKIE . '=' . $nonce . '; Path=/set-password; Max-Age=3600; HttpOnly; SameSite=Strict' . ($this->secureCookies ? '; Secure' : ''));
-    }
-
-    private function setPassword(Request $r, string $token): Response
-    {
-        $nonce = (string) $r->cookie(self::SET_PASSWORD_COOKIE);
-        if ($nonce === '' || !$this->auth->csrfValid('set-password:' . $nonce, $r->formString('_csrf'))) {
-            return $this->setPasswordPage($r, $token, ['' => 'The form expired. Try again.'], 403);
-        }
-        try {
-            $result = $this->links->complete($token, ['password' => $r->formString('password')], $r->ip, (string) $r->header('user-agent'));
-        } catch (Failure $failure) {
-            if ($failure->status === 422) {
-                return $this->setPasswordPage($r, $token, ['password' => (string) ($failure->extra['errors'][0]['message'] ?? $failure->detail)], 422);
-            }
-            return $this->publicPage($r, 'auth/set_password.twig', ['title' => 'Choose your password', 'invalid' => $failure->detail, 'errors' => []], $failure->status === 429 ? 429 : 404);
         }
         return Response::redirect('/')->withCookie($this->cookie($result['token'], SessionAuth::LIFETIME_DAYS * 86400));
     }

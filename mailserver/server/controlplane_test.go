@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -94,10 +95,27 @@ func TestTheDaemonDeliversFromTheControlPlane(t *testing.T) {
 	if len(one) != 1 || !strings.HasSuffix(one[0], "Subject: from the control plane\r\n\r\nHello.\r\n") {
 		t.Fatalf("%d messages: %q", len(one), one)
 	}
+	// #1695: an answer without mailbox_address (a control plane before it) decodes, and Delivered-To is the recipient
+	if !strings.HasPrefix(one[0], "Return-Path: <sender@example.org>\r\nX-Original-To: one@example.com\r\nDelivered-To: one@example.com\r\n") {
+		t.Fatalf("%q", one[0])
+	}
 	// With the control plane the trace is shipped to it (M1.13): /healthz shows the shipper beside the journal.
 	tr := healthz(t, addrs.Internal)["trace"].(map[string]any)
 	if ship, ok := tr["shipping"].(map[string]any); !ok || ship["state"] != "ok" || tr["state"] != "ok" || tr["written"].(float64) < 1 {
 		t.Fatalf("%v", tr)
+	}
+	// With the control plane the outbound spool (#1553) is open next to the inbound one, and /healthz shows it.
+	sp := healthz(t, addrs.Internal)["spool"].(map[string]any)
+	out, ok := sp["outbound"].(map[string]any)
+	if !ok || out["state"] != "ok" || out["files"] != 0.0 || out["damaged"] != 0.0 || out["max_files"] != 10000.0 || sp["state"] != "ok" {
+		t.Fatalf("spool %v", sp)
+	}
+	if info, err := os.Stat(filepath.Join(root, "spool", "outbound", "damaged")); err != nil || !info.IsDir() {
+		t.Fatalf("no outbound spool directory: %v", err)
+	}
+	// With the control plane the sweep of leftovers runs, and /healthz shows it (#1772).
+	if sweep, ok := healthz(t, addrs.Internal)["erasure_sweep"].(map[string]any); !ok || sweep["unknown"] == nil {
+		t.Fatalf("erasure sweep %v", sweep)
 	}
 }
 

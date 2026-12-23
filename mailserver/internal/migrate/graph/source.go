@@ -231,6 +231,11 @@ func (s *Source) Open(ctx context.Context, f migrate.Folder, m migrate.Message) 
 	return resp.Body, nil
 }
 
+// answerError is an answer of Graph that does not read: too large, or not the JSON it should be.
+type answerError struct{ why string }
+
+func (e *answerError) Error() string { return "graph: " + e.why }
+
 // getJSON reads a JSON answer of at most maxListing bytes into v.
 func (s *Source) getJSON(ctx context.Context, u, what string, v any, prefer ...string) error {
 	return s.getJSONVia(ctx, false, u, what, v, prefer...)
@@ -257,10 +262,10 @@ func (s *Source) getJSONVia(ctx context.Context, archive bool, u, what string, v
 		return fmt.Errorf("%w: %s could not be read", ErrUnavailable, what)
 	}
 	if len(data) > maxListing {
-		return fmt.Errorf("graph: %s is larger than allowed", what)
+		return &answerError{what + " is larger than allowed"}
 	}
 	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("graph: %s is not the JSON it should be", what)
+		return &answerError{what + " is not the JSON it should be"}
 	}
 	return nil
 }

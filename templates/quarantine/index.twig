@@ -5,6 +5,12 @@
   {{ include('resource/_tenant.twig') }}
   {{ ui.page_header('Quarantine', 'Messages the mail server held for ' ~ parent.name ~ ' instead of delivering them: the spam score reached the quarantine level of the spam policy, a block rule named the sender while other recipients took the message, or the virus scanner found a virus and the virus policy holds such messages. They stay in the mail server, outside the mailboxes, until released or deleted.', null, null) }}
 
+  {% if usage %}
+    {# #1549: what the quarantine holds against the tenant's cap; a warning from 80%, a note while the oldest are evicted #}
+    <p class="mb-4 text-sm" data-quarantine-usage="{{ usage.level }}">{{ usage.text }}
+      {% if usage.level == 'evicting' %}<span class="text-red-700 dark:text-red-300" data-usage-note> Over the cap: the oldest held messages are being removed.</span>
+      {% elseif usage.level == 'warning' %}<span class="text-amber-700 dark:text-amber-300" data-usage-note> {{ usage.percent }}% of the cap: past it, the oldest held messages are removed.</span>{% endif %}</p>
+  {% endif %}
   <nav class="segmented mb-4 flex-wrap" aria-label="Which messages" data-states>
     {% for key, label in states %}
       <a class="{{ key == state ? 'btn-secondary' : 'btn-ghost' }} btn-sm" href="{{ state_hrefs[key] }}"{% if key == state %} aria-current="page"{% endif %} data-state="{{ key }}">{{ label }}</a>

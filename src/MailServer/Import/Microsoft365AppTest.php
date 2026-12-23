@@ -11,8 +11,8 @@ namespace Mailkern\MailServer\Import;
  * The test of a Microsoft 365 app (#1095): asks Microsoft to start a sign-in with it, as an import does, and puts the
  * answer in plain words. The code a working app gets is thrown away: it is in no answer, log or audit entry.
  *
- * A working answer does not prove everything: that the app allows public client flows, and that Mail.Read may be
- * approved, show only when a person signs in. The message says so.
+ * A working answer does not prove everything: that the app allows public client flows, and that Mail.Read,
+ * Contacts.Read, Calendars.Read and ShortNotes.Read may be approved, show only when a person signs in. The message says so.
  */
 final class Microsoft365AppTest
 {
@@ -28,7 +28,7 @@ final class Microsoft365AppTest
     ];
 
     private const array MESSAGES = [
-        Microsoft365AppTestResult::OK => 'Microsoft knows this app and starts a sign-in with it. Two things show only when a person signs in, so check them in Entra: the app allows public client flows, and it has the delegated permission Mail.Read.',
+        Microsoft365AppTestResult::OK => 'Microsoft knows this app and starts a sign-in with it. Two things show only when a person signs in, so check them in Entra: the app allows public client flows, and it has the delegated permissions Mail.Read and, to bring the contacts, the calendars and the notes too, Contacts.Read, Calendars.Read and ShortNotes.Read.',
         Microsoft365AppTestResult::TENANT_NEEDED => 'This app is registered for one organisation only, so Microsoft needs to know which. Fill in the Directory (tenant) ID from the app\'s Overview page in Entra.',
         Microsoft365AppTestResult::APP_NOT_FOUND => 'Microsoft finds no app with this Application (client) ID in that organisation. Copy both IDs again from the app\'s Overview page in Entra: the Object ID next to them is another number, and the app must be registered in the organisation the Directory (tenant) ID names.',
         Microsoft365AppTestResult::TENANT_NOT_FOUND => 'Microsoft knows no organisation with this Directory (tenant) ID. Copy it again from the app\'s Overview page in Entra.',

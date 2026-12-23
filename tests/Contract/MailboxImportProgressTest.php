@@ -50,7 +50,7 @@ final class MailboxImportProgressTest extends AppTestCase
         self::assertSame(200, $r->status, $r->body);
         $this->assertAnswer($r, ['state' => 'running', 'state_reason' => null, 'go_on' => true]);
         $import = $service->get($actor, $tenant, $mailbox, $id)->toApi();
-        self::assertSame(['folders_total' => 10, 'folders_done' => 2, 'messages' => 40, 'archive_messages' => 0, 'bytes' => 120000, 'errors' => 1], $import['progress']);
+        self::assertSame(['folders_total' => 10, 'folders_done' => 2, 'messages' => 40, 'archive_messages' => 0, 'bytes' => 120000, 'errors' => 1, 'contacts' => null, 'calendar' => null, 'notes' => null], $import['progress']);
         self::assertSame(['running', 'the source could not give a message', true], [$import['state'], $import['last_error'], $import['token_held']]);
 
         // a person pauses it while the engine is at work: the counts still come in, and the engine is told to stop

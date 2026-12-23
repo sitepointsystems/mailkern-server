@@ -77,6 +77,8 @@ final class InternalApi
         private readonly ?AiJmap $ai = null,
         /** The change feed (#1548): what changed, for mk-mail to drop its cached answers. */
         private readonly ?MailChanges $changes = null,
+        /** The copy rules between a mailbox's calendars over its JMAP session (#1144 S2); null where it is not wired. */
+        private readonly ?CalendarCopyRuleJmap $copyRules = null,
     ) {
         if (strlen($token) < self::MIN_TOKEN || preg_match('/^[\x21-\x7e]+$/', $token) !== 1) {
             throw new ConfigException('MAILSERVER_SERVICE_TOKEN must be at least ' . self::MIN_TOKEN . ' printable characters without spaces (generate with: openssl rand -hex 32).');
@@ -92,6 +94,11 @@ final class InternalApi
             'internalDirectory' => fn (Request $r, array $p): Response => $this->tenantDirectory((string) $p['tenant'], $r),
             'internalPrincipals' => fn (Request $r, array $p): Response => $this->principals((string) $p['store_tenant']),
             'internalRetention' => fn (Request $r, array $p): Response => $this->retention((string) $p['store_tenant']),
+            // whether a store id is still known, before mk-mail erases anything under it (#1570)
+            'internalStoreTenantKnown' => fn (Request $r, array $p): Response => $this->storeIdState((string) $p['store_tenant'], null),
+            'internalStoreMailboxKnown' => fn (Request $r, array $p): Response => $this->storeIdState((string) $p['store_tenant'], (string) $p['store_mailbox']),
+            // which open sessions a credentials change ends (#1548 S5)
+            'internalMailboxCredentials' => fn (Request $r, array $p): Response => $this->credentials((string) $p['store_tenant'], (string) $p['store_mailbox']),
             'internalDkimKeys' =>fn (Request $r, array $p): Response => $this->dkimKeys((string) $p['domain']),
             'internalOutbound' => fn (Request $r, array $p): Response => $this->outbound($r),
             'internalReports' => fn (Request $r, array $p): Response => $this->reports($r),
@@ -99,12 +106,21 @@ final class InternalApi
             'internalTraceEvents' => fn (Request $r, array $p): Response => $this->traceEvents($r),
             'internalInboundReports' => fn (Request $r, array $p): Response => $this->inboundReport($r),
             'internalWebSignIn' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSignIn', function (\stdClass $b): Response {
-                $in = $this->webSessions->signIn((string) $b->username, (string) $b->password);
+                $in = $this->webSessions->signIn((string) $b->username, (string) $b->password, isset($b->platform) ? (string) $b->platform : null, isset($b->device_name) ? (string) $b->device_name : null);
                 return Response::json(201, ['token' => $in['token'], 'session' => $in['session'], 'mailbox' => $in['mailbox']->toInternal()]);
             }),
             'internalWebSessionCheck' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSessionCheck', function (\stdClass $b): Response {
+                // an mk-mail from before #1774 still sends a platform: accepted and ignored
                 $s = $this->webSessions->check((string) $b->token);
                 return Response::json(200, ['session' => $s['session'], 'mailbox' => $s['mailbox']->toInternal()]);
+            }),
+            // the webmail's "Signed-in devices" (#1648)
+            'internalWebSessions' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSessions', fn (\stdClass $b): Response => Response::json(200, [
+                'sessions' => $this->webSessions->sessions((string) $b->token),
+            ])),
+            'internalWebSessionEnd' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSessionEnd', function (\stdClass $b): Response {
+                $this->webSessions->endSession((string) $b->token, (string) $b->id);
+                return Response::empty();
             }),
             'internalWebSignOut' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebSignOut', function (\stdClass $b): Response {
                 $this->webSessions->signOut((string) $b->token);
@@ -117,7 +133,7 @@ final class InternalApi
                 'app_passwords' => array_map(self::webAppPassword(...), $this->webSessions->appPasswords((string) $b->token)),
             ])),
             'internalWebAppPasswordCreate' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebAppPasswordCreate', function (\stdClass $b): Response {
-                $made = $this->webSessions->createAppPassword((string) $b->token, ['name' => (string) $b->name]);
+                $made = $this->webSessions->createAppPassword((string) $b->token, (string) $b->current_password, ['name' => (string) $b->name]);
                 return Response::json(201, ['app_password' => self::webAppPassword($made['app_password']), 'password' => $made['password']]);
             }),
             'internalImportProgress' => fn (Request $r, array $p): Response => $this->web($r, 'internalImportProgress', fn (\stdClass $b): Response => Response::json(200, $this->imports->reportProgress((string) $p['id'], [
@@ -129,7 +145,10 @@ final class InternalApi
                 'bytes' => (int) $b->bytes,
                 'errors' => (int) $b->errors,
                 'last_error' => isset($b->last_error) ? (string) $b->last_error : null,
-            ] + (isset($b->archive_messages) ? ['archive_messages' => (int) $b->archive_messages] : [])))),
+            ] + (isset($b->archive_messages) ? ['archive_messages' => (int) $b->archive_messages] : [])
+              + (isset($b->contacts) && $b->contacts instanceof \stdClass ? ['contacts' => ['imported' => (int) $b->contacts->imported, 'left_out' => (int) $b->contacts->left_out]] : [])
+              + (isset($b->calendar) && $b->calendar instanceof \stdClass ? ['calendar' => array_map(static fn (mixed $v): mixed => $v instanceof \stdClass ? (array) $v : $v, (array) $b->calendar)] : [])
+              + (isset($b->notes) && $b->notes instanceof \stdClass ? ['notes' => array_map(static fn (mixed $v): mixed => $v instanceof \stdClass ? (array) $v : $v, (array) $b->notes)] : [])))),
             'internalImportQueue' => fn (Request $r, array $p): Response => Response::json(200, ['imports' => $this->imports->runnable()]),
             'internalImportToken' => fn (Request $r, array $p): Response => $this->importToken((string) $p['id']),
             'internalWebAppPasswordRevoke' => fn (Request $r, array $p): Response => $this->web($r, 'internalWebAppPasswordRevoke', function (\stdClass $b): Response {
@@ -144,6 +163,7 @@ final class InternalApi
                 'capability' => $this->ai?->capability($this->jmapMailbox($b->mailbox, 'may_not_use_ai', 'This mailbox may not use AI assist.')),
             ])->withHeader('Cache-Control', 'no-store')),
             'internalAiCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalAiCall', fn (\stdClass $b): Response => $this->aiCall($b), self::MAX_AI_BODY),
+            'internalCalendarCopyRulesCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalCalendarCopyRulesCall', fn (\stdClass $b): Response => $this->copyRulesCall($b)),
             'internalLinkedAccountsPull' => fn (Request $r, array $p): Response => Response::json(200, ['linked_accounts' => $this->linkedPull?->listed() ?? []]),
             'internalLinkedAccountSecret' => fn (Request $r, array $p): Response => $this->linkedSecret((string) $p['id']),
             'internalDomainIconKey' => fn (Request $r, array $p): Response => $this->domainIconKey((string) $p['tenant']),
@@ -287,6 +307,20 @@ final class InternalApi
     }
 
     /**
+     * A copy rules method of a mailbox's own JMAP session (#1144 S2): the mailbox is checked as for linked accounts, then
+     * it is the actor and reaches its own rules only.
+     */
+    private function copyRulesCall(\stdClass $b): Response
+    {
+        if ($this->copyRules === null) {
+            return Problem::response(404, 'unavailable', 'Not available', 'This installation has no calendar copy rules.');
+        }
+        $owner = $this->jmapMailbox($b->mailbox, 'may_not_use_calendars', 'This mailbox may not keep calendar copy rules.');
+        $args = json_decode((string) json_encode($b->arguments), true);
+        return Response::json(200, $this->copyRules->call($owner, (string) $b->method, is_array($args) ? $args : []));
+    }
+
+    /**
      * The mailbox that signed in to JMAP, as mk-mail names it by its address and store ids (#1060, #1467): they must name
      * the same live mailbox, of kind user (a shared one never signs in), active, in an active tenant, with JMAP on.
      * Anything else is 403 with $code.
@@ -343,7 +377,7 @@ final class InternalApi
         }
         $mailbox = $this->directory->recipient($address);
         if ($mailbox === null) {
-            return Problem::response(404, 'unknown_recipient', 'Unknown recipient', 'There is no such mailbox or alias in this domain.');
+            return Problem::response(404, 'unknown_recipient', 'Unknown recipient', 'There is no such mailbox or alias in this domain, and no catch-all takes it.');
         }
         return Response::json(200, $mailbox->toInternal());
     }
@@ -408,6 +442,35 @@ final class InternalApi
         return Response::json(200, $found);
     }
 
+    /**
+     * What a mailbox's logins are now (#1548 S5): when its password last changed, and the selectors (the first group,
+     * kept in clear) of its app passwords. After a mailbox.credentials change mk-mail ends an open session that logged
+     * in before the password changed, or with an app password whose selector is gone. Never a hash; nothing is
+     * logged. 404 unknown_mailbox for a mailbox that is not live in a live tenant.
+     */
+    private function credentials(string $tenant, string $mailbox): Response
+    {
+        $id = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/';
+        $row = preg_match($id, $tenant) === 1 && preg_match($id, $mailbox) === 1 ? $this->db->row(
+            'SELECT m.id, m.password_changed_at FROM mailboxes m JOIN tenants t ON t.id = m.tenant_id'
+            . " WHERE t.mail_store_id = ? AND m.store_id = ? AND m.kind = 'user' AND m.deleted_at IS NULL AND t.deleted_at IS NULL",
+            [$tenant, $mailbox],
+        ) : null;
+        if ($row === null) {
+            return Problem::response(404, 'unknown_mailbox', 'Unknown mailbox', 'No live mailbox has this store id.');
+        }
+        $selectors = array_map('strval', $this->db->column('SELECT selector FROM mailbox_app_passwords WHERE mailbox_id = ? ORDER BY selector', [(int) $row['id']]));
+        $changed = new \DateTimeImmutable((string) $row['password_changed_at'], new \DateTimeZone('UTC'));
+        return Response::json(200, ['password_changed_at' => $changed->format('Y-m-d\TH:i:s.v\Z'), 'app_passwords' => $selectors])->withHeader('Cache-Control', 'no-store');
+    }
+
+    /** known or unknown (MailStoreErasures::storeIdKnown): an id any row still has is known. */
+    private function storeIdState(string $tenant, ?string $mailbox): Response
+    {
+        $known = MailStoreErasures::storeIdKnownIn($this->db, $tenant, $mailbox);
+        return Response::json(200, ['state' => $known ? 'known' : 'unknown']);
+    }
+
     private function domain(string $domain): Response
     {
         $domain = strtolower($domain);
@@ -457,10 +520,23 @@ final class InternalApi
         if (preg_match('/^tr_[A-Z2-7]{26}\.[1-9][0-9]{0,6}$/', $trace) !== 1) {
             return Problem::response(400, 'bad_envelope', 'Bad envelope', 'Mailkern-Trace-Id must be a message trace id.');
         }
-        if (($account === '') === ($apiKey === '') || strlen($account) > 254 || strlen($apiKey) > 64 || $from === '' || strlen($from) > 254 || $rcpt === '' || strlen($rcpt) > 13000) {
+        $bounce = trim((string) $r->header('mailkern-bounce'));
+        if ($bounce !== '' && $bounce !== '1') {
+            return Problem::response(400, 'bad_envelope', 'Bad envelope', 'Mailkern-Bounce is 1 or absent.');
+        }
+        // A bounce (#1547) comes from the null sender, so its Mail-From may be empty, and only then.
+        $fromOk = $bounce === '1' ? $from === '' && $account !== '' : $from !== '';
+        if (($account === '') === ($apiKey === '') || strlen($account) > 254 || strlen($apiKey) > 64 || !$fromOk || strlen($from) > 254 || $rcpt === '' || strlen($rcpt) > 13000) {
             return Problem::response(400, 'bad_envelope', 'Bad envelope', 'One of Mailkern-Account and Mailkern-Api-Key, and Mailkern-Mail-From and Mailkern-Rcpt-To, are required.');
         }
         $to = array_values(array_filter(array_map('trim', explode(',', $rcpt)), static fn (string $a): bool => $a !== ''));
+        $spooledAt = $this->spooledAt((string) $r->header('mailkern-spooled-at'));
+        if ($spooledAt === false) {
+            return Problem::response(422, 'invalid_spooled_at', 'Invalid spooled time', 'Mailkern-Spooled-At must be an RFC 3339 time within the last 7 days.');
+        }
+        if ($bounce === '1') {
+            return $this->outboundBounce($account, $to, $r->body, Message::TRACE_KEY_PREFIX . $trace);
+        }
         if ($apiKey !== '') {
             return $this->outboundForKey($apiKey, $from, $to, $r->body, Message::TRACE_KEY_PREFIX . $trace);
         }
@@ -488,15 +564,41 @@ final class InternalApi
         // The mailbox's send limits and pause (M2.6) are checked and counted in the same transaction as the send, so a
         // send that fails takes its count back; a refusal commits the pause or the hour's flag it wrote. A repeated
         // call (the same trace id) was counted the first time. A message sent as an alias counts as the mailbox's.
-        $sent = $this->db->transaction(function () use ($actor, $mailbox, $from, $to, $r, $key): array|SendRefusal {
+        $sent = $this->db->transaction(function () use ($actor, $mailbox, $from, $to, $r, $key, $spooledAt): array|SendRefusal {
             $repeat = $this->db->value('SELECT id FROM message_bodies WHERE tenant_id = ? AND idempotency_key = ?', [$mailbox->tenantId, $key]) !== null;
             $refusal = $repeat ? null : $this->limits->take($mailbox->id, $mailbox->tenantId, $to);
-            return $refusal ?? $this->messages->sendFromMailbox($actor, ['from' => $from, 'to' => $to, 'raw' => $r->body], $key);
+            return $refusal ?? $this->messages->sendFromMailbox($actor, ['from' => $from, 'to' => $to, 'raw' => $r->body] + ($spooledAt === null ? [] : ['spooled_at' => $spooledAt]), $key);
         });
         if ($sent instanceof SendRefusal) {
             return Problem::response($sent->status(), $sent->code, $sent->code === SendRefusal::PAUSED ? 'Paused for sending' : 'Send limit reached', $sent->detail);
         }
         return self::outboundAnswer($sent);
+    }
+
+    /**
+     * Mailkern-Spooled-At (#1553): when a message that waited in mk-mail's outbound spool was submitted, as UTC
+     * Y-m-d\TH:i:s\Z; null when the header is absent, false when it is not an RFC 3339 time, more than 7 days old (the
+     * spool's longest wait) or more than 5 minutes ahead.
+     */
+    private function spooledAt(string $header): string|false|null
+    {
+        $header = trim($header);
+        if ($header === '') {
+            return null;
+        }
+        if (strlen($header) > 32 || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/', $header) !== 1) {
+            return false;
+        }
+        try {
+            $at = (new \DateTimeImmutable($header))->setTimezone(new \DateTimeZone('UTC'));
+            $now = new \DateTimeImmutable($this->db->now(), new \DateTimeZone('UTC'));
+        } catch (\Exception) {
+            return false;
+        }
+        if ($at < $now->modify('-7 days') || $at > $now->modify('+5 minutes')) {
+            return false;
+        }
+        return $at->format('Y-m-d\TH:i:s\Z');
     }
 
     /**
@@ -530,6 +632,24 @@ final class InternalApi
             throw Failure::forbidden('sender_not_allowed', 'This API key is deleted or expired, or may not send by SMTP.');
         }
         return self::outboundAnswer($this->smtp->submit($actor, ['from' => $from, 'to' => $to, 'raw' => $raw], $idempotencyKey));
+    }
+
+    /**
+     * A delivery status notification for mail that waited past its deadline in mk-mail's inbound spool (#1547): the
+     * account is the mailbox that stayed full, whose tenant sends it. The mailbox may be paused and need not use SMTP
+     * (the mail is not its own), and its send limits are neither asked nor counted; its tenant must be live. It goes
+     * out from MAILER-DAEMON at the mailbox's mail domain, as the system (MessageService::sendBounce).
+     *
+     * @param list<string> $to
+     */
+    private function outboundBounce(string $account, array $to, string $raw, string $idempotencyKey): Response
+    {
+        $mailbox = $this->directory->mailbox($account);
+        if ($mailbox === null || !$mailbox->tenantActive) {
+            throw Failure::forbidden('sender_not_allowed', $mailbox === null ? 'There is no such mailbox.' : 'The tenant of this mailbox is suspended.');
+        }
+        $from = 'mailer-daemon@' . strtolower(substr($mailbox->address, (int) strrpos($mailbox->address, '@') + 1));
+        return self::outboundAnswer($this->messages->sendBounce($mailbox->tenantPublicId, ['from' => $from, 'to' => $to, 'raw' => $raw], $idempotencyKey));
     }
 
     /** @param array{submission_id: string, created: bool, messages: list<\Mailkern\Messages\Message>} $sent */

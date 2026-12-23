@@ -23,11 +23,14 @@ use Mailkern\Tenants\TenantRepository;
 
 /**
  * The domains a tenant receives mail for, as a resource (docs/MAILSERVER.md section 1, M1.15): create, read, list,
- * update (inbound on or off), soft delete, restore and hard delete. mk-mail learns of a change through /internal/v1
+ * update (inbound on or off, the catch-all), soft delete, restore and hard delete. mk-mail learns of a change through /internal/v1
  * when its cache entry expires (at most 5 minutes; the change feed comes later).
  *
  * A live domain is one tenant's only: adding a domain another tenant has is refused with 409, and so is restoring a
  * domain someone added meanwhile. The first mail domain gives the tenant its directory name in mk-mail's store.
+ *
+ * The catch-all (#1704) is one domain's, never the whole tenant's: a live mailbox or shared mailbox of the same tenant,
+ * in any of its mail domains, that takes mail to the domain's unknown addresses (MailDirectory::recipient).
  *
  * Delete rules (docs/PLAN.md section 5): soft delete keeps the domain and its mailboxes as they are; mk-mail no longer
  * takes mail for it and its mailboxes no longer log in, until it is restored. Hard delete is blocked while the domain
@@ -46,6 +49,8 @@ final class MailDomainService
         private readonly ActorReferences $references,
         private readonly MailDomainRecords $records,
         private readonly ?DomainConnect $domainConnect = null,
+        /** The erasure of the deleted mailboxes' mail from mk-mail's store (#1546, #1571), written with the hard delete. */
+        private readonly ?MailStoreErasures $erasures = null,
     ) {
     }
 
@@ -241,15 +246,18 @@ final class MailDomainService
             if ($this->domains->liveDomainTaken($clean['domain'])) {
                 throw Failure::conflict('domain_taken', "{$clean['domain']} already receives mail in Mailkern.");
             }
+            $catchAll = $this->catchAllTarget($tenant, $clean['catch_all_mailbox_id'] ?? null);
             $this->domains->ensureTenantStoreId($tenant->id);
             $created = $this->domains->create([
                 'domain' => $clean['domain'],
                 'inbound_enabled' => ($clean['inbound_enabled'] ?? true) ? 1 : 0,
+                'catch_all_mailbox_id' => $catchAll,
             ], $actor, $tenant->id);
             $this->dkim->ensure($created);
             $this->audit->record($actor, $tenant->id, 'mail_domain.created', 'mail_domain', $created->publicId, [
                 'domain' => $created->domain,
                 'inbound_enabled' => $created->inboundEnabled,
+                'catch_all' => $created->catchAllMailboxId,
                 'dkim_selectors' => array_column($this->dkim->records($created), 'selector'),
             ]);
             return $created;
@@ -285,15 +293,39 @@ final class MailDomainService
             if ($current->version !== $version) {
                 throw Failure::preconditionFailed("The mail domain changed since version $version; it is at version {$current->version}. Load it again.");
             }
+            $set = [];
+            $detail = [];
             if (isset($clean['inbound_enabled']) && $clean['inbound_enabled'] !== $current->inboundEnabled) {
-                $this->domains->update($current->id, $version, ['inbound_enabled' => $clean['inbound_enabled'] ? 1 : 0])
+                $set['inbound_enabled'] = $clean['inbound_enabled'] ? 1 : 0;
+                $detail['inbound_enabled'] = ['from' => $current->inboundEnabled, 'to' => $clean['inbound_enabled']];
+            }
+            if (array_key_exists('catch_all_mailbox_id', $clean)) {
+                $target = $this->catchAllTarget($tenant, $clean['catch_all_mailbox_id']);
+                if ($clean['catch_all_mailbox_id'] !== $current->catchAllMailboxId) {
+                    $set['catch_all_mailbox_id'] = $target;
+                    $detail['catch_all'] = ['from' => $current->catchAllMailboxId, 'to' => $clean['catch_all_mailbox_id']];
+                }
+            }
+            if ($set !== []) {
+                $this->domains->update($current->id, $version, $set)
                     || throw Failure::preconditionFailed('The mail domain changed while you saved. Load it again.');
-                $this->audit->record($actor, $tenant->id, 'mail_domain.updated', 'mail_domain', $current->publicId, [
-                    'inbound_enabled' => ['from' => $current->inboundEnabled, 'to' => $clean['inbound_enabled']],
-                ]);
+                $this->audit->record($actor, $tenant->id, 'mail_domain.updated', 'mail_domain', $current->publicId, $detail);
             }
             return $this->domains->lock($current->id) ?? throw Failure::notFound('mail domain');
         });
+    }
+
+    /**
+     * The row id of the mailbox a catch-all names (#1704), null for none. A mailbox of another tenant, a deleted one and
+     * an unknown id get the same 422, so the answer does not tell which ids exist elsewhere.
+     */
+    private function catchAllTarget(Tenant $tenant, ?string $mailboxPublicId): ?int
+    {
+        if ($mailboxPublicId === null) {
+            return null;
+        }
+        return $this->domains->liveMailboxId($tenant->id, $mailboxPublicId)
+            ?? throw Failure::field('/catch_all_mailbox_id', 'unknown_mailbox', 'The catch-all must be one of this tenant\'s mailboxes or shared mailboxes, and not a deleted one.');
     }
 
     public function delete(Actor $actor, string $tenantPublicId, string $publicId): MailDomain
@@ -356,6 +388,7 @@ final class MailDomainService
             // Its deleted mailboxes go too: what they sent to other domains (M2.3) keeps their address as a label.
             foreach ($this->db->column('SELECT id FROM mailboxes WHERE mail_domain_id = ?', [$domain->id]) as $mailboxId) {
                 $this->references->detach(Actor::MAILBOX, (int) $mailboxId);
+                $this->erasures?->forMailbox($tenant->id, (int) $mailboxId); // its store ids, before the row goes (#1571)
             }
             $this->domains->hardDelete($domain->id);
             $this->audit->record($actor, $tenant->id, 'mail_domain.erased', 'mail_domain', $domain->publicId, ['domain' => $domain->domain] + $plan->toApi());
@@ -366,7 +399,7 @@ final class MailDomainService
     public function plan(MailDomain $domain): DeletionPlan
     {
         $plan = (new DeletionPlan('mail_domain', $domain->publicId, $domain->domain))
-            ->cascade('mailbox', $domain->deletedMailboxes, "Deleted mailboxes in this domain, with their password hashes (their messages in the mail server's store stay until it erases them)")
+            ->cascade('mailbox', $domain->deletedMailboxes, "Deleted mailboxes in this domain, with their password hashes; the mail server erases their stored mail within minutes, and backups keep it until they rotate (14 days)")
             ->cascade('dkim_key', $this->dkim->count($domain), 'The DKIM keys of this domain; mail they signed no longer verifies once their DNS records are removed');
         // Aliases in this domain (M5.2), also of mailboxes in other domains: they go with it.
         $aliases = (int) $this->db->value('SELECT COUNT(*) FROM mail_aliases WHERE mail_domain_id = ?', [$domain->id]);

@@ -21,7 +21,7 @@ use Mailkern\Tenancy\Scope;
 final class QuarantinePages
 {
     /** The tabs: the states, and virus (V5): the messages still held for a virus. */
-    public const array STATE_LABELS = ['held' => 'Held', 'virus' => 'Virus', 'released' => 'Released', 'deleted' => 'Deleted', 'expired' => 'Expired', 'all' => 'All'];
+    public const array STATE_LABELS = ['held' => 'Held', 'virus' => 'Virus', 'released' => 'Released', 'deleted' => 'Deleted', 'expired' => 'Expired', 'evicted' => 'Evicted', 'all' => 'All'];
     private const int PAGE_SIZE = 50;
 
     public function __construct(private readonly Pages $pages)
@@ -113,6 +113,7 @@ final class QuarantinePages
         }
         $next = $result->body['next_cursor'] ?? null;
         return $this->pages->page($ctx, 'quarantine/index.twig', [
+            'usage' => self::usageLine($result->body['usage'] ?? null),
             'title' => 'Quarantine of ' . $parent['name'],
             'active_nav' => Pages::tenantNav($ctx, $tenant),
             'parent' => $parent,
@@ -127,6 +128,42 @@ final class QuarantinePages
             'next_href' => $next === null ? null : "$base?" . http_build_query($filters + ['cursor' => (string) $next]),
             'first_href' => isset($query['cursor']) ? "$base?" . http_build_query($filters) : null,
         ] + self::may($ctx, $tenant));
+    }
+
+    /**
+     * The usage line of the Quarantine tab (#1549, K6), for everyone who reads the list: what the held copies add up to
+     * against the tenant's cap, a warning from 80%, and a note while the oldest are being evicted (above the cap).
+     *
+     * @return ?array{text: string, percent: int, level: string}
+     */
+    public static function usageLine(mixed $usage): ?array
+    {
+        if (!is_array($usage) || !is_int($usage['bytes'] ?? null) || !is_int($usage['messages'] ?? null) || !is_int($usage['cap_bytes'] ?? null) || $usage['cap_bytes'] <= 0) {
+            return null;
+        }
+        $percent = (int) floor($usage['bytes'] * 100 / $usage['cap_bytes']);
+        return [
+            'text' => 'Held: ' . self::bytes($usage['bytes']) . ' of ' . self::bytes($usage['cap_bytes'])
+                . ' (' . number_format($usage['messages']) . ($usage['messages'] === 1 ? ' message)' : ' messages)'),
+            'percent' => $percent,
+            'level' => match (true) {
+                $usage['bytes'] > $usage['cap_bytes'] => 'evicting',
+                $percent >= 80 => 'warning',
+                default => 'ok',
+            },
+        ];
+    }
+
+    /** A size in bytes as people read it: 312 MB, 1 GB (powers of 1024, as the cap is set). */
+    public static function bytes(int $n): string
+    {
+        foreach (['TB' => 1024 ** 4, 'GB' => 1024 ** 3, 'MB' => 1024 ** 2, 'KB' => 1024] as $unit => $size) {
+            if ($n >= $size) {
+                $v = $n / $size;
+                return ($v >= 10 || $v == floor($v) ? number_format(floor($v)) : number_format($v, 1)) . ' ' . $unit;
+            }
+        }
+        return $n . ' bytes';
     }
 
     /**

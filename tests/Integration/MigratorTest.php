@@ -94,6 +94,13 @@ final class MigratorTest extends TestCase
         self::assertSame(['cap_micro_usd' => '10000000', 'region' => 'global', 'zero_retention' => '1'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), array_column($defaults, 'value', 'name')));
     }
 
+    /** #1552: 0064 drops the set-password links' table, and its rollback makes the same table again. */
+    public function testTheDropPasswordTokensMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0064_drop_password_tokens');
+        self::assertNull($this->db->value('SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ?', [self::DATABASE, 'password_tokens']));
+    }
+
     /** #1465: 0053 only adds the monthly AI assist spend, and its rollback takes it away. */
     public function testTheTenantAiUsageMigrationAndItsRollback(): void
     {
@@ -158,12 +165,162 @@ final class MigratorTest extends TestCase
         self::assertSame(['archive_messages_imported' => '0', 'include_archive' => '0'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), array_column($defaults, 'value', 'name')));
     }
 
+    /** #1147 S4: so does 0060, and an import from before it brings the mail alone (NULL), with no other kind's counts. */
+    public function testTheImportBringsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0060_mailbox_import_brings');
+        $columns = $this->db->rows("SELECT column_name AS name, is_nullable AS n, column_default AS d FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_imports' AND column_name IN ('brings', 'kind_counts') ORDER BY column_name", [self::DATABASE]);
+        self::assertSame([['brings', 'YES'], ['kind_counts', 'YES']], array_map(static fn (array $r): array => [(string) $r['name'], (string) $r['n']], $columns));
+        foreach ($columns as $c) {
+            self::assertContains($c['d'], [null, 'NULL'], (string) $c['name']);
+        }
+    }
+
     /** #969: so does 0049, and a hold from before it has no level (it counts as placed by the tenant itself). */
     public function testTheHoldLevelMigrationAndItsRollback(): void
     {
         $this->assertAddsAndRollsBack('0049_litigation_hold_level');
         $nullable = $this->db->rows("SELECT table_name AS t, is_nullable AS n FROM information_schema.columns WHERE table_schema = ? AND column_name IN ('hold_by_level', 'mail_hold_by_level') ORDER BY table_name", [self::DATABASE]);
         self::assertSame([['t' => 'mailboxes', 'n' => 'YES'], ['t' => 'tenants', 'n' => 'YES']], array_map(static fn (array $r): array => ['t' => (string) $r['t'], 'n' => (string) $r['n']], $nullable));
+    }
+
+    /** #1550: 0065 adds the default quota columns and widens the notice kinds, and its rollback undoes both. */
+    public function testTheTenantMailDefaultsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0065_tenant_mail_defaults');
+        $kind = (string) $this->db->value("SELECT column_type FROM information_schema.columns WHERE table_schema = ? AND table_name = 'notices' AND column_name = 'kind'", [self::DATABASE]);
+        self::assertSame("enum('webhook_endpoint_disabled','mail_storage_high','mail_storage_full')", $kind);
+    }
+
+    /** #1648: 0066 adds the session kind, the platform and the device name, every old row a browser session; its rollback undoes it. */
+    public function testTheDeviceSessionsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0066_mailbox_device_sessions');
+        $kind = (string) $this->db->value("SELECT column_type FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_web_sessions' AND column_name = 'kind'", [self::DATABASE]);
+        self::assertSame("enum('browser','device')", $kind);
+        $default = (string) $this->db->value("SELECT column_default FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_web_sessions' AND column_name = 'kind'", [self::DATABASE]);
+        self::assertSame("'browser'", $default);
+    }
+
+    /**
+     * #1704: 0067 adds the catch-all, off for every domain, and its rollback undoes it. Then up, down and up again with
+     * a domain, its mailbox and a catch-all in the tables: the rows stay, only the setting goes.
+     */
+    public function testTheCatchAllMigrationAndItsRollback(): void
+    {
+        $name = '0067_mail_domain_catch_all';
+        $this->assertAddsAndRollsBack($name);
+
+        $by = "NOW(3), 'system', 'system', NOW(3)";
+        $this->db->execute("INSERT INTO tenants (id, public_id, name, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'tnt_1', 'Acme', $by)");
+        $this->db->execute("INSERT INTO mail_domains (id, public_id, tenant_id, domain, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'mdm_1', 1, 'example.com', $by)");
+        foreach ([1 => 'one', 2 => 'two'] as $id => $local) {
+            $this->db->execute("INSERT INTO mailboxes (id, public_id, tenant_id, mail_domain_id, local_part, address, store_id, password_hash, password_changed_at, created_at, created_by_type, created_by_label, updated_at)"
+                . " VALUES ($id, 'mbx_$id', 1, 1, '$local', '$local@example.com', 'store-$id', 'x', NOW(3), $by)");
+        }
+        $catchAll = fn (): mixed => $this->db->value('SELECT catch_all_mailbox_id FROM mail_domains WHERE id = 1');
+        self::assertNull($catchAll(), 'off for a domain that says nothing');
+        $this->db->execute('UPDATE mail_domains SET catch_all_mailbox_id = 1 WHERE id = 1');
+        $this->db->execute('DELETE FROM mailboxes WHERE id = 1');
+        self::assertNull($catchAll(), 'erasing the mailbox turns it off');
+        $this->db->execute('UPDATE mail_domains SET catch_all_mailbox_id = 2 WHERE id = 1');
+
+        $this->rollBack($name);
+        self::assertSame(['example.com', 'two@example.com'], [$this->db->value('SELECT domain FROM mail_domains'), $this->db->value('SELECT address FROM mailboxes')]);
+        self::assertSame([$name], (new Migrator($this->db, $this->dir))->migrate());
+        self::assertSame(['example.com', 'two@example.com'], [$this->db->value('SELECT domain FROM mail_domains'), $this->db->value('SELECT address FROM mailboxes')]);
+        self::assertNull($catchAll());
+    }
+
+    /**
+     * #1754: 0068 adds the forward address, none for every mailbox, and the empty list of allowed domains, and its rollback
+     * undoes it. Then up, down and up again with a mailbox that forwards: the mailbox stays, only the setting goes.
+     */
+    public function testTheForwardMigrationAndItsRollback(): void
+    {
+        $name = '0068_mailbox_forward_to';
+        $this->assertAddsAndRollsBack($name);
+
+        $by = "NOW(3), 'system', 'system', NOW(3)";
+        $this->db->execute("INSERT INTO tenants (id, public_id, name, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'tnt_1', 'Acme', $by)");
+        $this->db->execute("INSERT INTO mail_domains (id, public_id, tenant_id, domain, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'mdm_1', 1, 'example.com', $by)");
+        $this->db->execute("INSERT INTO mailboxes (id, public_id, tenant_id, mail_domain_id, local_part, address, store_id, password_hash, password_changed_at, created_at, created_by_type, created_by_label, updated_at)"
+            . " VALUES (1, 'mbx_1', 1, 1, 'one', 'one@example.com', 'store-1', 'x', NOW(3), $by)");
+        $forward = fn (): array => [$this->db->value('SELECT address FROM mailboxes'), $this->db->value('SELECT forward_to FROM mailboxes'), (int) $this->db->value('SELECT COUNT(*) FROM mail_forward_domains')];
+        self::assertSame(['one@example.com', null, 0], $forward(), 'none for a mailbox that says nothing, and no domain allowed');
+        $this->db->execute("UPDATE mailboxes SET forward_to = 'a@in.example.com'");
+        $this->db->execute("INSERT INTO mail_forward_domains (public_id, domain, created_at, created_by_label) VALUES ('fwd_1', 'in.example.com', NOW(3), 'system')");
+        self::assertSame(['one@example.com', 'a@in.example.com', 1], $forward());
+
+        $this->rollBack($name);
+        self::assertSame('one@example.com', $this->db->value('SELECT address FROM mailboxes'));
+        self::assertSame([$name], (new Migrator($this->db, $this->dir))->migrate());
+        self::assertSame(['one@example.com', null, 0], $forward());
+    }
+
+    /**
+     * #1774: 0069 signs out exactly the sessions the audit log says were converted. A device that signed in with the
+     * password, a browser session and another mailbox's sessions stay. Its rollback brings nothing back.
+     */
+    public function testTheConvertedDeviceSessionsMigrationAndItsRollback(): void
+    {
+        $name = '0069_end_converted_device_sessions';
+        $file = "$this->dir/$name.sql";
+        $sql = (string) file_get_contents($file);
+        foreach (glob($this->dir . '/*.sql') ?: [] as $later) {
+            if (basename($later) >= "$name.sql") {
+                unlink($later);
+            }
+        }
+        $migrator = new Migrator($this->db, $this->dir);
+        $migrator->migrate();
+
+        $by = "NOW(3), 'system', 'system', NOW(3)";
+        $this->db->execute("INSERT INTO tenants (id, public_id, name, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'tnt_1', 'Acme', $by)");
+        $this->db->execute("INSERT INTO mail_domains (id, public_id, tenant_id, domain, created_at, created_by_type, created_by_label, updated_at) VALUES (1, 'mdm_1', 1, 'example.com', $by)");
+        foreach ([1 => 'one', 2 => 'two'] as $id => $local) {
+            $this->db->execute("INSERT INTO mailboxes (id, public_id, tenant_id, mail_domain_id, local_part, address, store_id, password_hash, password_changed_at, created_at, created_by_type, created_by_label, updated_at)"
+                . " VALUES ($id, 'mbx_$id', 1, 1, '$local', '$local@example.com', 'store-$id', 'x', NOW(3), $by)");
+        }
+        $session = function (string $id, int $mailbox, string $kind): void {
+            $this->db->execute("INSERT INTO mailbox_web_sessions (public_id, tenant_id, mailbox_id, token_hash, kind, platform, created_at, last_seen_at, expires_at) VALUES (?, 1, ?, ?, ?, ?, NOW(3), NOW(3), '9999-12-31 23:59:59.000')",
+                [$id, $mailbox, hash('sha256', $id), $kind, $kind === 'device' ? 'ios' : null]);
+        };
+        $audit = function (string $action, string $session): void {
+            $this->db->execute("INSERT INTO audit_events (public_id, tenant_id, actor_type, actor_label, action, target_type, target_public_id, detail, created_at) VALUES (?, 1, 'mailbox', 'one@example.com', ?, 'mailbox', 'mbx_1', ?, NOW(3))",
+                ['aud_' . bin2hex(random_bytes(6)), $action, json_encode(['session' => $session, 'platform' => 'ios'], JSON_THROW_ON_ERROR)]);
+        };
+        $session('wss_converted', 1, 'device');
+        $audit('mailbox.web_signed_in', 'wss_converted');
+        $audit('mailbox.web_session_became_device', 'wss_converted');
+        $audit('mailbox.web_session_became_device', 'wss_gone_already');
+        $session('wss_password', 1, 'device');
+        $audit('mailbox.web_signed_in', 'wss_password');
+        $session('wss_browser', 1, 'browser');
+        $audit('mailbox.web_signed_in', 'wss_browser');
+        $session('wss_other_device', 2, 'device');
+        $session('wss_other_browser', 2, 'browser');
+        $left = fn (): array => array_map('strval', $this->db->column('SELECT public_id FROM mailbox_web_sessions ORDER BY id'));
+        $stay = ['wss_password', 'wss_browser', 'wss_other_device', 'wss_other_browser'];
+
+        file_put_contents($file, $sql);
+        self::assertSame([$name], $migrator->migrate());
+        self::assertSame($stay, $left());
+        self::assertSame(2, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'mailbox.web_session_became_device'"), 'the audit log stays');
+
+        $this->rollBack($name);
+        self::assertSame($stay, $left(), 'the rollback brings nothing back and removes nothing');
+        self::assertSame([$name], $migrator->migrate());
+        self::assertSame($stay, $left());
+    }
+
+    /** Run the rollback file as the mariadb client would. */
+    private function rollBack(string $name): void
+    {
+        $rollback = (string) preg_replace('/^--.*$/m', '', (string) file_get_contents(dirname(__DIR__, 2) . "/database/rollbacks/$name.sql"));
+        foreach (array_filter(array_map('trim', explode(';', $rollback))) as $statement) {
+            $this->db->execute($statement);
+        }
     }
 
     private function assertAddsAndRollsBack(string $name): void
@@ -185,10 +342,7 @@ final class MigratorTest extends TestCase
         $after = $schema();
         self::assertNotSame($before, $after);
 
-        $rollback = (string) preg_replace('/^--.*$/m', '', (string) file_get_contents(dirname(__DIR__, 2) . "/database/rollbacks/$name.sql"));
-        foreach (array_filter(array_map('trim', explode(';', $rollback))) as $statement) {
-            $this->db->execute($statement);
-        }
+        $this->rollBack($name);
         self::assertSame($before, $schema());
         self::assertSame([$name], $migrator->migrate());
         self::assertSame($after, $schema());

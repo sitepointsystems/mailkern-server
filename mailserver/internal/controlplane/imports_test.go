@@ -88,6 +88,33 @@ func TestImportProgress(t *testing.T) {
 	if _, ok := sent[3]["archive_messages"]; ok {
 		t.Error("archive_messages sent for none")
 	}
+	// one that brings the calendars reports their counts by name (#1697); any other sends none
+	counts := &migrate.CalendarCounts{Imported: 7, LeftOut: 2, Reasons: map[string]int64{"full": 2}, Lost: map[string]int64{"attachments": 3}, Skipped: map[string]int64{"shared": 1}}
+	for _, c := range []*migrate.CalendarCounts{counts, {}} {
+		if _, err := rep.Report(ctx, importID, migrate.Progress{State: "running", Calendar: c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := json.Marshal(sent[4]["calendar"]); string(got) != `{"imported":7,"left_out":2,"lost":{"attachments":3},"reasons":{"full":2},"skipped_calendars":{"shared":1}}` {
+		t.Errorf("calendar %s", got)
+	}
+	if got, _ := json.Marshal(sent[5]["calendar"]); string(got) != `{"imported":0,"left_out":0}` {
+		t.Errorf("an empty calendar %s", got)
+	}
+	if _, ok := sent[3]["calendar"]; ok {
+		t.Error("calendar sent for an import without it")
+	}
+	// so does one that brings the notes (#1697)
+	notes := &migrate.NoteCounts{Imported: 4, LeftOut: 1, Reasons: map[string]int64{"too_large": 1}, Lost: map[string]int64{"attachments": 2}, Skipped: map[string]int64{"notes": 1}}
+	if _, err := rep.Report(ctx, importID, migrate.Progress{State: "running", Notes: notes}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(sent[6]["notes"]); string(got) != `{"imported":4,"left_out":1,"lost":{"attachments":2},"reasons":{"too_large":1},"skipped_folders":{"notes":1}}` {
+		t.Errorf("notes %s", got)
+	}
+	if _, ok := sent[5]["notes"]; ok {
+		t.Error("notes sent for an import without them")
+	}
 	sent = sent[:1]
 
 	// a person paused it meanwhile: stop
@@ -177,6 +204,20 @@ func TestImportQueueAndToken(t *testing.T) {
 			t.Errorf("brings %s: %+v %v", brings, got, err)
 		}
 	}
+	// the calendars (#1697): only when asked
+	for brings, calendar := range map[string]bool{`null`: false, `["mail","contacts"]`: false, `["mail","calendar"]`: true, `["calendar","contacts","mail"]`: true} {
+		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`
+		if got, err := q.Runnable(ctx); err != nil || len(got) != 1 || got[0].Calendar != calendar {
+			t.Errorf("brings %s: %+v %v", brings, got, err)
+		}
+	}
+	// the notes (#1697): only when asked
+	for brings, notes := range map[string]bool{`null`: false, `["mail","calendar"]`: false, `["mail","notes"]`: true, `["notes","calendar","contacts","mail"]`: true} {
+		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`
+		if got, err := q.Runnable(ctx); err != nil || len(got) != 1 || got[0].Notes != notes {
+			t.Errorf("brings %s: %+v %v", brings, got, err)
+		}
+	}
 	// the Online Archive (#1116): only when asked, with the contacts or without
 	for brings, archive := range map[string]bool{`null`: false, `["mail","contacts"]`: false, `["mail","archive"]`: true, `["archive","mail","contacts"]`: true} {
 		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`
@@ -188,7 +229,7 @@ func TestImportQueueAndToken(t *testing.T) {
 	if _, err := q.Runnable(ctx); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("an IMAP import that brings an archive: %v", err)
 	}
-	for _, brings := range []string{`[]`, `["contacts"]`, `["archive"]`, `["mail","archive","archive"]`, `["mail","mail"]`, `["mail","calendar"]`, `"mail"`} {
+	for _, brings := range []string{`[]`, `["contacts"]`, `["archive"]`, `["mail","archive","archive"]`, `["calendar"]`, `["mail","calendar","calendar"]`, `["mail","mail"]`, `["notes"]`, `["mail","notes","notes"]`, `["mail","todos"]`, `"mail"`} {
 		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`
 		if _, err := q.Runnable(ctx); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("brings %s: %v", brings, err)

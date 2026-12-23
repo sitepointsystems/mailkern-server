@@ -49,6 +49,20 @@ final class PlatformDashboardTest extends AppTestCase
         $this->clock->set(new \DateTimeImmutable($when, new \DateTimeZone('UTC')));
     }
 
+    /** An erasure from mk-mail's store that waits over an hour is worth a look (#1571); a younger one is not. */
+    public function testALateMailStoreErasureIsWorthALook(): void
+    {
+        $this->at('2026-12-10 09:00:00');
+        $insert = 'INSERT INTO mail_store_erasures (public_id, tenant_store_id, kind, target_public_id, requested_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?)';
+        $this->db->execute($insert, ['era_01M8XWD5G00000000000000001', '0b0c7a5e-0000-4000-8000-000000000001', 'tenant', 'ten_01M8XWD5G00000000000000001', '2026-12-10 08:30:00.000', '2026-12-10 09:30:00.000']);
+        self::assertSame(1, $this->page()->query('//*[@data-attention-empty]')->length, 'half an hour is not late');
+
+        $this->at('2026-12-10 09:31:00');
+        $x = $this->page();
+        self::assertSame(['erasures_late'], $this->values($x, '//*[@data-attention-item="erasures_late"]/@data-attention-item'));
+        self::assertStringContainsString('1 erasure from the mail server has waited over an hour', $this->texts($x, '//*[@data-attention-item="erasures_late"]')[0]);
+    }
+
     public function testAnEmptyPlatformSaysSoWithTheNextStep(): void
     {
         $this->at('2026-12-10 09:00:00');

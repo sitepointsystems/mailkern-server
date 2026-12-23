@@ -92,7 +92,15 @@ func TestAccountPageForms(t *testing.T) {
 	if r := post("/jmap/account/app-passwords", "csrf", csrfToken(token+"x"), "name", "Laptop"); r.status != http.StatusForbidden {
 		t.Fatalf("another session's csrf: %d", r.status)
 	}
-	made := post("/jmap/account/app-passwords", "csrf", csrf, "name", "Laptop <b>")
+	// the current password is asked for, and its error is shown at that form (#1778)
+	for given, want := range map[string]string{"": "Give your current password.", "wrong": "The current password is wrong."} {
+		r := post("/jmap/account/app-passwords", "csrf", csrf, "name", "Laptop", "current_password", given)
+		_, at, found := strings.Cut(string(r.body), `action="/jmap/account/app-passwords">`)
+		if r.status != http.StatusUnprocessableEntity || !found || !strings.Contains(at, `name="current_password"`) || !strings.Contains(at, want) || strings.Count(string(r.body), want) != 1 || len(ws.web.apps) != 0 {
+			t.Fatalf("current password %q: %d %s", given, r.status, r.body)
+		}
+	}
+	made := post("/jmap/account/app-passwords", "csrf", csrf, "name", "Laptop <b>", "current_password", passOne)
 	if made.status != http.StatusOK || !strings.Contains(string(made.body), "<code>"+appPasswordOne+"</code>") || !strings.Contains(string(made.body), "Laptop &lt;b&gt;") {
 		t.Fatalf("%d %s", made.status, made.body)
 	}

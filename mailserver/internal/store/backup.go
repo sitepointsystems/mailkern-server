@@ -31,7 +31,9 @@ import (
 //     is missing from the backup, and the restore's check counts it;
 //  4. the tenant's quarantine;
 //  5. what litigation holds kept (hold.go), each note before its message;
-//  6. from version 2, the tenant's calendars and contacts, when their roots are given (backupdav.go).
+//  6. from version 2, the tenant's calendars and contacts, when their roots are given (backupdav.go);
+//  7. from version 3, the tenant's learned spam filter, bayes.db (M6.1, #1556): its token database is replaced
+//     by a rename (WriteBayes), so the one file opened is whole, the training as it was at that moment.
 //
 // The stream starts with a manifest and ends with a marker that counts the files and bytes, so a cut backup is
 // refused. Restore writes a tenant that does not exist yet into a staging directory under tmp/, opens and checks
@@ -44,12 +46,16 @@ import (
 // The backup format.
 const (
 	BackupFormat   = "mailkern-mail-backup"
-	BackupVersion  = 2 // 2 adds the calendars and contacts (backupdav.go); a restore reads 1 too
+	BackupVersion  = 3 // 2 adds the calendars and contacts (backupdav.go), 3 the learned spam filter; a restore reads 1 and 2 too
+	backupBayes    = "bayes.db"
 	backupManifest = "mailkern-backup.json"
 	backupEnd      = "mailkern-backup-end.json"
 	maxManifest    = 64 << 10
 	maxIndexBackup = 256 << 20 // a folder's snapshot or log, held in memory while its consistency is checked
 	maxBackupBlob  = 1 << 30
+	// MaxBayesBackup is the largest bayes.db a backup copies or a restore writes: above the learning filter's own
+	// largest file (bayes.MaxFileSize, about 17.6 MB; a test in package bayes keeps it so).
+	MaxBayesBackup = 32 << 20
 	indexRetries   = 5
 )
 
@@ -85,6 +91,9 @@ type BackupStats struct {
 	// given; their files and bytes are in Files and Bytes too.
 	Calendars *DAVStats `json:"calendars,omitempty"`
 	Contacts  *DAVStats `json:"contacts,omitempty"`
+	// Bayes is 1 when the tenant's learned spam filter (bayes.db) is in the backup (format version 3); a tenant that
+	// never trained one has none. Its file and bytes are in Files and Bytes too.
+	Bayes int `json:"bayes,omitempty"`
 }
 
 // OpenForBackup opens an existing store for BackupTenant and Tenants only. Unlike New it writes nothing, and it
@@ -256,6 +265,12 @@ func (s *Store) BackupTenantWith(tenant string, w io.Writer, opts BackupOptions)
 		if err := b.hold(Mailbox{Tenant: tenant, ID: id}); err != nil {
 			return b.st, fmt.Errorf("hold %s: %w", id, err)
 		}
+	}
+	bayesPath, _ := Path(s.root, Loc{Kind: KindBayes, Mailbox: Mailbox{Tenant: tenant}})
+	if ok, err := b.file(backupBayes, bayesPath, MaxBayesBackup); err != nil {
+		return b.st, fmt.Errorf("the learned spam filter: %w", err)
+	} else if ok {
+		b.st.Bayes = 1
 	}
 	for _, kr := range opts.roots() {
 		st, err := b.dav(kr[0], kr[1], tenant)
@@ -525,6 +540,9 @@ type RestoreReport struct {
 	// backup held them and the restore was given a check.
 	CalendarCheck *DAVCheck `json:"calendarCheck,omitempty"`
 	ContactCheck  *DAVCheck `json:"contactCheck,omitempty"`
+	// SkippedErased are the store ids an erasure took since the backup was made (#1572): the tenant's when the whole
+	// tenant is erased, and nothing is restored then; else the mailboxes left out of the restore.
+	SkippedErased []string `json:"skipped_erased,omitempty"`
 }
 
 // backupEntry maps an entry name to its place in the store, or fails for any name that is not one.
@@ -532,6 +550,8 @@ func backupEntry(tenant, name string) (Loc, int64, bool) {
 	p := strings.Split(name, "/")
 	mb := Mailbox{Tenant: tenant}
 	switch {
+	case len(p) == 1 && p[0] == backupBayes:
+		return Loc{Kind: KindBayes, Mailbox: mb}, MaxBayesBackup, true
 	case len(p) == 3 && p[0] == "mailboxes" && p[2] == "folders.json":
 		mb.ID = p[1]
 		return Loc{Kind: KindFolderList, Mailbox: mb}, maxFolderList, mb.Valid()
@@ -611,6 +631,14 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 	}
 	rep.Tenant, rep.Created = m.Tenant, m.Created
 	tenant := Mailbox{Tenant: m.Tenant}
+	// an erased tenant is never brought back (#1572): its tombstone in the store, or the control plane's list
+	tomb, _ := Path(root, Loc{Kind: KindTenantErased, Mailbox: tenant})
+	if _, err := os.Lstat(tomb); err == nil || opts.Erased.Tenant(m.Tenant) {
+		rep.SkippedErased = []string{m.Tenant}
+		return rep, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return rep, fmt.Errorf("store: %w", err)
+	}
 	dest, _ := Path(root, Loc{Kind: KindTenant, Mailbox: tenant})
 	if _, err := os.Lstat(dest); err == nil {
 		return rep, ErrTenantExists
@@ -637,6 +665,8 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 
 	mailboxes, quarantines, dirs := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	davStages := map[string]*davStage{}
+	// the erased mailboxes left out (#1572): their entries are read and counted for the end marker, never written
+	skipped, davSkipped := map[string]bool{}, map[string]DAVStats{}
 	defer func() {
 		for _, d := range davStages {
 			_ = os.RemoveAll(d.dir)
@@ -665,6 +695,20 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 			if h.Typeflag != tar.TypeReg || h.Size < 0 || h.Size > maxDAVFile {
 				return rep, fmt.Errorf("store: the backup holds an entry that is not the store's: %q", printableName(h.Name))
 			}
+			if opts.Erased.Mailbox(Mailbox{Tenant: m.Tenant, ID: mailbox}) { // read and counted, never written (#1572)
+				n, err := io.Copy(io.Discard, io.LimitReader(tr, h.Size))
+				if err != nil {
+					return rep, fmt.Errorf("store: the backup cannot be read: %w", err)
+				}
+				skipped[mailbox] = true
+				st := davSkipped[kind]
+				st.Files++
+				st.Bytes += n
+				davSkipped[kind] = st
+				rep.Files++
+				rep.Bytes += n
+				continue
+			}
 			d := davStages[kind]
 			if d == nil {
 				if d, err = newDAVStage(kind, opts.root(kind), m.Tenant); err != nil {
@@ -684,8 +728,29 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 			continue
 		}
 		loc, max, ok := backupEntry(m.Tenant, h.Name)
+		if loc.Kind == KindBayes && (m.Version < 3 || rep.Bayes > 0) { // only from version 3, and once
+			ok = false
+		}
 		if !ok || h.Typeflag != tar.TypeReg || h.Size < 0 || h.Size > max {
 			return rep, fmt.Errorf("store: the backup holds an entry that is not the store's: %q", printableName(h.Name))
+		}
+		if opts.Erased.Mailbox(loc.Mailbox) {
+			n, err := io.Copy(io.Discard, io.LimitReader(tr, h.Size))
+			if err != nil {
+				return rep, fmt.Errorf("store: the backup cannot be read: %w", err)
+			}
+			skipped[loc.Mailbox.ID] = true
+			rep.Files++
+			rep.Bytes += n
+			switch loc.Kind {
+			case KindBlob:
+				rep.Blobs++
+			case KindQuarantined:
+				rep.Quarantined++
+			case KindHeldCopy:
+				rep.Held++
+			}
+			continue
 		}
 		p, _ := Path(stage, loc)
 		n, err := writeEntry(p, tr, h.Size, dirs)
@@ -707,6 +772,8 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 			rep.Quarantined++
 		case KindHeldCopy:
 			rep.Held++
+		case KindBayes:
+			rep.Bayes++
 		}
 	}
 	for kind, d := range davStages {
@@ -718,8 +785,23 @@ func RestoreTenantWith(root string, r io.Reader, log *slog.Logger, opts RestoreO
 			rep.Contacts = &st
 		}
 	}
-	if end == nil || end.Files != rep.Files || end.Bytes != rep.Bytes || end.Blobs != rep.Blobs || end.Quarantined != rep.Quarantined || end.Held != rep.Held ||
-		!davMatches(end.Calendars, rep.Calendars) || !davMatches(end.Contacts, rep.Contacts) {
+	read := func(kind string, restored *DAVStats) *DAVStats { // what the stream held: restored and left out
+		s, ok := davSkipped[kind]
+		if !ok {
+			return restored
+		}
+		if restored != nil {
+			s.Files += restored.Files
+			s.Bytes += restored.Bytes
+		}
+		return &s
+	}
+	for id := range skipped {
+		rep.SkippedErased = append(rep.SkippedErased, id)
+	}
+	slices.Sort(rep.SkippedErased)
+	if end == nil || end.Files != rep.Files || end.Bytes != rep.Bytes || end.Blobs != rep.Blobs || end.Quarantined != rep.Quarantined || end.Held != rep.Held || end.Bayes != rep.Bayes ||
+		!davMatches(end.Calendars, read(BackupCalendars, rep.Calendars)) || !davMatches(end.Contacts, read(BackupContacts, rep.Contacts)) {
 		return rep, errors.New("store: the backup is incomplete: its end marker is missing or does not match")
 	}
 	rep.Mailboxes, rep.Unknown, rep.Vanished = len(mailboxes), 0, end.Vanished

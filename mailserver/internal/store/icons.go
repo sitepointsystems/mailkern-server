@@ -159,6 +159,61 @@ func (o IconStore) Remove(domain string) error {
 	return nil
 }
 
+// Empty removes every icon of the store and its lookup state, then its directory once nothing else is in it (Remove
+// icons, #1495). It answers how many icons it removed. What is not the store's own (a link, a directory, a file of
+// another name) is left as it is, and keeps the directory. A store that is not there is empty already.
+func (o IconStore) Empty() (int, error) {
+	dir, err := Path(o.s.root, o.loc(KindIcons, ""))
+	if err != nil {
+		return 0, err
+	}
+	if err := o.s.realDirs(dir); err != nil {
+		return 0, err
+	}
+	entries, err := o.s.fs.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("store: %w", err)
+	}
+	removed := 0
+	for _, e := range entries {
+		var p string
+		if key, ok := strings.CutSuffix(e.Name(), ".png"); ok && ValidBlobID(key) {
+			p, err = Path(o.s.root, o.loc(KindIcon, key))
+		} else if e.Name() == "state.json" {
+			p, err = Path(o.s.root, o.loc(KindIconState, ""))
+		} else {
+			continue
+		}
+		if err != nil {
+			return removed, err
+		}
+		info, err := o.s.fs.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return removed, fmt.Errorf("store: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := o.s.fs.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return removed, fmt.Errorf("store: %w", err)
+		}
+		if e.Name() != "state.json" {
+			removed++
+		}
+	}
+	if err := o.s.fs.SyncDir(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return removed, fmt.Errorf("store: %w", err)
+	}
+	_ = o.s.fs.Remove(dir) // only when empty: what is not the store's own keeps it
+	return removed, nil
+}
+
 // The tenant's own store, by the tenant's store id (the form from before #1498).
 
 // ReadIconState reads a tenant's lookup state (TenantIcons(tenant).ReadState).
@@ -219,6 +274,9 @@ func (s *Store) writeIconFile(l Loc, data []byte) error {
 	p, err := Path(s.root, l)
 	if err != nil {
 		return err
+	}
+	if l.Mailbox.Tenant != "" && s.tenantErased(l.Mailbox.Tenant) { // nothing is made again under an erased tenant's id
+		return ErrGone
 	}
 	if err := s.realDirs(filepath.Dir(p)); err != nil {
 		return err

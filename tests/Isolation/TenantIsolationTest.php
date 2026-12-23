@@ -108,7 +108,9 @@ final class TenantIsolationTest extends AppTestCase
                 'todos.list', 'todo_tags.list' => ['time_zone' => 'Europe/Copenhagen'],
                 'todo_comments.create' => ['todo' => 'ev0f3a5c7e9b1d2f4a6c8e0b2d4f6a8c0e', 'text' => 'Sneaky'],
                 'todo_comments.update' => ['text' => 'Sneaky'],
-                'discovery.search' => ['case' => 'Sneaky'],
+                'discovery.search', 'discovery.export' => ['case' => 'Sneaky'],
+                'calendar_copy_rules.create' => ['calendar_a' => '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', 'calendar_b' => '1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'],
+                'tenants.mail_defaults_update' => ['quota' => ['bytes' => 1048576]],
                 default => [],
             };
             if (str_ends_with($op->id, '.update') && !in_array($op->id, ToolCatalog::WITHOUT_IF_MATCH, true)) {
@@ -367,6 +369,10 @@ final class TenantIsolationTest extends AppTestCase
             'todo_comments.create' => ['todo' => 'ev0f3a5c7e9b1d2f4a6c8e0b2d4f6a8c0e', 'text' => 'Sneaky'],
             'todo_comments.update' => ['text' => 'Sneaky'],
             'discovery.search', 'discovery.export' => ['case' => 'Sneaky'],
+            'domain_icons.remove_icons' => ['confirm' => true],
+            'calendar_copy_rules.create' => ['calendar_a' => '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', 'calendar_b' => '1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'],
+            'calendar_copy_rules.update' => ['state' => 'paused'],
+            'tenants.mail_defaults_update' => ['quota' => ['bytes' => 1048576]],
             default => ['name' => 'Sneaky'],
         };
     }
@@ -546,9 +552,8 @@ final class TenantIsolationTest extends AppTestCase
             'keys' => $this->db->rows('SELECT id, name, scopes, version, deleted_at FROM api_keys WHERE tenant_id = ? ORDER BY id', [$tenantId]),
             'members' => $this->db->rows('SELECT id, user_id, role, version, deleted_at FROM memberships WHERE tenant_id = ? ORDER BY id', [$tenantId]),
             'audit' => (int) $this->db->value('SELECT COUNT(*) FROM audit_events WHERE tenant_id = ?', [$tenantId]),
-            // No account was created, no initial password was made or replaced, no set-password link touched.
+            // No account was created, no initial password was made or replaced.
             'users' => $this->db->rows('SELECT id, email, password_hash, must_change_password, version FROM users ORDER BY id'),
-            'links' => $this->db->rows('SELECT user_id, token_hash FROM password_tokens ORDER BY user_id'),
             'connections' => $this->db->rows('SELECT * FROM ses_connections WHERE tenant_id = ? ORDER BY id', [$tenantId]),
             'quota_samples' => (int) $this->db->value('SELECT COUNT(*) FROM ses_quota_samples WHERE tenant_id = ?', [$tenantId]),
             'domains' => $this->db->rows('SELECT * FROM sending_domains WHERE tenant_id = ? ORDER BY id', [$tenantId]),

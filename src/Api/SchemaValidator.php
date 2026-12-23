@@ -106,7 +106,7 @@ final class SchemaValidator
         'from_name' => 'From name', 'expires_at' => 'Expiry', 'scheduled_at' => 'Send at', 'protocols' => 'Protocols',
         'quota/bytes' => 'Quota in bytes', 'quota/messages' => 'Quota in messages',
         'send_limits/per_hour' => 'Send limit per hour', 'send_limits/per_day' => 'Send limit per day',
-        'limits/daily_messages' => 'Daily message limit',
+        'limits/daily_messages' => 'Daily message limit', 'limits/quarantine_bytes' => 'Quarantine cap in bytes',
         'soft_bounces/bounce_days' => 'Days with a soft bounce', 'soft_bounces/within_days' => 'The soft bounce window',
     ];
 

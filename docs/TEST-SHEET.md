@@ -99,7 +99,7 @@ Run all four. Each client with the mailbox's address as the user, and the mailbo
 
 **Pass:** no certificate warning; steps 3 to 7 work; the same state (read, flags, folders) shows in a second client at once; sent mail arrives.
 **POP3 (once, Thunderbird):** add the account as POP3 on 995 SSL/TLS; the Inbox's messages come down; mark the mailbox's POP3 checkbox first (protocol `pop3`). Port 110 with STLS: the client must refuse the login before STLS.
-**Look at:** the log: `imap login`, `smtp auth … result=…`. A wrong password makes `result=failed` and a client address; **after repeated failures the address is limited**: try five wrong passwords from the PC and see the limit, then check that the right one works from the phone's address.
+**Look at:** the log: `imap login`, `smtp auth … result=…`. A wrong password makes `smtp login failed` (or `imap login failed`, `pop3 login failed`) with `remote_ip`, the client address, and the attempt number; **after repeated failures the address is limited**: try five wrong passwords from the PC and see the limit, then check that the right one works from the phone's address.
 
 ## 9. Calendars and contacts on a phone (CalDAV and CardDAV)
 
@@ -122,10 +122,10 @@ Only where the image is built with an extension that serves devices of its own. 
 **Do:**
 1. `php bin/webmail-check https://mail.example.com` from a computer.
 2. Open `https://mail.example.com/` in a browser, sign in as `alice@example.com` with the mailbox's own password (not an app password). Read, write, reply, search, flag, move; attach a file of 20 MB; drag a message into a folder.
-3. Open the account page `https://mail.example.com/jmap/account`: change the password and make and revoke an app password.
+3. Open the account page `https://mail.example.com/jmap/account`: change the password and make and revoke an app password. Making one asks for the current password: try a wrong one first, and an app password.
 4. Sign out; the browser's back button shows no mail.
 
-**Pass:** the check exits 0; the page loads over https with no mixed content warning; the placeholder says "The route works" if no release of the client is built in; sending works (test 2); a session ends at sign-out.
+**Pass:** the check exits 0; the page loads over https with no mixed content warning; the placeholder says "The route works" if no release of the client is built in; sending works (test 2); a wrong password or an app password makes no app password, and the form says why; a session ends at sign-out.
 **Look at:** the browser's console (no failed request, no CORS error: one origin), the log of `/jmap/auth/`, and the audit log of the tenant (sign-in and password change are recorded under the mailbox's address).
 
 ## 12. A shared mailbox, and send as
@@ -169,7 +169,7 @@ Only where the image is built with an extension that serves devices of its own. 
 **Do:**
 1. Note the state of `alice@example.com`: the folder list with the message count of each (IMAP `STATUS`), one message's checksum.
 2. `docker compose exec -T mk-mail /mk-admin backup`: one line per tenant: `backup <tenant> <file> mailboxes=… folders=… messages=… held=… bytes=… vanished=… unknown=…`.
-3. `docker compose exec -T mk-mail /mk-admin verify-backup -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>`.
+3. `docker compose exec -T mk-mail /mk-admin verify-backup -store /var/lib/mailkern-mail -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>`.
 4. Restore (OPERATIONS.md, "One tenant, the server otherwise fine"): stop mk-mail; **move the tenant's directory aside** (`tenants/<tenant id>` to `tenants-aside/<tenant id>-<date>`: the owner's step, it is a move in the volume); run `restore` with the image; start mk-mail. On this single test server you may try the whole case, "The whole server lost", into an empty volume on a **second** machine; say which one you did.
 5. Log in as alice again; compare the folders, counts and the checksum.
 

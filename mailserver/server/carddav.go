@@ -15,6 +15,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/addressbooks"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/calendars"
 )
 
 // CardDAV in mk-mail (M7.6b, work item #683): the listener behind the proxy for the address books, with the logins
@@ -31,6 +32,7 @@ func (a cardAuth) Authenticate(w http.ResponseWriter, r *http.Request) (carddav.
 
 // cardDAVListener is the CardDAV listener, open and ready to serve.
 type cardDAVListener struct {
+	guard  *davauth.Guard // its logins, which the change feed drops (#1548)
 	server *http.Server
 	ln     net.Listener
 }
@@ -75,7 +77,7 @@ func openCardDAV(getenv func(string) string, cal *calDAVListener, logins davauth
 		// the principal names the address book home, so a contacts client finds it through discovery
 		cal.cal.SetAddressBookHome(carddav.HomeHref)
 	}
-	l := &cardDAVListener{}
+	l := &cardDAVListener{guard: guard}
 	if l.ln, err = net.Listen("tcp", addr); err != nil {
 		return nil, fmt.Errorf("cannot listen on %s %q: %w", envCardDAVAddr, addr, err)
 	}
@@ -117,6 +119,14 @@ func setImportContacts(imports *migrate.Runner, cal *calDAVListener) error {
 	}
 	imports.SetAddressBooks(addressbooks.New(d))
 	return nil
+}
+
+// setImportCalendars gives the imports the calendars, for the events an import brings (#1697).
+func setImportCalendars(imports *migrate.Runner, cal *calDAVListener) {
+	if imports == nil || cal == nil || cal.cal == nil {
+		return
+	}
+	imports.SetCalendars(calendars.New(cal.cal))
 }
 
 // setIconContacts gives the domain icon lookups (#1480) the address books, for the domains of the contacts.

@@ -28,7 +28,7 @@ import (
 const (
 	Connected      = "connected"       // remote_ip, remote_port, listener, tls
 	TLS            = "tls"             // version, cipher, sni
-	Helo           = "helo"            // name, esmtp
+	Helo           = "helo"            // name, esmtp, is_ip_literal, fqdn, our_name, matches_rdns
 	Auth           = "auth"            // mechanism, result; Address and Tenant when it succeeded
 	MailFrom       = "mail_from"       // Address (empty for the null sender), null, body, declared_size
 	SPF            = "spf"             // result, identity, domain, mechanism, lookups, void_lookups
@@ -40,21 +40,76 @@ const (
 	VirusVerdict   = "virus_verdict"   // scanner, engine, signatures, result, names or reason, bytes, took_ms, outcome, direction
 	Accepted       = "accepted"        // code, status, reason
 	Rejected       = "rejected"        // code, status, reason
-	Stored         = "stored"          // Tenant, mailbox, folder, uid, blob_size, verdict (M1.11 part 2)
+	Stored         = "stored"          // Tenant, mailbox, folder, uid, blob_size, verdict (M1.11 part 2), via (catch_all, #1705)
 	Quarantined    = "quarantined"     // Tenant, mailbox, blob, blob_size, verdict, reason (spam or virus), names (of the virus)
 	Submitted      = "submitted"       // account's Tenant, size, local and outbound recipient counts
 	OutboundHanded = "outbound_handed" // recipients
+	// Discarded is a copy that was not delivered and never will be (#1570): Tenant, mailbox, reason (mailbox_erased:
+	// the mailbox was erased after the message was accepted for it).
+	Discarded = "discarded"
+	// Bounced is a copy that waited past its deadline in the spool and will not be delivered (#1547): Tenant and
+	// mailbox when it has one, status (5.2.2, 5.1.1 or 5.2.1), reason (mailbox_full, unknown_recipient,
+	// tenant_suspended, #1776), sent (local, outbound or none) and why when none.
+	Bounced = "bounced"
 	// FlaggedSpam and FlaggedHam are a user's Junk and Not-junk actions (M6.2, the learning filter's training
 	// signal): Tenant, mailbox, from, to, via, protocol, and message_trace_id when the action's trace is not the
 	// message's own.
 	FlaggedSpam = "flagged_spam"
 	FlaggedHam  = "flagged_ham"
+	// RDNS is the client's reverse DNS on port 25 (#1554), written when the lookups end: result (pass, mismatch,
+	// none, temperror), name, names_checked, ms.
+	RDNS = "rdns"
+	// DNSBL is the blocklists' answers about a port 25 client (#1554): zones (zone, listed, codes, ms, error), action
+	// (none, log, score, reject).
+	DNSBL = "dnsbl"
+	// OutboundSpooled is a submitted message whose outside part waits in the outbound spool, because the sending path
+	// did not answer (#1553): recipients. Once handed over later the trace gets outbound_handed with spooled: true;
+	// refused then, outbound_refused_later (status, code); past its age, outbound_expired (recipients).
+	OutboundSpooled      = "outbound_spooled"
+	OutboundRefusedLater = "outbound_refused_later"
+	OutboundExpired      = "outbound_expired"
+	// ForwardQueued is a copy that waits to be sent to its mailbox's outside address (#1755): Tenant, Address (the
+	// outside address), domain, size. ForwardSent: domain, host (the mail server), tls, code, status, attempts, waited_s.
+	// ForwardWaiting, after each try that did not send it: domain, host, code, status, reason, attempts, next_at.
+	// ForwardFailed, never sent: domain, host, code, status, reason, attempts. ForwardSkipped: domain, reason
+	// (own_address, already_delivered, too_many_hops, not_allowed).
+	ForwardQueued  = "forward_queued"
+	ForwardSent    = "forward_sent"
+	ForwardWaiting = "forward_waiting"
+	ForwardFailed  = "forward_failed"
+	ForwardSkipped = "forward_skipped"
 )
+
+// OutboundSeq is the seq of the outbound spool's last word on a message (#1553): one event, the same on a repeat
+// after a crash. It sits above the delivery's recipients and below a release's 2^21.
+const OutboundSeq = DeliverySeq + 1<<19
+
+// The seqs of a forward's events (#1755), from ForwardSeqBase and below OutboundSeq: forwardSlots for each recipient's
+// place in the envelope, the first for how it began, the last for how it ended, and those between for its tries.
+const (
+	ForwardSeqBase = DeliverySeq + 1<<18
+	forwardSlots   = 256
+	maxForwardRcpt = 1<<18/forwardSlots - 1
+	// ForwardEnd is the slot of the last word on a forward.
+	ForwardEnd = forwardSlots - 1
+)
+
+// ForwardSeq is the seq of a forward's event: slot 0 when it is queued (or is not), n after its n-th try, ForwardEnd
+// when it is over. An event told again after a crash has the same seq. It is 0, no seq, for a place past the most
+// recipients a message can have.
+func ForwardSeq(rcpt, slot int) uint32 {
+	if rcpt < 0 || rcpt > maxForwardRcpt {
+		return 0
+	}
+	return uint32(ForwardSeqBase + rcpt*forwardSlots + min(max(slot, 0), ForwardEnd))
+}
 
 var known = map[string]bool{
 	Connected: true, TLS: true, Helo: true, Auth: true, MailFrom: true, SPF: true, Rcpt: true, DataReceived: true,
 	DKIM: true, DMARC: true, SpamVerdict: true, Accepted: true, Rejected: true, Stored: true, Quarantined: true,
-	Submitted: true, OutboundHanded: true, FlaggedSpam: true, FlaggedHam: true, VirusVerdict: true,
+	Submitted: true, OutboundHanded: true, FlaggedSpam: true, FlaggedHam: true, VirusVerdict: true, Discarded: true,
+	Bounced: true, RDNS: true, DNSBL: true, OutboundSpooled: true, OutboundRefusedLater: true, OutboundExpired: true,
+	ForwardQueued: true, ForwardSent: true, ForwardWaiting: true, ForwardFailed: true, ForwardSkipped: true,
 }
 
 // FlagSeqBase is the first seq of the users' Junk and Not-junk actions in a message's trace (M6.2), above the

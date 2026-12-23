@@ -35,6 +35,13 @@ type VirusPolicies interface {
 	VirusPolicy(ctx context.Context, recipient Path) (scan.Policy, bool)
 }
 
+// QuarantineBackstop tells whether a recipient's tenant's quarantine is past its backstop (#1549: 1.5 times its cap,
+// counted by the store). The server's Recipients may implement it; without it, or for a recipient it cannot place,
+// nothing is full.
+type QuarantineBackstop interface {
+	QuarantineFull(ctx context.Context, recipient Path) bool
+}
+
 // SetScan makes a port 25 server that judges messages (SetSpam) have them scanned for viruses when at least one
 // recipient's tenant has scanning on, and a submission server (SMTP and Submit) have each message scanned before it
 // is handed over when the sender's tenant scans sent mail (V4). The scanner brings its own limits (scan.Limit).
@@ -66,6 +73,9 @@ const (
 	CountScanMS         = "scan_ms"
 	// CountVirusOutboundInfected counts the sent messages refused for a virus (V4), besides CountVirusInfected.
 	CountVirusOutboundInfected = "virus_outbound_infected"
+	// CountVirusQuarantineFull counts the messages refused because a copy held for a virus would pass its tenant's
+	// quarantine backstop (#1549).
+	CountVirusQuarantineFull = "virus_quarantine_full"
 )
 
 // virusPolicyFor is a recipient's virus policy when the Recipients know it, else the platform's default.
@@ -107,6 +117,18 @@ func (g *verdictGate) scan(ctx context.Context, r io.ReaderAt, size int64, m *mi
 		return replyTooLargeForScan
 	case o.Decision == scan.DecideDefer:
 		return replyUnscanned
+	}
+	if b, ok := s.srv.recipients.(QuarantineBackstop); ok {
+		for i, d := range o.Recipients {
+			// #1549 (K4): a copy that would be held for a virus, while its tenant's quarantine is past the backstop,
+			// is refused for the whole message, as the reject action answers; never filed into Junk
+			if d == scan.DecideQuarantine && i < len(env.Recipients) && b.QuarantineFull(ctx, env.Recipients[i]) {
+				s.srv.counts.add(CountVirusQuarantineFull)
+				s.log.Info("smtp virus refused: quarantine full", "message_trace_id", env.TraceID)
+				env.refusedWhy = "quarantine_full"
+				return replyVirus(v.Names)
+			}
+		}
 	}
 	env.Virus = o
 	return nil

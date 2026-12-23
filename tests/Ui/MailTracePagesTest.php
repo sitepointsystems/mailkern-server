@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mailkern\Tests\Ui;
 
+use Mailkern\MailServer\MailTrace;
 use Mailkern\Tenancy\Actor;
 use Mailkern\Tenancy\Scope;
 use Mailkern\Tenants\Tenant;
@@ -221,7 +222,78 @@ final class MailTracePagesTest extends AppTestCase
         self::assertSame("$base?recipient=one%40mail.example.com", $second->query('//*[@data-first-page]/@href')->item(0)?->nodeValue);
     }
 
+    /** #1755: a forward's events say in words where it goes, what the other server answered, and why it was not sent. */
+    public function testTheForwardsAreNamedInWords(): void
+    {
+        foreach (array_filter(MailTrace::EVENTS, static fn (string $e): bool => str_starts_with($e, 'forward_')) as $event) {
+            self::assertArrayHasKey($event, MailTracePages::EVENT_LABELS);
+        }
+        self::assertSame('To box@in.example.net, 1234 bytes', MailTracePages::describe('forward_queued', ['domain' => 'in.example.net', 'size' => 1234], 'box@in.example.net'));
+        self::assertSame(
+            'To in.example.net, mx1.example.net (250 2.0.0), TLS 1.3, 1 try',
+            MailTracePages::describe('forward_sent', ['domain' => 'in.example.net', 'host' => 'mx1.example.net', 'tls' => 'TLS 1.3', 'code' => 250, 'status' => '2.0.0', 'attempts' => 1, 'waited_s' => 0], null),
+        );
+        self::assertSame(
+            'To in.example.net, mx1.example.net: the receiving server asked to try again later (451), 2 tries, next at 2026-12-22T12:05:00Z',
+            MailTracePages::describe('forward_waiting', ['domain' => 'in.example.net', 'host' => 'mx1.example.net', 'code' => 451, 'reason' => 'deferred', 'attempts' => 2, 'next_at' => '2026-12-22T12:05:00Z'], null),
+        );
+        $failed = ['domain' => 'in.example.net', 'host' => 'mx1.example.net', 'code' => 550, 'status' => '5.7.1', 'reason' => 'refused', 'attempts' => 1];
+        self::assertSame('To in.example.net, mx1.example.net: the receiving server refused it (550 5.7.1), 1 try. The mailbox has its copy and a notice', MailTracePages::describe('forward_failed', $failed, null));
+        self::assertTrue(MailTracePages::view(['events' => [['trace_id' => 'x.1', 'event' => 'forward_failed', 'at' => '2026-12-22T12:00:00.000000Z', 'address' => null, 'data' => $failed]]], '/m')['timeline'][0]['bad']);
+        self::assertSame('To in.example.net: the message is from the mailbox itself', MailTracePages::describe('forward_skipped', ['domain' => 'in.example.net', 'reason' => 'own_address'], null));
+        self::assertSame('To the outside address: something new', MailTracePages::describe('forward_skipped', ['reason' => 'something new'], null));
+    }
+
     /** Security first: odd and hostile queries get a page or a form error, never a failure, and nothing is echoed as markup. */
+    /** #1554: the connect-time checks are named in words on the trace page. */
+    public function testTheConnectChecksAreNamedInWords(): void
+    {
+        self::assertSame('Reverse DNS', MailTracePages::EVENT_LABELS['rdns']);
+        self::assertSame('Blocklists', MailTracePages::EVENT_LABELS['dnsbl']);
+        self::assertSame('mail.example.net, which resolves back to the address, 12 ms', MailTracePages::describe('rdns', ['result' => 'pass', 'name' => 'mail.example.net', 'names_checked' => 1, 'ms' => 12], null));
+        self::assertSame('other.example.net, which does not resolve back to the address, 30 ms', MailTracePages::describe('rdns', ['result' => 'mismatch', 'name' => 'other.example.net', 'ms' => 30], null));
+        self::assertSame('The address has no reverse DNS name, 5 ms', MailTracePages::describe('rdns', ['result' => 'none', 'name' => '', 'ms' => 5], null));
+        self::assertSame('Not known: the DNS lookup failed or took too long, 2000 ms', MailTracePages::describe('rdns', ['result' => 'temperror', 'name' => '', 'ms' => 2000], null));
+
+        self::assertSame(
+            'Listed by bl.example.org (127.0.0.2, 127.0.0.4), refused at the recipients; sc.example.net: the lookup failed or timed out',
+            MailTracePages::describe('dnsbl', ['action' => 'reject', 'zones' => [
+                ['zone' => 'bl.example.org', 'listed' => true, 'codes' => ['127.0.0.2', '127.0.0.4'], 'ms' => 4, 'error' => null],
+                ['zone' => 'sc.example.net', 'listed' => false, 'codes' => [], 'ms' => 2000, 'error' => 'the lookup failed or timed out'],
+            ]], null),
+        );
+        self::assertSame('Not listed', MailTracePages::describe('dnsbl', ['action' => 'none', 'zones' => [['zone' => 'bl.example.org', 'listed' => false, 'codes' => [], 'ms' => 3, 'error' => null]]], null));
+        self::assertSame('Listed by sc.example.net (127.0.0.3), added to the spam score', MailTracePages::describe('dnsbl', ['action' => 'score', 'zones' => [['zone' => 'sc.example.net', 'listed' => true, 'codes' => ['127.0.0.3']]]], null));
+
+        self::assertSame('EHLO mx.example.net', MailTracePages::describe('helo', ['name' => 'mx.example.net', 'esmtp' => true], null));
+        self::assertSame(
+            'EHLO mail.example.net (matches the reverse DNS name)',
+            MailTracePages::describe('helo', ['name' => 'mail.example.net', 'esmtp' => true, 'is_ip_literal' => false, 'fqdn' => true, 'our_name' => false, 'matches_rdns' => true], null),
+        );
+        self::assertSame(
+            "HELO x (not a full domain name; this server's own name, from another host; does not match the reverse DNS name)",
+            MailTracePages::describe('helo', ['name' => 'x', 'esmtp' => false, 'is_ip_literal' => false, 'fqdn' => false, 'our_name' => true, 'matches_rdns' => false], null),
+        );
+        self::assertSame('HELO [192.0.2.1]', MailTracePages::describe('helo', ['name' => '[192.0.2.1]', 'is_ip_literal' => true, 'fqdn' => false, 'matches_rdns' => null], null));
+    }
+
+    /** #1705: a copy the domain's catch-all took says so, in words and in the raw data; any other copy says nothing. */
+    public function testACatchAllCopySaysHowItWasAccepted(): void
+    {
+        $tenant = $this->mailTenant('Acme', 'mail.example.com', 'one');
+        $store = (string) $this->db->value('SELECT store_id FROM mailboxes WHERE tenant_id = ? AND address = ?', [$tenant->id, 'one@mail.example.com']);
+        $this->ingest([
+            self::event(self::CONN . '.1', 1, '2026-12-06T12:00:01Z', 'rcpt', ['code' => 250], 'abc123@mail.example.com'),
+            self::event(self::CONN . '.1', 1 << 20, '2026-12-06T12:00:02Z', 'stored', ['mailbox' => $store, 'folder' => 'INBOX', 'uid' => 1, 'blob_size' => 2100, 'verdict' => 'accept', 'via' => 'catch_all'], tenant: (string) $tenant->publicId),
+        ]);
+        $owner = $this->signIn($this->member($tenant, 'owner'));
+        $page = $this->dom($this->browser($owner, 'GET', "/tenants/{$tenant->publicId}/mail-traces/" . self::CONN . '.1'));
+        self::assertSame(["In INBOX, 2100 bytes, through the domain's catch-all"], $this->texts($page, '//li[@data-event="stored"]//*[@data-says]'));
+        $raw = json_decode((string) $page->query('//li[@data-event="stored"]//*[@data-raw]')->item(0)?->textContent, true);
+        self::assertSame('catch_all', $raw['via'] ?? null);
+        self::assertSame('In INBOX, 2100 bytes', MailTracePages::describe('stored', ['folder' => 'INBOX', 'blob_size' => 2100], null));
+    }
+
     public function testFuzzedSearchesNeverFail(): void
     {
         $tenant = $this->mailTenant('Acme', 'mail.example.com', 'one');
@@ -244,7 +316,7 @@ final class MailTracePagesTest extends AppTestCase
             self::assertStringNotContainsString('<b>x</b>', $page->body);
         }
         // and the trace page reads whatever data an event carries without failing
-        foreach ([[], ['signatures' => 'x'], ['signatures' => [1, null, ['result' => ['deep']]]], ['rules' => [['rule' => ['x']], 'y']], ['score' => ['1']], ['code' => 1.5], ['results' => [[]]]] as $data) {
+        foreach ([[], ['signatures' => 'x'], ['signatures' => [1, null, ['result' => ['deep']]]], ['rules' => [['rule' => ['x']], 'y']], ['score' => ['1']], ['code' => 1.5], ['results' => [[]]], ['zones' => 'x', 'result' => ['pass']], ['zones' => [1, null, ['zone' => ['x'], 'codes' => 'y']], 'matches_rdns' => 'yes']] as $data) {
             foreach (array_keys(MailTracePages::EVENT_LABELS) as $event) {
                 MailTracePages::view(['trace_id' => 'x', 'events' => [['trace_id' => 'x.1', 'event' => $event, 'at' => '2026-12-06T12:00:00.000000Z', 'address' => null, 'data' => $data]]], '/m');
                 self::assertIsString(MailTracePages::describe($event, $data, null));

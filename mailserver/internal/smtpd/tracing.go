@@ -75,20 +75,32 @@ func (s *session) traceAuth(mech, result string, acc Account) {
 // traceRcpt records the reply to the RCPT command being answered, when one is.
 func (s *session) traceRcpt(r Reply) {
 	if s.rcptTrace == nil {
+		s.rcptWhy = ""
 		return
 	}
-	t, address := s.rcptTrace, s.rcptAddress
-	s.rcptTrace, s.rcptAddress = nil, ""
-	t.Add(trace.Rcpt, "", address, replyData(r))
+	t, address, why := s.rcptTrace, s.rcptAddress, s.rcptWhy
+	s.rcptTrace, s.rcptAddress, s.rcptWhy = nil, "", ""
+	data := replyData(r)
+	if why != "" {
+		data["why"] = why
+	}
+	t.Add(trace.Rcpt, "", address, data)
 }
 
 // traceResult records how a message ended: accepted with 250, rejected otherwise.
-func traceResult(t *trace.Trace, r Reply) {
+func traceResult(t *trace.Trace, r Reply) { traceResultWhy(t, r, "") }
+
+// traceResultWhy is traceResult with why a refusal was given, when the reply alone does not say it.
+func traceResultWhy(t *trace.Trace, r Reply, why string) {
 	name := trace.Rejected
 	if r.Code == 250 {
 		name = trace.Accepted
 	}
-	t.Add(name, "", "", replyData(r))
+	data := replyData(r)
+	if why != "" && r.Code != 250 {
+		data["why"] = why
+	}
+	t.Add(name, "", "", data)
 }
 
 func traceDKIM(t *trace.Trace, o *DKIMOutcome) {

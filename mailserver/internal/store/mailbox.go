@@ -33,6 +33,8 @@ type Handle struct {
 	// pool (quota.go), so that a check never takes another mailbox's lock
 	usedBytes    atomic.Int64
 	usedMessages atomic.Int64
+	// inTenant is set once the usage is in the tenant's storage counter (tenant_usage.go, #1550)
+	inTenant atomic.Bool
 	// changes counts every change, for the JMAP states (changes.go)
 	changes changeLog
 	// threads is the thread index, built on first use (threads.go)
@@ -91,6 +93,9 @@ func (s *Store) Open(mb Mailbox) (*Handle, error) {
 		}
 	}
 	h.countUsage()
+	if s.tenantCounter(mb.Tenant).counted.Load() {
+		h.joinTenantLocked() // #1550: a mailbox opened after its tenant's count joins at once
+	}
 	s.handles[mb] = h
 	return h, nil
 }
@@ -567,9 +572,9 @@ func (h *Handle) deleteFolder(id string, onlyEmpty bool) error {
 			if !inUse[m.Blob] {
 				h.removeBlob(m.Blob)
 			}
-			h.usedBytes.Add(-m.Size)
+			h.addUsage(-m.Size, 0)
 		}
-		h.usedMessages.Add(-int64(len(f.msgs)))
+		h.addUsage(0, -int64(len(f.msgs)))
 		h.noteRemoved(f.msgs, id, inUse)
 	} else {
 		// the folder's messages are not known, so neither are their changes: clients fetch again
@@ -666,6 +671,9 @@ func (h *Handle) Status(id string) (Status, error) {
 
 // Messages returns a copy of a folder's messages, by UID.
 func (h *Handle) Messages(id string) ([]Message, error) {
+	if h.s.gone(h.mb) {
+		return nil, ErrGone
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f, err := h.folder(id)
@@ -762,6 +770,9 @@ func (h *Handle) appendWithin(q Quota, f *folder, blob string, size int64, date 
 		date = h.s.now()
 	}
 	if !h.fits(q, size) {
+		if !h.withinTenant(Quota{Bytes: q.TenantBytes, Messages: q.TenantMessages}, size, 1) {
+			return Message{}, ErrTenantStorageFull // #1550: also an ErrOverQuota
+		}
 		return Message{}, ErrOverQuota
 	}
 	threads := h.threadsLocked() // before the record: the index must not hold the message yet
@@ -783,8 +794,7 @@ func (h *Handle) appendWithin(q Quota, f *folder, blob string, size int64, date 
 		return Message{}, err
 	}
 	m = f.msgs[len(f.msgs)-1]
-	h.usedBytes.Add(m.Size)
-	h.usedMessages.Add(1)
+	h.addUsage(m.Size, 1)
 	h.noteAdded(m, f.id)
 	h.maybeSnapshot(f)
 	return m, nil
@@ -1018,8 +1028,7 @@ func (h *Handle) Expunge(id string, uids []uint32) ([]uint32, error) {
 			return nil, err
 		}
 	}
-	h.usedBytes.Add(-freed)
-	h.usedMessages.Add(-int64(len(done)))
+	h.addUsage(-freed, -int64(len(done)))
 	inUse := h.blobsInUse(blobs) // a file shared after a move that a crash cut short (move.go)
 	for _, b := range blobs {
 		if !inUse[b] {

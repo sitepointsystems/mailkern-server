@@ -93,6 +93,13 @@ final class NoticeRepository
         return array_map(static fn (array $r): Notice => Notice::fromRow($r), $this->db->rows("SELECT * FROM notices WHERE tenant_id = ? AND subject_type = ? AND subject_public_id = ? AND state = 'open'", [$tenantId, $subjectType, $subjectPublicId]));
     }
 
+    /** The tenant's newest notice of $kind, in any state (#1550: a storage crossing's notice). */
+    public function newestOf(int $tenantId, string $kind): ?Notice
+    {
+        $row = $this->db->row('SELECT * FROM notices WHERE tenant_id = ? AND kind = ? ORDER BY id DESC LIMIT 1 FOR UPDATE', [$tenantId, $kind]);
+        return $row === null ? null : Notice::fromRow($row);
+    }
+
     public function recordEmail(int $id, string $state, string $note): void
     {
         $this->db->execute('UPDATE notices SET email_state = ?, email_note = ?, updated_at = ? WHERE id = ?', [$state, mb_substr($note, 0, 255), $this->db->now(), $id]);

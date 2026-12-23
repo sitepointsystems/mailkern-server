@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsbl"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/scan"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spam"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
@@ -58,6 +60,9 @@ type Server struct {
 	scanner    scan.Scanner     // port 25 with spam (V3) and submission (V4) (SetScan); nil scans nothing
 	tracer     trace.Recorder   // the mail trace (SetTrace, M1.12); nil records nothing
 	delegation Delegation       // submission only (SetDelegation, M8.2d): sending as another mailbox
+	rdns       *rdns.Checker    // port 25 only (SetRDNS, #1554); nil looks nothing up
+	rdnsPolicy RDNSPolicy
+	dnsbl      *dnsbl.Checker // port 25 only (SetDNSBL, #1554); nil asks no list
 
 	mu     sync.Mutex
 	active map[*session]struct{}

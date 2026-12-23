@@ -140,6 +140,9 @@ type Mailbox struct {
 	// Spam is the tenant's spam policy (M1.11 part 2): the thresholds its recipients' mail is judged by. A control
 	// plane that does not send one yet gives spam.DefaultThresholds.
 	Spam spam.Thresholds
+	// SubjectTag is the text put in front of the Subject of a copy whose verdict is tag (#1555), such as [SPAM]; empty
+	// when the tenant does not tag, and from a control plane that does not send it yet.
+	SubjectTag string
 	// Virus is the tenant's virus policy for received mail (V3). A control plane that does not send one yet is read as
 	// scanning off, so an mk-mail newer than its control plane changes nothing.
 	Virus scan.Policy
@@ -151,6 +154,32 @@ type Mailbox struct {
 	// Aliases are the mailbox's live aliases, lower case (M5.2b): the other addresses it may send as, on submission
 	// and as JMAP identities. None from a control plane before it.
 	Aliases []string
+	// QuarantineCapBytes is the tenant's quarantine cap (#1549); 0 is no cap (a control plane before it). Above 1.5
+	// times it, mk-mail's backstop files a spam copy into Junk and refuses a virus copy (QuarantineBackstop).
+	QuarantineCapBytes int64
+	// TenantStorage is the tenant's cap on all the mail in its mailboxes (#1550); zero fields are no cap (a control
+	// plane before it). A message must fit the mailbox's own quota and this cap (store.TenantUsage).
+	TenantStorage store.Quota
+	// SendLimitHour is the mailbox's own hourly send limit (#1553), 0 for none and from a control plane before it: the
+	// outbound spool's local cap while the control plane is away uses the lower of it and its own.
+	SendLimitHour int
+	// MailboxAddress is the mailbox's own address (#1695): Address itself, except in an answer about an alias or a
+	// catch-all, where Address is the one asked for. The delivery writes it into Delivered-To. Address from a control
+	// plane before it.
+	MailboxAddress string
+	// Via is how the answer about Address was found (#1695): ViaMailbox, ViaAlias or ViaCatchAll; ViaMailbox from a
+	// control plane before it.
+	Via string
+	// ForwardTo is the one outside address the mailbox's mail is also sent to (#1754), its domain in lower case; empty
+	// for none. The control plane leaves it out while the domain is not on the operators' list.
+	ForwardTo string
+}
+
+// QuarantineBackstop is the held total at which mk-mail stops holding copies for the tenant (#1549, K3): 1.5 times the
+// cap; 0 when there is no cap. The control plane evicts the oldest copies above the cap itself, so mk-mail only
+// reaches this while it is away or behind.
+func (m Mailbox) QuarantineBackstop() int64 {
+	return m.QuarantineCapBytes + m.QuarantineCapBytes/2
 }
 
 // MaxAliases is the most aliases a mailbox answer may name (MailRules::MAX_ALIASES in the control plane).
@@ -204,6 +233,9 @@ type Client struct {
 	domains    *cache[Domain]
 	dkim       *cache[[]dkim.Key]
 	principals *cache[*PrincipalSet]
+
+	// seen are the domains the control plane last said are ours, and when (#1553, localseen.go)
+	seen seenDomains
 }
 
 // New checks the configuration and makes the client. Errors never show the token.
@@ -256,9 +288,9 @@ func New(cfg Config) (*Client, error) {
 		},
 		now:        time.Now,
 		authKey:    key,
-		auth:       newCache[Mailbox](MaxEntries),
-		recipients: newCache[Mailbox](MaxEntries),
-		domains:    newCache[Domain](MaxEntries),
+		auth:       newTaggedCache(MaxEntries, mailboxTags(false)),
+		recipients: newTaggedCache(MaxEntries, mailboxTags(true)),
+		domains:    newTaggedCache(MaxEntries, domainTags),
 		dkim:       newCache[[]dkim.Key](MaxEntries),
 		principals: newCache[*PrincipalSet](maxPrincipalTenants),
 	}, nil
@@ -280,6 +312,20 @@ func (c *Client) Recipient(ctx context.Context, address string) (Mailbox, error)
 	if e, ok := c.recipients.get(address); ok && now.Sub(e.at) < e.fresh {
 		return e.val, e.err
 	}
+	m, err := c.RecipientNow(ctx, address)
+	if err != nil && !errors.Is(err, ErrNotLocal) && !errors.Is(err, ErrUnknownRecipient) {
+		if e, ok := c.recipients.get(address); ok && e.err == nil && now.Sub(e.at) < staleMax {
+			return e.val, nil // the control plane is down: a mailbox seen in the last hour still gets its mail
+		}
+	}
+	return m, err
+}
+
+// RecipientNow is Recipient without the kept answers: the control plane is asked, and when it does not answer that is
+// an error, never an older answer. The check before each try of a forward (#1755) needs that.
+func (c *Client) RecipientNow(ctx context.Context, address string) (Mailbox, error) {
+	address = strings.ToLower(address)
+	now := c.now()
 	if len(address) > maxAddress || !strings.Contains(address, "@") {
 		return Mailbox{}, ErrNotLocal
 	}
@@ -298,11 +344,13 @@ func (c *Client) Recipient(ctx context.Context, address string) (Mailbox, error)
 	switch {
 	case err == nil:
 		c.recipients.put(address, entry[Mailbox]{val: m, at: now, fresh: recipientFresh})
+		c.seen.mark(domainOf(address), now)
 	case errors.Is(err, ErrNotLocal) || errors.Is(err, ErrUnknownRecipient):
 		c.recipients.put(address, entry[Mailbox]{err: err, at: now, fresh: negativeFresh})
-	default:
-		if e, ok := c.recipients.get(address); ok && e.err == nil && now.Sub(e.at) < staleMax {
-			return e.val, nil // the control plane is down: a mailbox seen in the last hour still gets its mail
+		if errors.Is(err, ErrUnknownRecipient) {
+			c.seen.mark(domainOf(address), now)
+		} else {
+			c.seen.forget(domainOf(address))
 		}
 	}
 	return m, err
@@ -330,8 +378,10 @@ func (c *Client) Domain(ctx context.Context, name string) (Domain, error) {
 	switch {
 	case err == nil:
 		c.domains.put(name, entry[Domain]{val: d, at: now, fresh: domainFresh})
+		c.seen.mark(name, now)
 	case errors.Is(err, ErrNotLocal):
 		c.domains.put(name, entry[Domain]{err: err, at: now, fresh: negativeFresh})
+		c.seen.forget(name)
 	default:
 		if e, ok := c.domains.get(name); ok && e.err == nil && now.Sub(e.at) < staleMax {
 			return e.val, nil
@@ -398,6 +448,7 @@ func (c *Client) login(ctx context.Context, username, password, protocol, remote
 	switch {
 	case err == nil:
 		c.auth.put(key, entry[Mailbox]{val: m, at: now})
+		c.seen.mark(strings.ToLower(domainOf(m.Address)), now) // a mailbox's own domain is ours (an API key's answer has no address)
 	case errors.Is(err, ErrBadLogin) || errors.As(err, &refused):
 		c.auth.drop(key)
 	default:
@@ -554,6 +605,8 @@ type wireMailbox struct {
 	AcceptsMail *bool    `json:"accepts_mail"`
 	// SpamPolicy holds tag, quarantine and reject in tenths of a point, each null when off; all three are required.
 	SpamPolicy map[string]*int `json:"spam_policy"`
+	// SubjectTag is the tenant's subject tag (#1555), null when off; absent from a control plane before it: none.
+	SubjectTag *string `json:"subject_tag"`
 	// VirusPolicy is the tenant's virus policy (V3); absent from a control plane before it: scanning off.
 	VirusPolicy *wireVirus `json:"virus_policy"`
 	// SenderRules are the allow and block lists of the mailbox and its tenant (M1.11 part 3); absent from a control
@@ -561,7 +614,46 @@ type wireMailbox struct {
 	SenderRules *wireRules `json:"sender_rules"`
 	// Aliases are the mailbox's live aliases (M5.2b); absent from a control plane before it: none.
 	Aliases []string `json:"aliases"`
+	// SendLimitHour is the mailbox's own hourly send limit (#1553), null for none; absent from a control plane before it.
+	SendLimitHour *int `json:"send_limit_hour"`
+	// QuarantineCapBytes is the tenant's quarantine cap (#1549); absent from a control plane before it: no cap.
+	QuarantineCapBytes *int64 `json:"quarantine_cap_bytes"`
+	// TenantStorage is the tenant's cap on all the mail in its mailboxes (#1550); absent from a control plane before
+	// it, or 0: no cap.
+	TenantStorage *struct {
+		Bytes    int64 `json:"bytes"`
+		Messages int64 `json:"messages"`
+	} `json:"tenant_storage"`
+	// MailboxAddress is the mailbox's own address (#1695); absent from a control plane before it: the address.
+	MailboxAddress *string `json:"mailbox_address"`
+	// Via is how the answer was found (#1695): mailbox, alias or catch_all; absent from a control plane before it:
+	// mailbox.
+	Via *string `json:"via"`
+	// ForwardTo is the outside address its mail is also sent to (#1754); absent for none.
+	ForwardTo *string `json:"forward_to"`
 }
+
+// How a recipient answer was found (#1695): the mailbox's own address, one of its aliases, or its mail domain's
+// catch-all.
+const (
+	ViaMailbox  = "mailbox"
+	ViaAlias    = "alias"
+	ViaCatchAll = "catch_all"
+)
+
+// The largest tenant storage cap (#1550, Tenant::STORAGE_CAP_BYTES_MAX and _MESSAGES_MAX in the control plane).
+const (
+	maxStorageCapBytes    = 1 << 50
+	maxStorageCapMessages = 1_000_000_000
+	// maxSendLimitHour is the largest hourly send limit (SendLimits in the control plane, #1553).
+	maxSendLimitHour = 10_000
+)
+
+// The range of a tenant's quarantine cap (#1549, Tenant::QUARANTINE_CAP_MIN and _MAX in the control plane).
+const (
+	minQuarantineCap = 1 << 20
+	maxQuarantineCap = 1 << 40
+)
 
 // checkAliases checks an aliases answer: at most MaxAliases distinct lower-case addresses local@domain.
 func checkAliases(aliases []string) error {
@@ -750,11 +842,69 @@ func DecodeMailbox(data []byte) (Mailbox, error) {
 	if err := checkAliases(w.Aliases); err != nil {
 		return Mailbox{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	var quarantineCap int64
+	if w.QuarantineCapBytes != nil {
+		if *w.QuarantineCapBytes < minQuarantineCap || *w.QuarantineCapBytes > maxQuarantineCap {
+			return Mailbox{}, fmt.Errorf("%w: a quarantine cap out of range", ErrUnavailable)
+		}
+		quarantineCap = *w.QuarantineCapBytes
+	}
+	sendLimit := 0
+	if w.SendLimitHour != nil {
+		if *w.SendLimitHour < 1 || *w.SendLimitHour > maxSendLimitHour {
+			return Mailbox{}, fmt.Errorf("%w: a send limit out of range", ErrUnavailable)
+		}
+		sendLimit = *w.SendLimitHour
+	}
+	var storageCap store.Quota
+	if w.TenantStorage != nil {
+		if w.TenantStorage.Bytes < 0 || w.TenantStorage.Bytes > maxStorageCapBytes || w.TenantStorage.Messages < 0 || w.TenantStorage.Messages > maxStorageCapMessages {
+			return Mailbox{}, fmt.Errorf("%w: a tenant storage cap out of range", ErrUnavailable)
+		}
+		storageCap = store.Quota{Bytes: w.TenantStorage.Bytes, Messages: int(w.TenantStorage.Messages)}
+	}
+	tag := ""
+	if w.SubjectTag != nil {
+		if !spam.ValidSubjectTag(*w.SubjectTag) {
+			return Mailbox{}, fmt.Errorf("%w: a bad subject tag", ErrUnavailable)
+		}
+		tag = *w.SubjectTag
+	}
+	own := w.Address
+	if w.MailboxAddress != nil {
+		l, d, ok := strings.Cut(*w.MailboxAddress, "@")
+		if !ok || l == "" || d == "" || strings.Contains(d, "@") || len(*w.MailboxAddress) > maxAddress ||
+			*w.MailboxAddress != strings.ToLower(*w.MailboxAddress) || !printable(*w.MailboxAddress) || strings.ContainsAny(*w.MailboxAddress, " \t") {
+			return Mailbox{}, fmt.Errorf("%w: a bad mailbox address", ErrUnavailable)
+		}
+		own = *w.MailboxAddress
+	}
+	via := ViaMailbox
+	if w.Via != nil {
+		switch *w.Via {
+		case ViaMailbox, ViaAlias, ViaCatchAll:
+			via = *w.Via
+		default:
+			return Mailbox{}, fmt.Errorf("%w: an unknown via", ErrUnavailable)
+		}
+	}
+	forward := ""
+	if w.ForwardTo != nil {
+		// The local part keeps its case; only the domain is in lower case.
+		l, d, ok := strings.Cut(*w.ForwardTo, "@")
+		if !ok || l == "" || d == "" || strings.Contains(d, "@") || d != strings.ToLower(d) || len(*w.ForwardTo) > maxAddress ||
+			!printable(*w.ForwardTo) || strings.ContainsAny(*w.ForwardTo, " \t") {
+			return Mailbox{}, fmt.Errorf("%w: a bad forward address", ErrUnavailable)
+		}
+		forward = *w.ForwardTo
+	}
 	return Mailbox{
 		Address: w.Address, TenantID: w.TenantID, MailboxID: w.MailboxID, Store: mb,
 		Quota:     store.Quota{Bytes: w.Quota.Bytes, Messages: w.Quota.Messages},
 		Protocols: protocols, Paused: w.State == "paused", AcceptsMail: *w.AcceptsMail,
-		Spam: policy, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases,
+		Spam: policy, SubjectTag: tag, Virus: virus, VirusSent: sent, Lists: lists, Aliases: w.Aliases,
+		QuarantineCapBytes: quarantineCap, TenantStorage: storageCap, SendLimitHour: sendLimit,
+		MailboxAddress: own, Via: via, ForwardTo: forward,
 	}, nil
 }
 

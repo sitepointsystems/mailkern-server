@@ -67,8 +67,10 @@ paths:
       operationId: internalRecipient
       summary: Look up a recipient
       description: |
-        Is the address a mailbox here? 200 with the mailbox. 404 with code `unknown_recipient` when the domain is
-        local but has no such mailbox (SMTP 550 5.1.1), `not_local` when the domain is not ours or does not take
+        Is the address a mailbox here? 200 with the mailbox at it, else the one an alias at it delivers into, else the
+        domain's catch-all (#1704); `via` says which. The address of a deleted mailbox that can still be restored, and
+        its aliases, are not caught. 404 with code `unknown_recipient` when the domain is
+        local but none of these takes the address (SMTP 550 5.1.1), `not_local` when the domain is not ours or does not take
         inbound mail. `accepts_mail` false (a suspended tenant): mk-mail answers 451 so the sender retries.
       x-mailkern-access: service
       parameters:
@@ -147,6 +149,71 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Retention' }
         '404': { $ref: '#/components/responses/Problem' }
+  /internal/v1/store-ids/{store_tenant}:
+    get:
+      operationId: internalStoreTenantKnown
+      summary: Whether the control plane still knows a tenant's mail store id
+      description: |
+        Work item #1570 (plan #1546): mk-mail asks before it erases a tenant's mail, and its daily sweep of leftovers
+        (#1573) before it erases what is left of one. `known` while any tenant, live or soft-deleted, has the store
+        id; then mk-mail erases nothing under it. `unknown` only once no row has it. An id not in its form is
+        `known`. Nothing here is logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, maxLength: 36 } }
+      responses:
+        '200':
+          description: Known or unknown.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreIdState' }
+  /internal/v1/store-ids/{store_tenant}/{store_mailbox}:
+    get:
+      operationId: internalStoreMailboxKnown
+      summary: Whether the control plane still knows a mailbox's store id
+      description: |
+        Work item #1570 (plan #1546): mk-mail asks before it erases a mailbox's mail, and its daily sweep of leftovers
+        (#1573) before it erases what is left of one. `known` while any mailbox, shared mailbox or linked account,
+        live or soft-deleted, has the store id; `unknown` only once no row has it. An id not in its form is `known`.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, maxLength: 36 } }
+        - { name: store_mailbox, in: path, required: true, schema: { type: string, maxLength: 36 } }
+      responses:
+        '200':
+          description: Known or unknown.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreIdState' }
+  /internal/v1/stores/{store_tenant}/mailboxes/{store_mailbox}/credentials:
+    get:
+      operationId: internalMailboxCredentials
+      summary: What a mailbox's logins are now
+      description: |
+        Work item #1548, slice S5: after a `mailbox.credentials` change in the feed, mk-mail asks this to know which
+        open sessions to end: one that logged in before `password_changed_at`, or with an app password whose selector
+        (its first group, kept in clear) is no longer in `app_passwords`. Never a hash. 404 `unknown_mailbox` for a
+        mailbox that is not live in a live tenant (mk-mail then ends its sessions). Nothing here is logged.
+      x-mailkern-access: service
+      parameters:
+        - { name: store_tenant, in: path, required: true, schema: { type: string, maxLength: 36 } }
+        - { name: store_mailbox, in: path, required: true, schema: { type: string, maxLength: 36 } }
+      responses:
+        '200':
+          description: When the password changed, and the app passwords' selectors.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [password_changed_at, app_passwords]
+                properties:
+                  password_changed_at: { type: string, format: date-time }
+                  app_passwords:
+                    type: array
+                    maxItems: 1000
+                    items: { type: string, pattern: '^[A-HJ-NP-Za-km-z2-9]{4}$' }
+        '404': { $ref: '#/components/responses/Problem' }
   /internal/v1/domains/{domain}:
     get:
       operationId: internalDomain
@@ -217,7 +284,9 @@ paths:
       parameters:
         - { name: Mailkern-Account, in: header, required: false, schema: { type: string, maxLength: 254 }, description: 'The address of the mailbox that logged in. Exactly one of this and Mailkern-Api-Key.' }
         - { name: Mailkern-Api-Key, in: header, required: false, schema: { type: string, maxLength: 64 }, description: 'M2.8: the public id of the API key that logged in. It must still be live and hold smtp:send (403 sender_not_allowed otherwise); the message then goes through smtp.submit''s path, which checks the sender''s domain against the tenant''s sending domains and the key''s.' }
-        - { name: Mailkern-Mail-From, in: header, required: true, schema: { type: string, maxLength: 254 }, description: 'MAIL FROM: the mailbox''s own address or one of its live aliases (M5.2b; the message is then sent from the alias''s domain), or for a key an address on a domain it may use.' }
+        - { name: Mailkern-Mail-From, in: header, required: true, schema: { type: string, maxLength: 254 }, description: 'MAIL FROM: the mailbox''s own address or one of its live aliases (M5.2b; the message is then sent from the alias''s domain), or for a key an address on a domain it may use. Empty for a bounce (Mailkern-Bounce), and only then.' }
+        - { name: Mailkern-Bounce, in: header, required: false, schema: { type: string, enum: ['1'] }, description: '#1547: the message is a delivery status notification mk-mail wrote for mail that waited past its deadline in its inbound spool (a mailbox stayed full for 3 days, or the address is gone). Mailkern-Account is that mailbox and Mailkern-Mail-From is empty (400 otherwise). It goes out through the mailbox''s tenant from MAILER-DAEMON at the mailbox''s mail domain, recorded as the system''s (so a bounce of it makes no mailbox report). The mailbox may be paused and need not use SMTP; its send limits are neither asked nor counted. The tenant must be live (403 sender_not_allowed), and its sending policy, verified domain and suppressions apply as for any message. The envelope sender is the sending service''s own Return-Path, not <>.' }
+        - { name: Mailkern-Spooled-At, in: header, required: false, schema: { type: string, format: date-time, maxLength: 32 }, description: '#1553: the message waited in mk-mail''s outbound spool while this call did not answer, and this is when the mailbox submitted it (RFC 3339, UTC). The ledger''s submitted time and the audit record it; every rule is checked as for any message, and a repeat of the trace id stores nothing new. Not a time, or more than 7 days old or 5 minutes ahead: 422 invalid_spooled_at.' }
         - { name: Mailkern-Sent-As, in: header, required: false, schema: { type: string, maxLength: 254 }, description: 'M8.2d: the message is sent as or on behalf of another mailbox, whose address this is, equal to Mailkern-Mail-From. mk-mail checked the right (a shared mailbox''s member, or "p" on the mailbox''s Inbox); here it must be a live mailbox of the sender''s own tenant other than the sender, taking mail. It is then sent from that address with the sender''s limits and recorded as the sender''s. Otherwise 403 sender_not_owned, as for an address the mailbox does not own.' }
         - { name: Mailkern-Rcpt-To, in: header, required: true, schema: { type: string, maxLength: 13000 }, description: 'The recipients on other domains, separated by commas, at most 50.' }
         - { name: Mailkern-Trace-Id, in: header, required: true, schema: { type: string, pattern: '^tr_[A-Z2-7]{26}\.[1-9][0-9]{0,6}$' }, description: The message's trace id. }
@@ -351,6 +420,11 @@ paths:
                 username: { type: string, minLength: 1, maxLength: 254 }
                 password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
                 remote_ip: { type: string, maxLength: 45 }
+                platform:
+                  type: string
+                  pattern: '^[a-z][a-z0-9-]{0,15}$'
+                  description: '#1648. The platform of the client''s `MailkernApp/<platform>` user agent marker; with it the session is a device session, which time never ends.'
+                device_name: { type: string, maxLength: 100, description: '#1648. What the app calls the device; only with platform.' }
       responses:
         '201':
           description: Signed in.
@@ -369,14 +443,25 @@ paths:
       summary: The live session of a browser's token and its mailbox
       description: |
         #687. mk-mail checks a cookie's token and caches the answer for at most 60 seconds. 401 when the session is
-        unknown or ended (12 hours idle, 14 days old, signed out, the password changed, the mailbox deleted); 403 with
-        the login's codes while the mailbox may not log in (the session stays).
+        unknown or ended (a browser session 12 hours idle or 14 days old; any session signed out, the password changed,
+        the mailbox deleted); 403 with the login's codes while the mailbox may not log in (the session stays). #1648: a
+        device session never ends by time. #1774: a check never changes a session's kind or its end; only a sign-in with
+        the password makes a device session.
       x-mailkern-access: service
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/WebToken' }
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                platform:
+                  type: string
+                  pattern: '^[a-z][a-z0-9-]{0,15}$'
+                  description: '#1774. Accepted and ignored: an mk-mail from before #1774 sends it, a newer one does not.'
       responses:
         '200':
           description: The session is live.
@@ -479,7 +564,9 @@ paths:
       summary: Make an app password for the session's mailbox
       description: |
         #687. As `mailbox_app_passwords.create` in the public API: a name of 1 to 100 characters, at most 10 a mailbox
-        (409 `limit_reached`). The password is in this answer only.
+        (409 `limit_reached`). The password is in this answer only. The current password is asked again before anything is
+        made (#1778): 422 with `/current_password` `wrong` when it is not the mailbox's own password, also for an app
+        password (mk-mail counts that as a failed login).
       x-mailkern-access: service
       requestBody:
         required: true
@@ -488,9 +575,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [token, name]
+              required: [token, current_password, name]
               properties:
                 token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                current_password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
                 name: { type: string, minLength: 1, maxLength: 400 }
       responses:
         '201':
@@ -537,6 +625,65 @@ paths:
         '413': { $ref: '#/components/responses/Problem' }
         '415': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/list:
+    post:
+      operationId: internalWebSessions
+      summary: The signed-in devices and browsers of the session's mailbox
+      description: |
+        #1648. The live sessions of the mailbox: devices first, each by last use, then browser sessions. The token's own
+        session is `current`. Never a token or its hash.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebToken' }
+      responses:
+        '200':
+          description: The list.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [sessions]
+                properties:
+                  sessions: { type: array, maxItems: 40, items: { $ref: '#/components/schemas/WebSessionListed' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/web-sessions/end:
+    post:
+      operationId: internalWebSessionEnd
+      summary: Sign one session of the session's mailbox out
+      description: |
+        #1648. For "Sign out" next to a device in the webmail's list: another device, a browser, or this session itself.
+        404 `not_found` for an id that is not one of this mailbox's live sessions. mk-mail forgets the session at once
+        when it is its own; another mk-mail lets it go within its one-minute cache.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, id]
+              properties:
+                token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                id: { type: string, minLength: 1, maxLength: 40 }
+      responses:
+        '204': { description: Signed out. }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /internal/v1/mailbox-imports:
     get:
       operationId: internalImportQueue
@@ -557,10 +704,16 @@ paths:
 
         `brings` is what the import brings (#1147): always `mail`, and `contacts` for a Microsoft 365 import that
         brings the account's contacts into its address books too (its sign-in must hold `Contacts.Read`). Null or left
-        out: the mail only. mk-mail understands it from #1147 S1 on; the control plane sends it from S4 on. `archive`
+        out: the mail only. mk-mail understands it from #1147 S1 on; the control plane sends it from S4 on, only for
+        an import created with `contacts` in its `brings`, whose sign-in asked `Contacts.Read`. `calendar` (#1697) is
+        the same for the person's own calendars and `Calendars.Read`: sent from #1697 S4 on, only for an import created
+        with it, so an mk-mail that asks that permission (S4) goes out first or together with it. `notes` (#1697) is
+        the same for Outlook's sticky notes and `ShortNotes.Read`; while they are brought, a top mail folder called
+        Notes is left out of the mail. An mk-mail from before it refuses the whole answer while an import with it is
+        listed, so mk-mail goes out first or together with the control plane. `archive`
         is a Microsoft 365 import that reads the Online Archive too (#1116, #1117; a Microsoft preview, its sign-in
-        asked `User.Read.All`): the control plane sends `["mail", "archive"]` only for an import whose owner ticked it,
-        and nothing for any other.
+        asked `User.Read.All`): the control plane adds it only for an import whose owner ticked it. An import of the
+        mail alone is sent without `brings`.
       x-mailkern-access: service
       responses:
         '200':
@@ -752,7 +905,7 @@ paths:
                   capability:
                     type: [object, 'null']
                     additionalProperties: false
-                    required: [model, provider, statement, maxChars, maxInstructionChars, styles, languages, settings]
+                    required: [model, provider, statement, maxChars, maxInstructionChars, translateSegments, maxSegments, styles, languages, settings]
                     properties:
                       model: { type: string }
                       provider: { type: string }
@@ -768,6 +921,8 @@ paths:
                           draftReply: { type: integer }
                           suggestSubject: { type: integer }
                       maxInstructionChars: { type: integer }
+                      translateSegments: { type: boolean, description: "#1671: Ai/translate takes segments instead of text" }
+                      maxSegments: { type: integer, minimum: 1, description: "#1671: the most segments one Ai/translate takes" }
                       styles: { type: array, items: { type: string } }
                       languages: { type: array, items: { type: string } }
                       settings: { $ref: '#/components/schemas/AiSettings' }
@@ -786,8 +941,12 @@ paths:
         (checked as for `internalAiCapability`; anything else is 403 `may_not_use_ai`). mk-mail has checked the
         accountId and, for `Ai/summarize` and `Ai/draftReply`, built `text` itself from messages the session may read,
         so the arguments are always text:
-        - `Ai/translate`: `text`, `toLanguage` (BCP 47);
-        - `Ai/rewrite`: `text`, `style` (shorter, friendlier, formal or fix);
+        - `Ai/translate`: `text` or `segments` (#1671: a list of up to `maxSegments` non-empty strings, their
+          characters together within `maxChars.translate`; never both, `invalidArguments`), and `toLanguage` (BCP 47).
+          With segments the response has `segments`, as many and in the same order, each plain text, and no `text`;
+          an answer of the model of another shape is `providerUnavailable`;
+        - `Ai/rewrite`: `text`, `style` (shorter, professional, legal, casual, friendly or fix; #1675: the older
+          friendlier and formal are still taken);
         - `Ai/summarize`: `text`;
         - `Ai/draftReply`: `text` (the message replied to), `instruction`;
         - `Ai/suggestSubject`: `text`;
@@ -838,6 +997,7 @@ paths:
                       model: { type: string }
                       text: { type: [string, 'null'] }
                       detectedLanguage: { type: [string, 'null'] }
+                      segments: { type: array, items: { type: string } }
                       subjects: { type: array, items: { type: string } }
                       charsIn: { type: integer }
                       charsOut: { type: integer }
@@ -852,6 +1012,67 @@ paths:
                       description: { type: string }
                       properties: { type: array, items: { type: string } }
                       retryAfter: { type: integer, minimum: 1 }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/calendar-copy-rules/jmap:
+    post:
+      operationId: internalCalendarCopyRulesCall
+      summary: A calendar copy rules method of a mailbox's own JMAP session
+      description: |
+        Work item #1144, slice S2. mk-mail hands on one call of `CalendarCopyRule/get` (`ids`, null for all) or
+        `CalendarCopyRule/set` (`create`, `update`, `destroy`) by the mailbox that signed in (its address and store ids,
+        which must name the same live mailbox of kind user, active, in an active tenant, with JMAP on; anything else
+        is 403 `may_not_use_calendars`). mk-mail has checked the accountId and leaves it out. A rule over JMAP is
+        `{id, calendarA, calendarB, direction, detail, allDay, state, lastRun, created, updated}`, with the API's
+        values. The answer is the method's response or its method error; a refused change is a SetError in the
+        response (invalidProperties with the properties, notFound, alreadyExists, overQuota, forbidden,
+        serverUnavailable). The mailbox reaches its own rules only.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mailbox, method, arguments]
+              properties:
+                mailbox:
+                  type: object
+                  additionalProperties: false
+                  required: [address, store]
+                  properties:
+                    address: { type: string, minLength: 3, maxLength: 254 }
+                    store:
+                      type: object
+                      additionalProperties: false
+                      required: [tenant, mailbox]
+                      properties:
+                        tenant: { type: string, minLength: 36, maxLength: 36 }
+                        mailbox: { type: string, minLength: 36, maxLength: 36 }
+                method: { type: string, enum: [CalendarCopyRule/get, CalendarCopyRule/set] }
+                arguments: { type: object }
+      responses:
+        '200':
+          description: The method's answer, or its method error.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  response: { type: object }
+                  error:
+                    type: object
+                    required: [type]
+                    properties:
+                      type: { type: string }
+                      description: { type: string }
+                      properties: { type: array, items: { type: string } }
         '400': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
@@ -1344,6 +1565,34 @@ components:
           properties:
             imported: { type: integer, minimum: 0, maximum: 1000000000 }
             left_out: { type: integer, minimum: 0, maximum: 1000000000 }
+        calendar:
+          description: |
+            Sent only for an import that brings the calendars (#1697): the events in the calendars and those left out, a
+            series as one, over every run, from the import's ledger. By name, each only when there are any: `reasons`
+            why events were left out, `lost` what the others lost, `skipped_calendars` the source's calendars not brought.
+          type: object
+          additionalProperties: false
+          required: [imported, left_out]
+          properties:
+            imported: { type: integer, minimum: 0, maximum: 1000000000 }
+            left_out: { type: integer, minimum: 0, maximum: 1000000000 }
+            reasons: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            lost: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            skipped_calendars: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+        notes:
+          description: |
+            Sent only for an import that brings the notes (#1697): the notes stored and those left out, over every run,
+            from the import's ledger. By name, each only when there are any: `reasons` why notes were left out, `lost`
+            what the others lost, `skipped_folders` the source's mail folders left out of the mail for them.
+          type: object
+          additionalProperties: false
+          required: [imported, left_out]
+          properties:
+            imported: { type: integer, minimum: 0, maximum: 1000000000 }
+            left_out: { type: integer, minimum: 0, maximum: 1000000000 }
+            reasons: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            lost: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            skipped_folders: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
         archive_messages:
           description: |
             #1117: the messages, of those in `messages`, that came from the Online Archive, over every run, from the
@@ -1381,7 +1630,7 @@ components:
                 type: [array, 'null']
                 minItems: 1
                 uniqueItems: true
-                items: { type: string, enum: [mail, contacts, archive] }
+                items: { type: string, enum: [mail, contacts, calendar, notes, archive] }
     ImportProgressAnswer:
       type: object
       additionalProperties: false
@@ -1475,11 +1724,27 @@ components:
     WebSessionInfo:
       type: object
       additionalProperties: false
-      required: [id, expires_at, idle_seconds]
+      required: [id, kind, expires_at, idle_seconds]
       properties:
         id: { type: string, maxLength: 40 }
+        kind:
+          type: string
+          enum: [browser, device]
+          description: '#1648. A device session never ends by time: its expires_at is 400 days from now, for the cookie, and so is its idle_seconds.'
         expires_at: { type: string, format: date-time }
         idle_seconds: { type: integer, minimum: 1 }
+    WebSessionListed:
+      type: object
+      additionalProperties: false
+      required: [id, kind, platform, device_name, created_at, last_seen_at, current]
+      properties:
+        id: { type: string, maxLength: 40 }
+        kind: { type: string, enum: [browser, device] }
+        platform: { type: [string, 'null'], maxLength: 16 }
+        device_name: { type: [string, 'null'], maxLength: 100 }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time, description: 'Written at most every 5 minutes.' }
+        current: { type: boolean, description: 'The session of the token asked with.' }
     WebSession:
       type: object
       additionalProperties: false
@@ -1562,8 +1827,17 @@ components:
     Mailbox:
       type: object
       additionalProperties: false
-      required: [address, tenant_id, mailbox_id, store, quota, protocols, state, accepts_mail, spam_policy, virus_policy, sender_rules, aliases]
+      required: [address, tenant_id, mailbox_id, store, quota, protocols, state, accepts_mail, spam_policy, subject_tag, virus_policy, sender_rules, aliases]
       properties:
+        subject_tag:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 32
+          pattern: '^[!-~]([ -~]{0,30}[!-~])?$'
+          description: |
+            #1555: the text mk-mail puts in front of the Subject of a copy whose own verdict is tag, such as [SPAM];
+            null when the tenant does not tag. mk-mail reads an answer without the field (a control plane before it)
+            as none, and refuses one it cannot use.
         aliases:
           type: array
           maxItems: 20
@@ -1613,6 +1887,64 @@ components:
           description: The core protocols (imap, pop3, smtp, jmap, caldav) and those of the extensions (GET /internal/v1/extensions)
         state: { type: string, enum: [active, paused] }
         accepts_mail: { type: boolean }
+        quarantine_cap_bytes:
+          type: integer
+          minimum: 1048576
+          maximum: 1099511627776
+          description: |
+            #1549: the tenant's quarantine cap in bytes (its own, else the platform default, 1 GiB), counted over its
+            held copies, prefix included. The control plane evicts the oldest held copies above it; mk-mail's backstop
+            files a spam copy into Junk instead of holding it once its own count reaches 1.5 times it (a virus copy is
+            never filed into Junk). mk-mail reads an answer without the field (a control plane before it) as no cap.
+            Deploy mk-mail first: an older mk-mail refuses the unknown field.
+        tenant_storage:
+          type: object
+          additionalProperties: false
+          required: [bytes, messages]
+          description: |
+            #1550: the tenant's cap on all the mail in its mailboxes (limits.mail_storage_bytes and
+            mail_storage_messages); 0 for no cap. A message must fit the mailbox's own quota and this cap; at the cap,
+            RCPT gets 452 4.2.2, delivery waits in the spool, IMAP gets OVERQUOTA and JMAP overQuota. mk-mail reads an
+            answer without the field (a control plane before it) as no cap. Deploy mk-mail first.
+          properties:
+            bytes: { type: integer, minimum: 0 }
+            messages: { type: integer, minimum: 0 }
+        send_limit_hour:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          description: |
+            #1553: the mailbox's own hourly send limit (recipients on other domains). While this control plane does not
+            answer, mk-mail keeps the mailbox's sent mail in its outbound spool and caps it at the lower of this and 100
+            recipients an hour. mk-mail reads an answer without the field (a control plane before it) as 100. Deploy
+            mk-mail first: an older mk-mail refuses the unknown field.
+        mailbox_address:
+          type: string
+          minLength: 3
+          maxLength: 254
+          pattern: '^[^@\s]+@[^@\s]+$'
+          description: |
+            #1695: the mailbox's own address, lower case. The same as `address`, except in an answer about an alias or a
+            catch-all, where `address` is the one asked for. mk-mail writes it into the `Delivered-To` header of
+            the stored copy, and the asked address into `X-Original-To`. mk-mail reads an answer without the field (a
+            control plane before it) as `address`. Deploy mk-mail first: an older mk-mail refuses the unknown field.
+        via:
+          type: string
+          enum: [mailbox, alias, catch_all]
+          description: |
+            #1695: how the answer about `address` was found: the mailbox's own address, one of its aliases, or the mail
+            domain's catch-all (#1704). mk-mail reads an
+            answer without the field (a control plane before it) as `mailbox`, and refuses any other value.
+        forward_to:
+          type: string
+          minLength: 3
+          maxLength: 254
+          pattern: '^[^@\s]+@[^@\s]+$'
+          description: |
+            #1754: the one outside address the mailbox's mail is also sent to, its domain in lower case. Only there while
+            that domain is on the operators' list; left out otherwise, and when the mailbox forwards nowhere. An answer
+            about an alias or a catch-all has the mailbox's own. Deploy mk-mail first: an older mk-mail refuses the
+            unknown field, so mail to a forwarding mailbox would wait.
     Changes:
       type: object
       additionalProperties: false
@@ -1680,6 +2012,12 @@ components:
                 uniqueItems: true
                 description: A shared mailbox's live members, sorted; empty for the others.
                 items: { type: string, minLength: 3, maxLength: 254, pattern: '^[^@\s]+@[^@\s]+$' }
+    StoreIdState:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: { type: string, enum: [known, unknown] }
     Retention:
       type: object
       additionalProperties: false

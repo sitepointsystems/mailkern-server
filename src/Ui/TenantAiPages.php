@@ -65,7 +65,6 @@ final class TenantAiPages
         ];
         $cap = $form['monthly_cap_usd'];
         $body = [
-            'model' => $form['model'],
             'monthly_cap_usd' => match (true) {
                 $cap === '' => null, // refused by the service as required, under its field
                 preg_match('/\A\d{1,9}(\.\d{1,2})?\z/', $cap) === 1 => (float) $cap,
@@ -74,6 +73,10 @@ final class TenantAiPages
             'zero_retention' => $form['zero_retention'],
             'region' => $form['region'],
         ];
+        // no model picked yet is not an error (#1679): the key and the rest are kept, and AI assist stays off until one is
+        if ($form['model'] !== '') {
+            $body['model'] = $form['model'];
+        }
         $key = trim($r->formString('key'));
         if ($key !== '') {
             $body['key'] = $key;
@@ -95,6 +98,7 @@ final class TenantAiPages
         $check = $result->body['key_check'];
         $this->pages->notify($ctx, 'ok', match (true) {
             !$result->body['key']['set'] => 'AI assist saved. No OpenRouter key is set, so AI assist stays off for everyone.',
+            $result->body['model'] === null => 'AI assist saved' . ($check === null ? '' : ', and OpenRouter took the key') . '. No model is picked yet, so AI assist stays off for everyone: pick a model to turn it on.',
             $check === null => 'AI assist saved.',
             $check['limit_usd'] === null => 'AI assist saved, and OpenRouter took the key: AI assist is on for everyone in the organisation. The key has no limit of its own at OpenRouter; setting one there too is a second guard.',
             default => 'AI assist saved, and OpenRouter took the key: AI assist is on for everyone in the organisation. OpenRouter says the key has a limit of ' . self::money((float) $check['limit_usd'])
@@ -137,11 +141,17 @@ final class TenantAiPages
         ], array_values((array) $list->body['data'])) : null;
         $chosen = null;
         foreach ($models ?? [] as $m) {
-            if ($m['id'] === $s['model']) {
+            if ($s['model'] !== null && $m['id'] === $s['model']) {
                 $chosen = $m;
             }
         }
-        $provider = $chosen['provider'] ?? (string) $s['provider'];
+        $provider = $chosen['provider'] ?? ($s['provider'] === null ? 'the maker of the model you pick' : (string) $s['provider']);
+        // the picker's options by provider, each provider's models in OpenRouter's order (#1661)
+        $groups = [];
+        foreach ($models ?? [] as $m) {
+            $groups[(string) $m['provider']][] = $m;
+        }
+        uksort($groups, static fn (int|string $a, int|string $b): int => strnatcasecmp((string) $a, (string) $b));
         return $this->pages->page($ctx, 'tenant_ai/index.twig', [
             'title' => 'AI assist of ' . $parent['name'],
             'active_nav' => Pages::tenantNav($ctx, $tenant),
@@ -150,6 +160,8 @@ final class TenantAiPages
             'can_write' => $ctx->can(Scope::TENANT_AI_WRITE, $tenant),
             'settings' => $s,
             'models' => $models,
+            'model_groups' => $groups,
+            'model_ids' => array_column($models ?? [], 'id'),
             'chosen' => $chosen,
             'provider' => $provider,
             'statement' => TenantAiSettings::statement($provider),
@@ -158,7 +170,7 @@ final class TenantAiPages
             'renews' => (new \DateTimeImmutable((string) $s['usage']['renews_on']))->format('j F'),
             'version' => $version ?? $s['version'],
             'form' => $form ?? [
-                'model' => $s['model'],
+                'model' => (string) $s['model'],
                 'monthly_cap_usd' => number_format((float) $s['monthly_cap_usd'], 2, '.', ''),
                 'zero_retention' => $s['zero_retention'],
                 'region' => $s['region'],

@@ -12,13 +12,12 @@ use Mailkern\Jobs\JobHandler;
 use Mailkern\Jobs\JobQueue;
 use Mailkern\Kernel\Clock;
 use Mailkern\MailServer\MailboxWebSessions;
-use Mailkern\Users\PasswordTokenRepository;
 
 /**
  * Deletes completed and cancelled jobs, and scheduler run records, older than the retention period
- * (JOBS_RETENTION_DAYS, default 14). Dead jobs and dead letters are kept for inspection. Also deletes
- * expired set-password links (used ones are deleted when they are used), and ends, with an audit event,
- * every view-as past its time limit (work item #334), and deletes ended browser sessions of mailboxes (#687).
+ * (JOBS_RETENTION_DAYS, default 14). Dead jobs and dead letters are kept for inspection. Also ends, with an audit
+ * event, every view-as past its time limit (work item #334), and deletes ended browser sessions of mailboxes (#687).
+ * (The expired set-password links it deleted went with the links themselves, #1552.)
  */
 final class PruneJobsHandler implements JobHandler
 {
@@ -29,7 +28,6 @@ final class PruneJobsHandler implements JobHandler
         private readonly Connection $db,
         private readonly Clock $clock,
         private readonly int $retentionDays,
-        private readonly PasswordTokenRepository $passwordTokens,
         private readonly ?ViewAs $viewAs = null,
         private readonly ?MailboxWebSessions $webSessions = null,
     ) {
@@ -43,9 +41,8 @@ final class PruneJobsHandler implements JobHandler
         $before = $this->clock->now()->modify("-{$this->retentionDays} days");
         $jobs = $this->queue->pruneFinished($before);
         $runs = $this->db->execute("DELETE FROM scheduler_runs WHERE status <> 'running' AND started_at < ?", [$this->db->format($before)]);
-        $links = $this->passwordTokens->deleteExpired($this->clock->now());
         $viewAs = $this->viewAs?->endExpired() ?? 0;
         $web = $this->webSessions?->deleteEnded() ?? 0;
-        return ['jobs_deleted' => $jobs, 'scheduler_runs_deleted' => $runs, 'set_password_links_deleted' => $links, 'view_as_ended' => $viewAs, 'mailbox_web_sessions_deleted' => $web, 'before' => $before->format(DATE_ATOM)];
+        return ['jobs_deleted' => $jobs, 'scheduler_runs_deleted' => $runs, 'view_as_ended' => $viewAs, 'mailbox_web_sessions_deleted' => $web, 'before' => $before->format(DATE_ATOM)];
     }
 }

@@ -7,11 +7,14 @@
   {{ include('resource/_tenant.twig') }}
   {{ ui.page_header('AI assist', 'Translate, rewrite, summarise, draft a reply and suggest a subject in the webmail and the apps, through OpenRouter with your own OpenRouter account.', null, null) }}
 
-  <section class="card mb-6" aria-labelledby="h-ai" data-tenant-ai data-key-set="{{ settings.key.set ? 'yes' : 'no' }}">
+  <section class="card mb-6" aria-labelledby="h-ai" data-tenant-ai data-key-set="{{ settings.key.set ? 'yes' : 'no' }}" data-on="{{ settings.on ? 'yes' : 'no' }}">
     <div class="card-body">
       <h2 id="h-ai" class="mb-1">AI assist through OpenRouter</h2>
+      {% if settings.model is null %}<p class="alert-warning mb-4 text-sm" role="status" data-model-needed>A model is needed. There is no default: pick one from the list below and save. Until then AI assist stays off, nobody sees an AI button, and nothing is sent to OpenRouter.</p>{% endif %}
       <p class="muted mb-4 text-sm" data-ai-state>
-        {% if settings.key.set %}
+        {% if settings.key.set and settings.model is null %}
+          Off until you pick a model. Your OpenRouter key is set; AI assist turns on for everyone in {{ parent.name }} once a model is picked.
+        {% elseif settings.key.set %}
           On. Everyone in {{ parent.name }} sees the AI buttons, unless they turned AI off for themselves. Your OpenRouter key is what turns it on: remove it to turn AI off for everyone.
         {% else %}
           Off. No OpenRouter key is set: nobody sees an AI button, and nothing is sent to OpenRouter. Add your key to turn it on.
@@ -21,7 +24,7 @@
       <div class="alert-info mb-4 text-sm" data-statement>
         <p>{{ statement }}</p>
         <p class="mt-2"><a class="underline" href="https://openrouter.ai/terms" target="_blank" rel="noopener noreferrer">OpenRouter's terms</a> · <a class="underline" href="https://openrouter.ai/privacy" target="_blank" rel="noopener noreferrer">OpenRouter's privacy policy</a></p>
-        <p class="mt-2 text-xs" data-provider-note>The provider is named from the model ({{ settings.model }}). OpenRouter may serve the same model from another provider; <a class="underline" href="https://openrouter.ai/{{ settings.model }}" target="_blank" rel="noopener noreferrer">OpenRouter's page of the model</a> lists who serves it.</p>
+        {% if settings.model is not null %}<p class="mt-2 text-xs" data-provider-note>The provider is named from the model ({{ settings.model }}). OpenRouter may serve the same model from another provider; <a class="underline" href="https://openrouter.ai/{{ settings.model }}" target="_blank" rel="noopener noreferrer">OpenRouter's page of the model</a> lists who serves it.</p>{% endif %}
       </div>
 
       {% if errors[''] is defined %}<p class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</p>{% endif %}
@@ -29,7 +32,7 @@
       <dl class="mb-4 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-ai-status>
         <div><dt class="muted">Key</dt><dd data-key-state>{% if settings.key.set %}A key is set, since {{ settings.key.set_at|when }}{% if settings.key.set_by %}, by {{ settings.key.set_by }}{% endif %}.{% else %}No key is set.{% endif %}</dd></div>
         <div><dt class="muted">This month</dt><dd data-spent>{{ spent }} of {{ cap }}, {{ settings.usage.actions }} {{ settings.usage.actions == 1 ? 'action' : 'actions' }}. The cap starts again on {{ renews }}.</dd></div>
-        <div><dt class="muted">Model</dt><dd data-model="{{ settings.model }}">{{ chosen ? chosen.label : settings.model }}{% if models is not null and not chosen %} <span class="field-error" data-model-gone>OpenRouter no longer lists this model: pick another.</span>{% endif %}</dd></div>
+        <div><dt class="muted">Model</dt>{% if settings.model is null %}<dd data-model="">None picked yet.</dd>{% else %}<dd data-model="{{ settings.model }}">{{ chosen ? chosen.label : settings.model }}{% if models is not null and not chosen %} <span class="field-error" data-model-gone>OpenRouter no longer lists this model: pick another.</span>{% endif %}</dd>{% endif %}</div>
         {% if settings.status.last_error %}<div><dt class="muted">Needs you</dt><dd data-last-error="{{ settings.status.last_error }}">{{ {'providerKey': 'OpenRouter refused the key on ' ~ settings.status.last_error_at|when ~ '. Replace it below.', 'providerCredits': 'The OpenRouter credits were used up on ' ~ settings.status.last_error_at|when ~ '. Add credits at OpenRouter.', 'modelUnavailable': 'The model ' ~ settings.model ~ ' was no longer offered on ' ~ settings.status.last_error_at|when ~ '. Pick another.'}[settings.status.last_error] }}</dd></div>{% endif %}
       </dl>
 
@@ -45,11 +48,18 @@
           </div>
           <div class="field" data-field="model">
             <label for="f-model">Model</label>
-            <input id="f-model" name="model" type="text" maxlength="200" autocomplete="off" spellcheck="false" list="ai-models" value="{{ form.model }}" aria-describedby="h-model{{ errors.model is defined ? ' e-model' : '' }}"{% if errors.model is defined %} aria-invalid="true"{% endif %}>
             {% if models is not null %}
-              <datalist id="ai-models" data-models>{% for m in models %}<option value="{{ m.id }}">{{ m.label }}</option>{% endfor %}</datalist>
-              <p class="muted mt-1 text-xs" id="h-model">One of OpenRouter's {{ models|length }} text models, by its name at OpenRouter. The price is OpenRouter's, per million tokens; a rewrite of a long mail is about a thousand tokens each way. The default, {{ constant('Mailkern\\Ai\\TenantAiSettings::DEFAULT_MODEL') }}, is cheap and good at European languages.</p>
+              {# A select, not a datalist: a datalist prefilled with the current model only offers the entries matching it (#1661). #}
+              <select id="f-model" name="model" data-models aria-describedby="h-model{{ errors.model is defined ? ' e-model' : '' }}"{% if errors.model is defined %} aria-invalid="true"{% endif %}>
+                {% if form.model == '' %}<option value="" selected data-model-none>Pick a model</option>{% endif %}
+                {% if form.model != '' and form.model not in model_ids %}<option value="{{ form.model }}" selected data-model-gone>{{ form.model }} (no longer listed)</option>{% endif %}
+                {% for provider, group in model_groups %}
+                  <optgroup label="{{ provider }}">{% for m in group %}<option value="{{ m.id }}"{{ m.id == form.model ? ' selected' : '' }}>{{ m.label }}</option>{% endfor %}</optgroup>
+                {% endfor %}
+              </select>
+              <p class="muted mt-1 text-xs" id="h-model">One of OpenRouter's {{ models|length }} text models, by its name at OpenRouter. The price is OpenRouter's, per million tokens; a rewrite of a long mail is about a thousand tokens each way. There is no default: AI assist stays off until you pick one.</p>
             {% else %}
+              <input id="f-model" name="model" type="text" maxlength="200" autocomplete="off" spellcheck="false" value="{{ form.model }}" aria-describedby="h-model{{ errors.model is defined ? ' e-model' : '' }}"{% if errors.model is defined %} aria-invalid="true"{% endif %}>
               <p class="alert-warning mt-1 text-xs" id="h-model" data-models-unavailable>OpenRouter's model list could not be read now. You can keep the model you have; a new one is checked when the list can be read again.</p>
             {% endif %}
             <p class="field-error" id="e-model" data-error-for="model" {{ errors.model is defined ? '' : 'hidden' }}>{{ errors.model ?? '' }}</p>

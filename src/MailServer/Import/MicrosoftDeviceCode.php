@@ -19,8 +19,12 @@ interface MicrosoftDeviceCode
     public const string HOST = 'login.microsoftonline.com';
     /** The tenant asked when an app names none, as mk-mail does (graph.DefaultTenant). */
     public const string ANY_TENANT = 'organizations';
-    /** What a sign-in asks for, as mk-mail does (graph.Scope). */
-    public const string SCOPE = 'https://graph.microsoft.com/Mail.Read offline_access openid profile';
+    /**
+     * What a sign-in asks for, as mk-mail does for an import with the page's ticks as they open: the mail, the
+     * contacts, the calendars and the notes (graph.Scope, graph.ContactsPermission, #1147 S4, graph.CalendarsPermission
+     * and graph.NotesPermission, #1697).
+     */
+    public const string SCOPE = 'https://graph.microsoft.com/Mail.Read offline_access openid profile https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Calendars.Read https://graph.microsoft.com/ShortNotes.Read';
 
     /**
      * @return array{status: int, body: array<string, mixed>} the status, and the JSON object answered ([] when none)

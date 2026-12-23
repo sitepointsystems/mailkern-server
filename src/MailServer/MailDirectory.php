@@ -38,8 +38,12 @@ final class MailDirectory
 
     private ?string $unknownHash = null;
 
-    public function __construct(private readonly Connection $db, private readonly Clock $clock)
-    {
+    public function __construct(
+        private readonly Connection $db,
+        private readonly Clock $clock,
+        // #1549: the platform's quarantine cap for a tenant without its own (MAILSERVER_QUARANTINE_CAP_BYTES)
+        private readonly int $quarantineCapDefault = \Mailkern\Tenants\Tenant::QUARANTINE_CAP_DEFAULT,
+    ) {
     }
 
     /** A lower-case domain name of at least two labels: letters, digits and hyphens, 63 per label, 253 in all. */
@@ -185,7 +189,8 @@ final class MailDirectory
     /**
      * Who mail to an address is for (M5.2): the live mailbox at it, or else the mailbox an alias at it delivers into,
      * answered with the alias's address. Null when neither: no mailbox, or the alias's mailbox or domain is deleted.
-     * Logins never take an alias: authenticate() asks mailbox().
+     * Logins never take an alias: authenticate() asks mailbox(). An address that is neither goes to its domain's
+     * catch-all, when it has one (#1704).
      */
     public function recipient(string $address): ?Mailbox
     {
@@ -200,9 +205,37 @@ final class MailDirectory
             [$address],
         );
         if ($alias === null) {
+            return $this->catchAll($address);
+        }
+        // an alias of a deleted mailbox is not caught: it stays refused while the mailbox can be restored (#1695, D-3)
+        return $this->mailboxWhere('m.id = ?', [(int) $alias['mailbox_id']])?->withAddress($address);
+    }
+
+    /**
+     * The catch-all of the address's domain (#1704): the live mailbox that takes mail to an address in the domain that
+     * is no mailbox and no alias, answered with the asked address. Null when the domain has none, takes no inbound mail,
+     * or its catch-all mailbox is deleted; and null for the address of a deleted mailbox of the domain that can still be
+     * restored, so its sender learns it is gone and nobody else reads its mail (#1695, D-3).
+     */
+    private function catchAll(string $address): ?Mailbox
+    {
+        $at = strrpos($address, '@');
+        if ($at === false || $at === 0) {
             return null;
         }
-        return $this->mailboxWhere('m.id = ?', [(int) $alias['mailbox_id']])?->withAddress($address);
+        $domain = $this->db->row(
+            'SELECT id, tenant_id, catch_all_mailbox_id FROM mail_domains WHERE live_domain = ? AND inbound_enabled = 1 AND catch_all_mailbox_id IS NOT NULL',
+            [substr($address, $at + 1)],
+        );
+        if ($domain === null) {
+            return null;
+        }
+        if ($this->db->value('SELECT id FROM mailboxes WHERE mail_domain_id = ? AND local_part = ? AND deleted_at IS NOT NULL LIMIT 1', [(int) $domain['id'], substr($address, 0, $at)]) !== null) {
+            return null;
+        }
+        // the tenant is checked here too: mail never crosses tenants, whatever the row says
+        return $this->mailboxWhere('m.id = ? AND m.tenant_id = ?', [(int) $domain['catch_all_mailbox_id'], (int) $domain['tenant_id']])
+            ?->withAddress($address, Mailbox::VIA_CATCH_ALL);
     }
 
     /**
@@ -264,8 +297,8 @@ final class MailDirectory
     private function mailboxWhere(string $where, array $params): ?Mailbox
     {
         $row = $this->db->row(
-            'SELECT m.*, t.public_id AS tenant_public_id, t.mail_store_id, t.status AS tenant_status, p.status AS parent_status,'
-            . ' sp.tag_score, sp.quarantine_score, sp.reject_score, sp.virus_scan, sp.virus_action, sp.virus_unscanned, sp.virus_outbound, sp.version AS spam_version'
+            'SELECT m.*, t.public_id AS tenant_public_id, t.mail_store_id, t.status AS tenant_status, t.limits AS tenant_limits, p.status AS parent_status,'
+            . ' sp.tag_score, sp.quarantine_score, sp.reject_score, sp.virus_scan, sp.virus_action, sp.virus_unscanned, sp.virus_outbound, sp.subject_tag, sp.version AS spam_version'
             . ' FROM mailboxes m JOIN mail_domains d ON d.id = m.mail_domain_id JOIN tenants t ON t.id = m.tenant_id'
             . ' LEFT JOIN tenants p ON p.id = t.parent_tenant_id LEFT JOIN mail_spam_policies sp ON sp.tenant_id = m.tenant_id'
             . " WHERE $where AND m.deleted_at IS NULL AND d.live_domain IS NOT NULL"
@@ -288,11 +321,38 @@ final class MailDirectory
             $row['protocols'] === '' ? [] : explode(',', (string) $row['protocols']),
             (string) $row['state'],
             $row['tenant_status'] === 'active' && ($row['parent_status'] ?? 'active') === 'active',
-            SpamPolicy::fromRow($row['spam_version'] === null ? null : ['tag_score' => $row['tag_score'], 'quarantine_score' => $row['quarantine_score'], 'reject_score' => $row['reject_score'], 'version' => $row['spam_version'], ...array_intersect_key($row, SpamPolicy::VIRUS)]),
+            SpamPolicy::fromRow($row['spam_version'] === null ? null : ['tag_score' => $row['tag_score'], 'quarantine_score' => $row['quarantine_score'], 'reject_score' => $row['reject_score'], 'version' => $row['spam_version'], 'subject_tag' => $row['subject_tag'], ...array_intersect_key($row, SpamPolicy::VIRUS)]),
             SenderRuleService::forMailbox($this->db, (int) $row['tenant_id'], (int) $row['id']),
             $this->liveAliases((int) $row['id']),
             ($row['kind'] ?? 'user') === 'shared',
+            $this->quarantineCap($row['tenant_limits'] ?? null),
+            self::storageCap($row['tenant_limits'] ?? null),
+            isset($row['send_limit_hour']) ? (int) $row['send_limit_hour'] : SendLimits::DEFAULT_PER_HOUR,
+            // #1754: told only while its domain is on the operators' list, asked afresh for every answer
+            forwardTo: isset($row['forward_to']) && ForwardDomainService::allows($this->db, (string) $row['forward_to']) ? (string) $row['forward_to'] : null,
         );
+    }
+
+    /**
+     * The tenant's own mail storage cap from its limits JSON (#1550), as mk-mail reads it: 0 for no cap. A child's
+     * cap covers its own mailboxes; it never takes its parent's (decision Q5).
+     *
+     * @return array{bytes: int, messages: int}
+     */
+    private static function storageCap(mixed $limits): array
+    {
+        $decoded = is_string($limits) ? json_decode($limits, true) : null;
+        $bytes = is_array($decoded) ? ($decoded['mail_storage_bytes'] ?? null) : null;
+        $messages = is_array($decoded) ? ($decoded['mail_storage_messages'] ?? null) : null;
+        return TenantQuota::forMailServer(is_int($bytes) && $bytes > 0 ? $bytes : null, is_int($messages) && $messages > 0 ? $messages : null);
+    }
+
+    /** The tenant's own quarantine cap from its limits JSON (#1549), else the platform default; never the parent's. */
+    private function quarantineCap(mixed $limits): int
+    {
+        $decoded = is_string($limits) ? json_decode($limits, true) : null;
+        $cap = is_array($decoded) ? ($decoded['quarantine_bytes'] ?? null) : null;
+        return is_int($cap) && $cap > 0 ? $cap : $this->quarantineCapDefault;
     }
 
     /**

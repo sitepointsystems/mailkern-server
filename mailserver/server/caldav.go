@@ -22,6 +22,8 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/delivery"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/directory"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/discovery"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/erasure"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/pim"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/profilesign"
@@ -172,6 +174,7 @@ func (c calInvitations) Offer(inv delivery.Invitation) {
 
 // calDAVListener is the CalDAV listener, open and ready to serve.
 type calDAVListener struct {
+	guard  *davauth.Guard // its logins, which the change feed drops (#1548)
 	server *http.Server
 	ln     net.Listener
 	// cal is the CalDAV server; nil when the calendar storage cannot be used, and then every request is 503.
@@ -180,6 +183,21 @@ type calDAVListener struct {
 	contacts *carddav.Contacts
 	// cards is the address book storage contacts reads, which the CardDAV listener serves (#683); nil as contacts.
 	cards *carddav.Storage
+	// calStore is the calendar storage cal serves; nil as cal. An erasure removes accounts from both (#1546).
+	calStore *caldav.Storage
+}
+
+// accountStorages are the calendar and contacts storages an erasure removes a mailbox's or a tenant's accounts
+// from (#1546, #1569); either is nil when it is not open.
+func (l *calDAVListener) accountStorages() (store.AccountStorage, store.AccountStorage) {
+	var cals, cards store.AccountStorage // a nil *Storage would be a non-nil interface
+	if l != nil && l.calStore != nil {
+		cals = l.calStore
+	}
+	if l != nil && l.cards != nil {
+		cards = l.cards
+	}
+	return cals, cards
 }
 
 // The calendar and contacts stores import files too (M8.6, #471): pim finds that out at run time, so a type that
@@ -188,6 +206,7 @@ var (
 	_ pim.CalendarImporter = (*caldav.Server)(nil)
 	_ pim.ContactImporter  = (*carddav.Contacts)(nil)
 	_ pim.Todos            = (*caldav.Server)(nil) // the todos too (#1080)
+	_ pim.CopyRules        = (*caldav.Server)(nil) // the copy rules (#1144 S2)
 )
 
 // pimAPI is the internal API for the mailboxes' calendars, contacts and notes (M7.7 and #741, package pim), mounted
@@ -218,11 +237,14 @@ func pimAPI(l *calDAVListener, st *store.Store, token string, log *slog.Logger) 
 // nil signing answers 503). nil without the control plane, which is the only caller and the holder of the token.
 // exts serves the extensions' list and their internal calls (#1427 S2, extensions.go), and the paths an extension
 // took over from the core (legacyInternal).
-func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, signing profilesign.Certificate, signIn, exts http.Handler, token string, log *slog.Logger) http.Handler {
+func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, icons *domainicons.Runner, eraser *erasure.Eraser, signing profilesign.Certificate, signIn, exts http.Handler, token string, log *slog.Logger) http.Handler {
 	if held == nil {
 		return nil
 	}
 	mux := http.NewServeMux()
+	erase := erasure.Handler(eraser, token, log) // an erased mailbox's or tenant's mail (#1546, #1570)
+	mux.Handle(erasure.Path, erase)
+	mux.Handle(erasure.Path+"/", erase)
 	mux.Handle("/internal/v1/quarantine/", held)
 	mux.Handle(extListPath, exts)
 	mux.Handle(extInternalPrefix, exts)
@@ -243,6 +265,16 @@ func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, signing 
 		used = st
 	}
 	mux.Handle(usage.Path, usage.Handler(used, token, log)) // what the mailboxes hold, for their quota use (#945)
+	var tenantUsed usage.TenantStore
+	if st != nil {
+		tenantUsed = st
+	}
+	mux.Handle(usage.TenantPath, usage.TenantHandler(tenantUsed, token, log)) // a tenant's total, for its cap (#1550)
+	var rm domainicons.Remover // a nil *Runner would be a non-nil interface
+	if icons != nil {
+		rm = icons
+	}
+	mux.Handle(domainicons.RemovePath, domainicons.Handler(rm, token, log)) // Remove icons (#1495)
 	mux.Handle(profilesign.Path, profilesign.Handler(signing, token, time.Now, log))
 	return mux
 }
@@ -282,7 +314,7 @@ func openCalDAV(getenv func(string) string, logins davauth.Checker, dir caldav.D
 	if err != nil {
 		return nil, err
 	}
-	l := &calDAVListener{}
+	l := &calDAVListener{guard: guard}
 	var handler http.Handler
 	if st, err := caldav.OpenStorage(root, log); err != nil {
 		log.Error("the calendar storage is unavailable; CalDAV answers 503", "dir", root, "error", err.Error())
@@ -294,6 +326,7 @@ func openCalDAV(getenv func(string) string, logins davauth.Checker, dir caldav.D
 		if l.cal, err = caldav.New(caldav.DefaultConfig(), calAuth{guard}, dir, st, log); err != nil {
 			return nil, err
 		}
+		l.calStore = st
 		handler = l.cal.Handler()
 	}
 	// The address books, read by the control plane (M7.7) and served by the CardDAV listener when it is on (#683).

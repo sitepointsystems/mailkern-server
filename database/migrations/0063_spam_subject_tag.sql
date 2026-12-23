@@ -1,0 +1,13 @@
+-- SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+-- SPDX-License-Identifier: AGPL-3.0-only
+--
+-- Work item #1555 (bundle #1654; the owner's yes of 2026-12-20, question #2403): tagging the subject of spam on
+-- request (docs/MAILSERVER.md section 4, "Outcomes per tenant policy": "the subject is not changed unless the tenant
+-- asks").
+--
+-- subject_tag is the text a tenant puts in front of the Subject of a copy whose own verdict is tag, such as [SPAM]:
+-- 1 to 32 printable ASCII characters, without a space at either end. NULL is off, the default, for the rows that
+-- exist and for a tenant without a row. mk-mail adds it at delivery, after DKIM was verified, and never signs again.
+--
+-- Additive only. Undo: database/rollbacks/0063_spam_subject_tag.sql.
+ALTER TABLE mail_spam_policies ADD COLUMN IF NOT EXISTS subject_tag VARCHAR(32) CHARACTER SET ascii NULL DEFAULT NULL AFTER reject_score;

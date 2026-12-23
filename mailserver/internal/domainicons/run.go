@@ -148,6 +148,19 @@ type Runner struct {
 
 	mu      sync.Mutex
 	running map[string]bool
+	// jobs are the jobs running now, by their running mark: how to stop one and when it is done (Remove, remove.go).
+	jobs map[string]*jobRun
+	// removeMu keeps removals one at a time. seq counts the removals done, and removed says after which a tenant's
+	// store was last removed (by store id), so a tick whose list was asked for before it does not run that tenant.
+	removeMu sync.Mutex
+	seq      uint64
+	removed  map[string]uint64
+}
+
+// jobRun is one running job: cancel stops it, done is closed once it has written what it had and ended.
+type jobRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // NewRunner makes the lookups over the control plane and the store; contacts may be nil (no address books here).
@@ -161,7 +174,7 @@ func NewRunner(control Control, st *store.Store, contacts Contacts, client *Clie
 		CDNRefetchAfter: 30 * 24 * time.Hour, UnusableAfter: 30 * 24 * time.Hour,
 		PendingFor: 5 * time.Minute, MaxWait: time.Minute, MaxRateWait: time.Hour,
 		MaxReads: 20_000, ContactsEvery: 6 * time.Hour,
-		Now: time.Now, Sleep: sleep, running: map[string]bool{}}, nil
+		Now: time.Now, Sleep: sleep, running: map[string]bool{}, jobs: map[string]*jobRun{}, removed: map[string]uint64{}}, nil
 }
 
 // SetContacts gives the lookups the address books, once they are open; before Run.
@@ -193,6 +206,10 @@ func (r *Runner) Run(ctx context.Context) {
 
 // Tick runs every listed tenant once, at most MaxConcurrent at a time, and returns when all are done.
 func (r *Runner) Tick(ctx context.Context) {
+	// A tenant removed after the list was asked for (#1495) is not run from it: the list may still have its setting on.
+	r.mu.Lock()
+	listed := r.seq
+	r.mu.Unlock()
 	tenants, err := r.control.Tenants(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -201,9 +218,10 @@ func (r *Runner) Tick(ctx context.Context) {
 		return
 	}
 	// The tenants on the operator key are one job (#1498): one account, one store, one cap.
+	// Each job has a context of its own, so Remove icons (#1495) can stop the one it waits for.
 	type job struct {
 		name string // the running mark: a tenant's store id, or sharedJob
-		run  func()
+		run  func(ctx context.Context)
 	}
 	var jobs []job
 	var shared []Tenant
@@ -212,10 +230,22 @@ func (r *Runner) Tick(ctx context.Context) {
 			shared = append(shared, t)
 			continue
 		}
-		jobs = append(jobs, job{t.Store, func() { r.runTenant(ctx, t) }})
+		jobs = append(jobs, job{t.Store, func(ctx context.Context) { r.runTenant(ctx, t) }})
 	}
 	if len(shared) > 0 {
-		jobs = append(jobs, job{sharedJob, func() { r.runShared(ctx, shared) }})
+		jobs = append(jobs, job{sharedJob, func(ctx context.Context) {
+			r.mu.Lock()
+			var still []Tenant
+			for _, t := range shared {
+				if r.removed[t.Store] <= listed {
+					still = append(still, t)
+				}
+			}
+			r.mu.Unlock()
+			if len(still) > 0 {
+				r.runShared(ctx, still)
+			}
+		}})
 	}
 	sem := make(chan struct{}, max(r.MaxConcurrent, 1))
 	var wg sync.WaitGroup
@@ -223,26 +253,34 @@ func (r *Runner) Tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			break
 		}
+		jctx, cancel := context.WithCancel(ctx)
+		jr := &jobRun{cancel: cancel, done: make(chan struct{})}
 		r.mu.Lock()
-		busy := r.running[j.name]
+		// running from an earlier tick, held by a removal, or removed since the list was asked for
+		busy := r.running[j.name] || r.removed[j.name] > listed
 		if !busy {
 			r.running[j.name] = true
+			r.jobs[j.name] = jr
 		}
 		r.mu.Unlock()
 		if busy {
+			cancel()
 			continue
 		}
 		sem <- struct{}{}
 		wg.Add(1)
 		go func() {
 			defer func() {
+				cancel()
 				r.mu.Lock()
 				delete(r.running, j.name)
+				delete(r.jobs, j.name)
 				r.mu.Unlock()
+				close(jr.done)
 				<-sem
 				wg.Done()
 			}()
-			j.run()
+			j.run(jctx)
 		}()
 	}
 	wg.Wait()

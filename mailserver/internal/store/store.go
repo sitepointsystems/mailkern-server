@@ -180,6 +180,20 @@ const (
 	KindSharedIcons
 	KindSharedIconState
 	KindSharedIcon
+	// KindErasures is a tenant's erased/ directory (#1546, erase.go): <root>/tenants/<tenant>/erased. Only
+	// Mailbox.Tenant is used. KindErased is one erased mailbox's tombstone in it, erased/<mailbox>.json: the erasure's
+	// id, its dates and counts, no content. It stays when everything else of the mailbox is gone, so the mailbox is
+	// never made again under its id.
+	KindErasures
+	KindErased
+	// KindTenantErasures is the store's erased/ directory of whole tenants (#1569, erase_tenant.go): <root>/erased.
+	// KindTenantErased is one tenant's note and tombstone in it, erased/<tenant>.json: the erasure's id, its dates and
+	// counts, no content. KindTrash is <root>/trash, where a tenant being erased is renamed to at once, and
+	// KindTrashTenant its directory there, trash/<tenant>. Only Mailbox.Tenant is used.
+	KindTenantErasures
+	KindTenantErased
+	KindTrash
+	KindTrashTenant
 )
 
 // Loc is a place in the store, by ids.
@@ -213,6 +227,18 @@ func Path(root string, l Loc) (string, error) {
 		return filepath.Join(root, "tmp", l.Blob+".tmp"), nil
 	case KindTenants:
 		return filepath.Join(root, "tenants"), nil
+	case KindTenantErasures:
+		return filepath.Join(root, "erased"), nil
+	case KindTrash:
+		return filepath.Join(root, "trash"), nil
+	case KindTenantErased, KindTrashTenant:
+		if !ValidStoreID(l.Mailbox.Tenant) {
+			return "", errBadID
+		}
+		if l.Kind == KindTrashTenant {
+			return filepath.Join(root, "trash", l.Mailbox.Tenant), nil
+		}
+		return filepath.Join(root, "erased", l.Mailbox.Tenant+".json"), nil
 	case KindSharedIcons:
 		return filepath.Join(root, "icons", "shared"), nil
 	case KindSharedIconState:
@@ -222,7 +248,7 @@ func Path(root string, l Loc) (string, error) {
 			return "", errBadID
 		}
 		return filepath.Join(root, "icons", "shared", l.Blob+".png"), nil
-	case KindTenant, KindMailboxes, KindQuarantines, KindBayes, KindHolds, KindRemovals, KindIcons, KindIconState, KindIcon:
+	case KindTenant, KindMailboxes, KindQuarantines, KindBayes, KindHolds, KindRemovals, KindErasures, KindIcons, KindIconState, KindIcon:
 		if !ValidStoreID(l.Mailbox.Tenant) {
 			return "", errBadID
 		}
@@ -241,6 +267,8 @@ func Path(root string, l Loc) (string, error) {
 			return filepath.Join(tenant, "holds"), nil
 		case KindRemovals:
 			return filepath.Join(tenant, "removals"), nil
+		case KindErasures:
+			return filepath.Join(tenant, "erased"), nil
 		case KindBayes:
 			return filepath.Join(tenant, "bayes.db"), nil
 		case KindMailboxes:
@@ -260,6 +288,8 @@ func Path(root string, l Loc) (string, error) {
 	switch l.Kind {
 	case KindRemoval:
 		return filepath.Join(root, "tenants", l.Mailbox.Tenant, "removals", l.Mailbox.ID+".json"), nil
+	case KindErased:
+		return filepath.Join(root, "tenants", l.Mailbox.Tenant, "erased", l.Mailbox.ID+".json"), nil
 	case KindHold:
 		return hold, nil
 	case KindHeldCopy, KindHeldNote:
@@ -361,6 +391,8 @@ type Store struct {
 	goneMu   sync.RWMutex
 	removals map[Mailbox]bool
 	removing sync.Mutex
+	// erasedTenants are the tenants erased or being erased (erase_tenant.go): every mailbox of theirs is gone
+	erasedTenants map[string]bool
 
 	// searches are the word indexes in use, their memory together within searchMemory bytes unless that is 0 (search.go)
 	searchMu      sync.Mutex
@@ -369,11 +401,22 @@ type Store struct {
 	searchDamage  atomic.Int64  // the damaged parts of indexes met so far
 	searchTrouble func(Mailbox) // told of an index that a search found wrong; set by NewIndexer, before any search
 
+	// calendars and contacts are the storages an erase removes a mailbox's accounts from (erase.go)
+	calendars, contacts AccountStorage
+
 	// uses has when a request last used each mailbox: Mailbox to *atomic.Int64 (useOf)
 	uses sync.Map
 
 	hooksMu sync.RWMutex
 	hooks   []func(Mailbox)
+
+	// heldBytes is each counted tenant's held total (held_total.go, #1549); heldMu guards it and every change of a
+	// held file
+	heldMu    sync.Mutex
+	heldBytes map[string]int64
+
+	// tenantUse is each tenant's storage counter (tenant_usage.go, #1550)
+	tenantUse tenantCounters
 }
 
 // OnChange calls f, from then on, with the mailbox of every change of a mailbox's state (a folder, a message, a
@@ -445,7 +488,7 @@ func newStore(root string, fsys fileSystem, log *slog.Logger) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{root: root, fs: fsys, log: log, now: time.Now, handles: map[Mailbox]*Handle{}, removals: map[Mailbox]bool{}}
+	s := &Store{root: root, fs: fsys, log: log, now: time.Now, handles: map[Mailbox]*Handle{}, removals: map[Mailbox]bool{}, erasedTenants: map[string]bool{}}
 	if _, err := fsys.Mkdir(root); err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
@@ -593,7 +636,13 @@ func (s *Store) Quarantine(mb Mailbox, blob string, prefix []byte, body io.Reade
 	if err != nil {
 		return false, err
 	}
+	if s.gone(mb) { // a removed or erased mailbox's quarantine is not made again
+		return false, ErrGone
+	}
 	tmp, _ := Path(s.root, Loc{Kind: KindTmp, Blob: blob})
+	// #1549: the tenant's held total changes with the file, under heldMu, so a count never sees it half-way
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
 	if have, err := s.Quarantined(mb, blob); err != nil || have {
 		return false, err
 	}
@@ -609,6 +658,11 @@ func (s *Store) Quarantine(mb Mailbox, blob string, prefix []byte, body io.Reade
 	if step, err := s.write(f, prefix, body, tmp, final); err != nil {
 		_ = s.fs.Remove(tmp)
 		return false, fmt.Errorf("store: %s: %w", step, err)
+	}
+	if info, err := s.fs.Lstat(final); err == nil {
+		s.heldChanged(mb.Tenant, info.Size())
+	} else {
+		delete(s.heldBytes, mb.Tenant) // counted again on next use
 	}
 	return true, nil
 }
@@ -674,6 +728,9 @@ func (s *Store) OpenBlob(mb Mailbox, blob string) (io.ReadCloser, error) {
 
 // openBlob is OpenBlob for the indexer, which does not count as a use of the mailbox.
 func (s *Store) openBlob(mb Mailbox, blob string) (io.ReadCloser, error) {
+	if s.gone(mb) { // removed or being removed: a session that still holds a handle reads nothing more (#1570)
+		return nil, ErrGone
+	}
 	have, err := s.Has(mb, blob)
 	if err != nil {
 		return nil, err

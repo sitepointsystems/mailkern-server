@@ -151,6 +151,17 @@ final class MailServerComposeTest extends TestCase
         }
     }
 
+    /** Without it the operators' Backups page says that no mail server is set up, beside a running one (#1724). */
+    public function testTheLocalWebReadsTheHealthOfTheLocalMailServer(): void
+    {
+        $services = (array) Yaml::parseFile(dirname(__DIR__, 2) . '/compose.local.yml')['services'];
+        $web = (array) $services['web']['environment'];
+        $url = parse_url((string) ($web['MAILSERVER_URL'] ?? ''));
+        self::assertSame(['scheme' => 'http', 'host' => 'mk-mail-live', 'port' => 8025], $url, 'mk-mail\'s internal port');
+        self::assertArrayHasKey((string) $url['host'], $services);
+        self::assertArrayNotHasKey('MAILSERVER_SERVICE_TOKEN', $web, 'the health needs no token');
+    }
+
     public function testTheWebServesTheInternalApiOn8081AndNothingElseThere(): void
     {
         $conf = (string) file_get_contents(dirname(__DIR__, 2) . '/docker/nginx/nginx.conf');

@@ -46,7 +46,10 @@
 //	                                       and its mailboxes are delivered to. Not both.
 //	MK_MAIL_M365_CLIENT_ID                 with the control plane: the application (client) id of the app registered
 //	                                       in Microsoft Entra for imports from Microsoft 365 (M8.5), a public client
-//	                                       with the delegated permissions Mail.Read and offline_access; used for a
+//	                                       with the delegated permissions Mail.Read and offline_access, and
+//	                                       Contacts.Read for an import that brings the contacts,
+//	                                       Calendars.Read for one that brings the calendars and
+//	                                       ShortNotes.Read for one that brings the notes; used for a
 //	                                       sign-in or an import that names no app of its own (#1094); default none
 //	MK_MAIL_M365_TENANT                    the Entra tenant's id or domain that app is registered in; required for
 //	                                       a single-tenant app, which Microsoft refuses at organizations; default
@@ -62,6 +65,10 @@
 //	MK_MAIL_SPOOL_MAX_BYTES                the spool's cap in bytes, default 1 GiB, at most 64 GiB
 //	MK_MAIL_SPOOL_MAX_FILES                the spool's cap in messages, default 10000, at most 1000000
 //	MK_MAIL_SPOOL_AGE_ALARM                the age above which entries are reported, default 15m, at most 24h
+//	MK_MAIL_OUTBOUND_SPOOL_DIR             with the control plane: where a mailbox's mail for other domains waits
+//	                                       while the control plane does not answer (#1553), default "outbound" next
+//	                                       to the inbound spool; "off" keeps none (a 451 then, as before).
+//	                                       /healthz shows it under spool.outbound
 //	MK_MAIL_SCAN_ADDR                      the virus scanner, ClamAV's clamd (package scan, docs/VIRUS-SCANNING.md):
 //	                                       tcp://host:port or unix:///path; default none, nothing is scanned. Mail
 //	                                       received on port 25 is scanned when a recipient's tenant has scanning on.
@@ -152,6 +159,7 @@ import (
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/ext"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/backupstatus"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/bayes"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/caldav"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/carddav"
@@ -160,8 +168,10 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/delivery"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/directory"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dmarc"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsbl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/dnsq"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/domainicons"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/erasure"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/health"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/imapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
@@ -170,10 +180,12 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/imap"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/pop3d"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/quarantine"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/rdns"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/relay"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reportin"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/reports"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/retention"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spam"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/spf"
@@ -203,6 +215,9 @@ const (
 	envServiceToken     = "MAILSERVER_SERVICE_TOKEN"
 	envReportsInDir     = "MK_MAIL_REPORTS_IN_DIR"
 	envSearchMemory     = "MK_MAIL_SEARCH_MEMORY"
+	envRDNSPolicy       = "MK_MAIL_RDNS_POLICY"
+	envDNSBL            = "MK_MAIL_DNSBL"
+	envDNSBLResolver    = "MK_MAIL_DNSBL_RESOLVER"
 	off                 = "off"
 )
 
@@ -211,6 +226,10 @@ const (
 // system's resolver, through the Go resolver and /etc/resolv.conf. The tests set a fixed zone, so they never ask
 // the internet.
 var receivingDNS dnsq.Resolver = dnsq.NewSystem(0)
+
+// maxConnectLookups is the most connect-time lookups (reverse DNS, #1554) in flight at once; past it a connection's
+// checks are temperror and counted in /healthz dnscheck.skipped.
+const maxConnectLookups = 200
 
 // spoolConfig reads the spool's settings from the environment; Validate holds them to their ceilings.
 func spoolConfig(getenv func(string) string, maxMessageSize int64) (spool.Config, error) {
@@ -393,6 +412,7 @@ type mailSetup struct {
 	web        jmapd.WebSessions    // the browser sign-in on the JMAP host (#687); only with the control plane
 	linked     jmapd.LinkedAccounts // the linked accounts over the mailbox's session (#1060); only with the control plane
 	ai         jmapd.AI             // AI assist over the mailbox's session (#1467); only with the control plane
+	copyRules  jmapd.CopyRules      // the calendar copy rules over the mailbox's session (#1144 S2); only with the control plane
 	dav        davauth.Checker      // the same accounts, for CalDAV
 	calDir     caldav.Directory     // the calendar users: the same map of mailboxes as SMTP's
 	outbound   smtpd.Outbound       // submission's recipients on other domains; only with the control plane (M2.3)
@@ -458,6 +478,7 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 	linkedAccounts := controlPlaneLinkedAccounts{client: client}
 	ms.linked = linkedAccounts
 	ms.ai = controlPlaneAI{client}
+	ms.copyRules = controlPlaneCopyRules{client}
 	ms.dav = controlPlaneDAVLogins{client}
 	ms.calDir = calDirectory{dir}
 	ms.client = client
@@ -526,6 +547,16 @@ func deliverTo(dir delivery.Directory, quotas store.QuotaSource, logins imapd.Au
 		return mailSetup{recipients: dir, status: func() any { return status }, logins: logins}, nil
 	}
 	st.SetQuotas(quotas)
+	// #1550: each tenant's storage counter, counted in the background; until a tenant is counted its cap is not
+	// enforced (mailbox quotas still are)
+	go func() {
+		started := time.Now()
+		if err := st.CountTenants(); err != nil {
+			log.Warn("the tenants' mail storage was not counted; their caps are not enforced until a restart", "error", err.Error())
+			return
+		}
+		log.Info("the tenants' mail storage is counted", "seconds", time.Since(started).Seconds())
+	}()
 	indexer, err := searchIndexer(getenv, st, log)
 	if err != nil {
 		return mailSetup{}, err
@@ -560,11 +591,14 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 
 	var smtpServer *smtpd.Server
 	var smtpLn net.Listener
-	var spoolStatus, deliveryStatus func() any
+	var spoolStatus, deliveryStatus, dnscheckStatus, dnsblStatus func() any
 	var agent *delivery.Agent
 	var mail mailSetup
 	var smtpRecipients smtpd.Recipients // SMTP's, for submission too
 	var smtpSpool smtpd.Deliverer
+	var outSpool *spool.Outbound
+	var outSpooler *relay.Spooler
+	var fwd *forwards
 	listeners := []string{}
 	hostname := getenv(envHostname)
 	if hostname == "" {
@@ -642,6 +676,42 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		srv.SetSPF(spf.Checker{DNS: receivingDNS})
 		srv.SetDKIM(smtpd.DKIMWithDNS{DNS: receivingDNS})
 		srv.SetDMARC(dmarc.Checker{DNS: receivingDNS})
+		// The connect-time checks (#1554): reverse DNS at accept, beside the session, with at most
+		// maxConnectLookups lookups in flight.
+		rdnsPolicy, err := smtpd.ParseRDNSPolicy(getenv(envRDNSPolicy))
+		if err != nil {
+			log.Error("the reverse DNS policy is not valid", "error", err.Error())
+			return 1
+		}
+		connectDNS := dnsq.Limit(receivingDNS, maxConnectLookups)
+		rdnsChecker := rdns.New(connectDNS)
+		srv.SetRDNS(rdnsChecker, rdnsPolicy)
+		dnscheckStatus = func() any {
+			return map[string]any{"rdns_policy": string(rdnsPolicy), "skipped": connectDNS.Skipped(), "rdns_cached": rdnsChecker.Len()}
+		}
+		// The platform's blocklists (MK_MAIL_DNSBL, none by default), asked through their own resolver when
+		// MK_MAIL_DNSBL_RESOLVER names one (a list's terms may ask for a resolver of the operator's own), under the
+		// same cap on lookups in flight.
+		lists, err := dnsbl.Parse(getenv(envDNSBL))
+		if err != nil {
+			log.Error("the blocklist setting is not valid", "setting", envDNSBL, "error", err.Error())
+			return 1
+		}
+		if len(lists) > 0 {
+			listDNS := connectDNS
+			if at := strings.TrimSpace(getenv(envDNSBLResolver)); at != "" {
+				own, err := dnsq.NewSystemAt(at, dnsbl.ZoneBudget)
+				if err != nil {
+					log.Error("the blocklist resolver is not valid", "setting", envDNSBLResolver, "error", err.Error())
+					return 1
+				}
+				listDNS = connectDNS.Also(own)
+			}
+			blChecker := dnsbl.New(lists, listDNS)
+			srv.SetDNSBL(blChecker)
+			dnsblStatus = func() any { return blChecker.Status() }
+			log.Info("blocklists on", "zones", len(lists))
+		}
 		if err := srv.SetSpam(spam.DefaultThresholds); err != nil {
 			log.Error("the spam thresholds are not valid", "error", err.Error())
 			return 1
@@ -651,6 +721,41 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 			srv.SetTrace(journal)
 			if ms.agent != nil {
 				ms.agent.SetTrace(journal)
+			}
+		}
+		if ms.agent != nil {
+			// the bounce after three days (#1547): into a mailbox here through the spool, else through the control plane
+			var client outboundBouncer
+			if ms.client != nil {
+				client = ms.client
+			}
+			ms.agent.SetBounces(newBounceMailer(inbound, client, hostname, log))
+		}
+		if r, ok := ms.outbound.(*relay.Relay); ok && ms.client != nil {
+			// The outbound spool (#1553): a mailbox's mail for other domains waits here while the control plane does
+			// not answer, and the spooler hands it over once it does.
+			if outSpool, outSpooler, err = openOutboundSpool(getenv, spoolCfg.Dir, r, ms.client, newBounceMailer(inbound, nil, hostname, log), journal, hostname, log); err != nil {
+				log.Error("the outbound spool settings are not valid", "error", err.Error())
+				return 1
+			}
+		}
+		if ms.client != nil {
+			// The forwards to outside addresses (#1755): the delivery queues them in a spool of their own, and the worker
+			// sends them.
+			if fwd, err = openForwards(spoolCfg.Dir, ms.client, newBounceMailer(inbound, nil, hostname, log), receivingDNS, journal, hostname, log); err != nil {
+				log.Error("the forward spool's settings are not valid", "error", err.Error())
+				return 1
+			}
+			if ms.agent != nil {
+				ms.agent.SetForwards(fwd)
+			}
+			spoolStatus = func() any {
+				st := withSpools{Status: inbound.Status(), Forward: fwd.Status()}
+				if outSpool != nil {
+					o := outSpool.Status()
+					st.Outbound = &o
+				}
+				return st
 			}
 		}
 		if smtpLn, err = net.Listen("tcp", smtpAddr); err != nil {
@@ -711,6 +816,8 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		for _, l := range imaps {
 			l.server.SetSharing(sharing)
 		}
+		// How far the stored grants have moved to the format by mailbox (#1325): counts per tenant, in the log.
+		go sharing.ReportFormats(ctx)
 	}
 	// The learning filter (M6.2): each tenant's database scores its recipients' mail, and the users' Junk and
 	// Not-junk actions over IMAP and JMAP teach it, through one worker.
@@ -799,6 +906,9 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		if mail.ai != nil {
 			jmap.server.SetAI(mail.ai)
 		}
+		if mail.copyRules != nil {
+			jmap.server.SetCopyRules(mail.copyRules)
+		}
 		if mail.pull != nil {
 			jmap.server.SetLinkedMail(linkedMail{mail.pull})
 			jmap.server.SetLinkedSender(linkedMail{mail.pull})
@@ -870,6 +980,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		closeMail()
 		return 1
 	}
+	setImportCalendars(mail.imports, cal)
 	if err := setIconContacts(mail.icons, cal); err != nil {
 		log.Error("the domain icons' contacts settings are not valid", "error", err.Error())
 		closeMail()
@@ -926,6 +1037,20 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		started.stop()
 		closeMail()
 		return 1
+	}
+	// The open sessions (#1548 S5): with the control plane, its change feed ends the ones whose login it revoked.
+	var openSessions *sessions.Registry
+	if mail.client != nil {
+		openSessions = sessions.New()
+		for _, l := range imaps {
+			l.server.SetSessions(openSessions)
+		}
+		for _, l := range pops {
+			l.server.SetSessions(openSessions)
+		}
+		if jmap != nil {
+			jmap.server.SetSessions(openSessions)
+		}
 	}
 	v := version.String()
 	addrs := listening{Internal: ln.Addr().String()}
@@ -1153,6 +1278,24 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	} else {
 		close(iconsDone)
 	}
+	outSpoolDone := make(chan struct{})
+	if outSpooler != nil {
+		go func() {
+			defer close(outSpoolDone)
+			outSpooler.Run(ctx)
+		}()
+	} else {
+		close(outSpoolDone)
+	}
+	fwdDone := make(chan struct{})
+	if fwd != nil {
+		go func() {
+			defer close(fwdDone)
+			fwd.Run(ctx)
+		}()
+	} else {
+		close(fwdDone)
+	}
 	indexerDone := make(chan struct{})
 	var searchStatus func() any
 	if mail.indexer != nil {
@@ -1175,11 +1318,62 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	} else {
 		close(scannerDone)
 	}
+	// The control plane's change feed (#1548): every 5 s, the cached answers a change names are dropped, in the
+	// client and in the JMAP and DAV login caches, and the open sessions whose login it revoked end (S5).
+	feedDone := make(chan struct{})
+	var feedStatus func() any
+	if mail.client != nil {
+		hooks := &feedListeners{}
+		if jmap != nil {
+			hooks.add(jmap.server)
+		}
+		if cal != nil {
+			hooks.add(cal.guard)
+		}
+		if card != nil {
+			hooks.add(card.guard)
+		}
+		revoke := newRevoker(openSessions, mail.client, log)
+		feed := controlplane.NewPoller(mail.client, log, hooks, revoke)
+		feedStatus = func() any { return feed.Status() }
+		go func() {
+			defer close(feedDone)
+			revoked := make(chan struct{})
+			go func() { revoke.run(ctx); close(revoked) }()
+			defer func() { <-revoked }()
+			feed.Run(ctx)
+		}()
+	} else {
+		close(feedDone)
+	}
 	if ready != nil {
 		ready <- addrs
 	}
-	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus}
-	info.Internal = internalAPI(mail.held, cal, mail.store, profileSigning(getenv, certs, log), mail.signIn, started.handler(getenv(envServiceToken)), getenv(envServiceToken), log)
+	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus, DNSCheck: dnscheckStatus, DNSBL: dnsblStatus}
+	if mail.store != nil {
+		root := setting("", getenv(envStoreDir), store.DefaultRoot)
+		info.Backups = func() any { return backupstatus.ReportOf(root) }
+	}
+	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
+	// is left of erasures from before it (#1573); both go on after a restart.
+	eraseDone := make(chan struct{})
+	var eraser *erasure.Eraser
+	if mail.store != nil && mail.client != nil {
+		mail.store.SetAccountStorages(cal.accountStorages())
+		eraser = erasure.New(mail.store, mail.client, log)
+		eraser.SetWaiting(removeWaiting(outSpool, fwd))
+		eraser.Start(ctx)
+		sweep := erasure.NewSweep(eraser, mail.client, log)
+		info.ErasureSweep = func() any { return sweep.Status() }
+		go func() {
+			defer close(eraseDone)
+			sweep.Run(ctx)
+			eraser.Wait()
+		}()
+	} else {
+		close(eraseDone)
+	}
+	info.Internal = internalAPI(mail.held, cal, mail.store, mail.icons, eraser, profileSigning(getenv, certs, log), mail.signIn, started.handler(getenv(envServiceToken)), getenv(envServiceToken), log)
 	if certs != nil {
 		// The CA fetches HTTP-01 key authorizations here; the proxy routes the path on the mail host names to this port.
 		info.Challenges = responder
@@ -1202,6 +1396,10 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	<-importsDone
 	<-pullDone
 	<-iconsDone
+	<-outSpoolDone
+	<-fwdDone
+	<-feedDone
+	<-eraseDone
 	<-indexerDone
 	<-scannerDone
 	<-shipDone

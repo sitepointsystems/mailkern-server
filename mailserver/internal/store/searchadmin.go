@@ -123,6 +123,11 @@ func (s *Store) RebuildSearch(mb Mailbox) (SearchReport, error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return SearchReport{}, err
 	}
+	if _, err := s.Erased(mb); err == nil {
+		return SearchReport{}, ErrGone
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return SearchReport{}, err
+	}
 	x, err := s.searchOf(mb)
 	if err != nil {
 		return SearchReport{}, err

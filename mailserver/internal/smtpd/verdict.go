@@ -138,6 +138,11 @@ func (g *verdictGate) judge(ctx context.Context, c Contents) error {
 		return refuse
 	}
 	in := spam.Input{Message: m, File: r, Now: time.Now(), NullSender: env.From.Null, Recipients: len(env.Recipients)}
+	// the connect-time checks (#1554): a temperror, or reverse DNS under the log policy, is "" and never scores
+	in.RDNS = s.rdnsScored()
+	helo := s.heloFacts(env.Helo)
+	in.HeloOurName, in.HeloNotFQDN = helo.ourName, helo.notFQDN()
+	in.Extra = s.dnsblVerdict().Hits
 	if env.SPF != nil {
 		in.SPF = string(env.SPF.Result)
 	}

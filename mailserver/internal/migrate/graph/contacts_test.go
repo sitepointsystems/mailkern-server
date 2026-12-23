@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -327,6 +328,15 @@ func newContactEnv(t *testing.T) *contactEnv {
 		t.Fatal(err)
 	}
 	v.e.SetAddressBooks(addressbooks.New(d))
+	cfg := v.g.config()
+	cfg.Contacts = true // an import that brings the contacts asks Contacts.Read with every token (#1147 S4)
+	tokens, err := NewTokens(cfg, testRefresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.src, err = New(cfg, tokens); err != nil {
+		t.Fatal(err)
+	}
 	v.g.cfolders = []*fakeContactFolder{
 		{id: "AAMk-cdefault", name: "Contacts"},
 		{id: "AAMk-cfamily", name: "Family", parent: "AAMk-cdefault"},
@@ -497,6 +507,67 @@ func TestNoContactsUnlessAsked(t *testing.T) {
 	}
 	if len(v.g.paths) != 0 {
 		t.Fatalf("asked for %v", v.g.paths)
+	}
+}
+
+// An import that brings the contacts refreshes its tokens with Contacts.Read (#1147 S4); one that does not asks the
+// scope as it was, so an import signed in with Mail.Read only goes on as before.
+func TestContactsTokenScope(t *testing.T) {
+	v := newContactEnv(t)
+	v.run(t)
+	if len(v.g.scopes) == 0 {
+		t.Fatal("no token was asked")
+	}
+	for _, s := range v.g.scopes {
+		if s != Scope+" "+ContactsPermission {
+			t.Errorf("asked %q, want the contacts' scope", s)
+		}
+	}
+	plain := newEnv(t)
+	if _, err := plain.run(t, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range plain.g.scopes {
+		if s != Scope {
+			t.Errorf("an import of the mail alone asked %q", s)
+		}
+	}
+}
+
+// Without Contacts.Read, Graph refuses the contacts: the fake does as Graph does, so the tests above prove the scope.
+func TestContactsNeedTheirPermission(t *testing.T) {
+	v := newContactEnv(t)
+	tokens, _ := NewTokens(v.g.config(), testRefresh)
+	v.src, _ = New(v.g.config(), tokens)
+	p, err := v.e.Run(ctx, migrate.Job{ID: "mim_TEST", Mailbox: mb, Origin: origin, Source: v.src, CatchUp: true, Contacts: true})
+	if err == nil && p.State == migrate.StateFinished && p.Contacts != nil && p.Contacts.Imported > 0 {
+		t.Fatalf("contacts came without Contacts.Read: %+v", p.Contacts)
+	}
+}
+
+// The sign-in asks Contacts.Read only for an import that brings the contacts, with the archive's permission or without.
+func TestContactsSignInScope(t *testing.T) {
+	g := newFakeGraph(t)
+	const token = "mailkern-test-service-token-0123456789abcdef"
+	h := Handler(g.config(), token, slogDiscard())
+	for _, c := range [][2]string{
+		{`{}`, Scope},
+		{`{"contacts":false}`, Scope},
+		{`{"contacts":true}`, Scope + " " + ContactsPermission},
+		{`{"archive":true,"contacts":true}`, ArchiveScope + " " + ContactsPermission},
+	} {
+		body, want := c[0], c[1]
+		g.scopes = nil
+		r := httptest.NewRequest(http.MethodPost, SignInPath, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 201 || len(g.scopes) != 1 || g.scopes[0] != want {
+			t.Errorf("%s: %d %v", body, w.Code, g.scopes)
+		}
+	}
+	if ContactsPermission != "https://graph.microsoft.com/Contacts.Read" {
+		t.Errorf("ContactsPermission: %q", ContactsPermission)
 	}
 }
 

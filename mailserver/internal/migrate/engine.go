@@ -43,6 +43,10 @@ type Progress struct {
 	LastError    string
 	// Contacts are the counts of the contacts of a job with Contacts; nil for any other.
 	Contacts *ContactCounts
+	// Calendar are the counts of the events of a job with Calendar; nil for any other.
+	Calendar *CalendarCounts
+	// Notes are the counts of the notes of a job with Notes; nil for any other.
+	Notes *NoteCounts
 	// PartMessages are the messages, of those in Messages, that came from a part of the source other than the mailbox
 	// itself (Folder.Part: the Online Archive, the one such part there is, #1117).
 	PartMessages int64
@@ -76,6 +80,14 @@ type Job struct {
 	Between func(ctx context.Context) error
 	// Contacts brings the source's contacts too, after the mail (a ContactSource; contacts.go).
 	Contacts bool
+	// Calendar brings the source's calendars too, after the mail and the contacts (a CalendarSource; calendars.go).
+	Calendar bool
+	// Notes brings the source's notes too, after everything else (a NoteSource; notes.go), and leaves the source's top
+	// mail folder called Notes out of the mail.
+	Notes bool
+	// Account is the address of the source account, "" when not known: with Calendar it tells the meetings the person
+	// organizes from those they attend, with Notes it is the address the note messages are from.
+	Account string
 	// Place, when set, places a source folder it knows: a linked account's sync (#1155, S3b) keeps where each folder of
 	// the other server is here, so one renamed here is found under its new name, and one deleted here is not made
 	// again. known false is a folder it does not know, placed by its name as always; here "" with known true is one
@@ -98,6 +110,8 @@ type Engine struct {
 	placed  map[string]placement
 	// books are the address books a job's contacts go into (SetAddressBooks)
 	books AddressBooks
+	// cals are the calendars a job's events go into (SetCalendars)
+	cals Calendars
 }
 
 // Errors of a run.
@@ -125,7 +139,9 @@ type run struct {
 	e     *Engine
 	job   Job
 	led   *ledger
-	cled  *contactLedger // the contacts' ledger of a job with Contacts (contacts.go)
+	cled  *contactLedger  // the contacts' ledger of a job with Contacts (contacts.go)
+	eled  *calendarLedger // the calendars' ledger of a job with Calendar (calendars.go)
+	nled  *calendarLedger // the notes' ledger of a job with Notes (notes.go)
 	h     *store.Handle
 	p     Progress
 	fails int // this run's errors that a later run tries again
@@ -133,6 +149,8 @@ type run struct {
 	// placed is the mailbox's folder of each of the source's this run has read; left the folders Job.Place left alone
 	placed map[string]string
 	left   int
+	// notesLeft is how many mail folders called Notes this run left out for the notes (skipNotesFolder)
+	notesLeft int
 
 	// for the messages the source refuses (refused.go)
 	mapped    []Mapped
@@ -177,6 +195,18 @@ func (e *Engine) Run(ctx context.Context, job Job) (Progress, error) {
 			r.cled = led // its counts are in every report, from the first
 		}
 	}
+	if job.Calendar {
+		r.p.Calendar = &CalendarCounts{}
+		if led, err := openCalendarLedger(e.store, job.Mailbox, job.Origin); err == nil {
+			r.eled = led
+		}
+	}
+	if job.Notes {
+		r.p.Notes = &NoteCounts{}
+		if led, err := openNoteLedger(e.store, job.Mailbox, job.Origin); err == nil {
+			r.nled = led
+		}
+	}
 	var led *ledger
 	var err error
 	if job.Dedupe {
@@ -206,6 +236,9 @@ func (e *Engine) Run(ctx context.Context, job Job) (Progress, error) {
 	}
 	if err != nil {
 		return r.p, err
+	}
+	if _, ok := job.Source.(NoteSource); ok && job.Notes {
+		mapped, r.notesLeft = skipNotesFolder(mapped)
 	}
 	if job.Dedupe {
 		slices.SortStableFunc(mapped, func(a, b Mapped) int { return kindRank(a.Folder.Kind) - kindRank(b.Folder.Kind) })
@@ -242,12 +275,20 @@ func (e *Engine) Run(ctx context.Context, job Job) (Progress, error) {
 			return r.halt(ctx, "the import stopped and is tried again", err)
 		}
 	}
-	if job.Contacts {
-		err := r.contacts(ctx)
+	for _, kind := range []struct {
+		asked bool
+		bring func(context.Context) error
+	}{{job.Contacts, r.contacts}, {job.Calendar, r.calendars}, {job.Notes, r.notes}} {
+		if !kind.asked {
+			continue
+		}
+		err := kind.bring(ctx)
 		switch {
 		case err == nil:
 		case errors.Is(err, errStop):
 			return r.p, nil
+		case errors.Is(err, store.ErrOverQuota): // the notes are messages of the mailbox
+			return r.end(ctx, StatePaused, ReasonQuotaFull, "the mailbox is full: make room or raise its quota, then resume")
 		case errors.Is(err, ErrLedgerDamaged):
 			return r.end(ctx, StateFailed, ReasonLedgerDamaged, "the import's ledger in the mailbox is damaged")
 		default:
@@ -524,6 +565,12 @@ func (r *run) counts() {
 	}
 	if r.p.Contacts != nil && r.cled != nil {
 		*r.p.Contacts = r.cled.counts()
+	}
+	if r.p.Calendar != nil && r.eled != nil {
+		r.p.Calendar = r.eled.counts()
+	}
+	if r.p.Notes != nil && r.nled != nil {
+		r.p.Notes = noteCounts(r.nled)
 	}
 }
 

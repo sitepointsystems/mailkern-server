@@ -40,7 +40,8 @@ final class FormInput
                     $object->{$name} = $text === '' ? null : $text;
                 } else {
                     $value = is_string($raw) ? trim(str_replace([',', '_', ' '], '', $raw)) : '';
-                    $object->{$name} = $value === '' ? null : (ctype_digit($value) && strlen($value) < 16 ? (int) $value : $value);
+                    // Up to 18 digits is a number (the storage cap's 1 PiB has 16, #1550); longer goes as typed.
+                    $object->{$name} = $value === '' ? null : (ctype_digit($value) && strlen($value) < 19 ? (int) $value : $value);
                 }
                 $body->{(string) $field['in']} = $object;
                 continue;
@@ -89,6 +90,10 @@ final class FormInput
                     break;
                 default:
                     $body->{$name} = is_string($raw) ? $raw : '';
+                    if (($field['blank_null'] ?? false) === true && trim($body->{$name}) === '') {
+                        // Left empty: none.
+                        $body->{$name} = null;
+                    }
             }
         }
         return $body;

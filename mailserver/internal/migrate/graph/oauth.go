@@ -5,9 +5,11 @@
 // read over Microsoft Graph with the Go standard library only.
 //
 // The sign-in is OAuth 2.0 device authorisation (RFC 8628) as a public client, with the delegated permissions
-// Mail.Read and offline_access (and openid and profile, which only say who signed in): BeginSignIn gives the person
-// who owns the mailbox a short code to enter at Microsoft's address, PollSignIn asks whether they approved and then
-// gives the refresh token, which the control plane seals. An import's run trades that refresh token for access
+// Mail.Read and offline_access (and openid and profile, which only say who signed in), Contacts.Read for an import
+// that brings the contacts too (Config.Contacts, #1147), Calendars.Read for one that brings the calendars too
+// (Config.Calendar, #1697) and ShortNotes.Read for one that brings the notes too (Config.Notes, #1697): BeginSignIn
+// gives the person who owns the mailbox a short code to enter at Microsoft's address, PollSignIn asks whether they
+// approved and then gives the refresh token, which the control plane seals. An import's run trades that refresh token for access
 // tokens as it goes (Tokens), never writing them anywhere.
 //
 // The source (Source) lists the folders and their children, each folder's messages by its delta query (so a catch-up
@@ -55,6 +57,21 @@ const Scope = "https://graph.microsoft.com/Mail.Read offline_access openid profi
 // an import that read the archive (Config.Archive).
 const ArchiveScope = Scope + " https://graph.microsoft.com/User.Read.All"
 
+// ContactsPermission is the permission that reads the contacts (#1147 S4; delegated, no administrator's consent): asked
+// besides Scope only by a sign-in and an import that bring the contacts too (Config.Contacts). A sign-in that did not
+// ask it gave a refresh token that cannot ask it either, so an import keeps the kinds it was signed in with.
+const ContactsPermission = "https://graph.microsoft.com/Contacts.Read"
+
+// CalendarsPermission is the permission that reads the person's own calendars (#1697 S4; delegated, no administrator's
+// consent), asked as ContactsPermission is, by a sign-in and an import that bring the calendars too (Config.Calendar).
+// Calendars.Read.Shared, which reads other people's, is never asked.
+const CalendarsPermission = "https://graph.microsoft.com/Calendars.Read"
+
+// NotesPermission is the permission that reads the person's own short notes, Outlook's Notes folder (#1697 S2b;
+// delegated, no administrator's consent), asked as ContactsPermission is, by a sign-in and an import that bring the
+// notes too (Config.Notes). Notes.Read, which is OneNote's, is never asked.
+const NotesPermission = "https://graph.microsoft.com/ShortNotes.Read"
+
 // DefaultGraphBeta is Graph's beta address, which only the Online Archive is read at.
 const DefaultGraphBeta = "https://graph.microsoft.com/beta"
 
@@ -99,6 +116,15 @@ type Config struct {
 	// preview): the sign-in and the tokens ask ArchiveScope instead of Scope. Off, nothing is asked of the beta
 	// address, and the import is as it was.
 	Archive bool
+	// Contacts is a sign-in or an import that brings the contacts too (#1147 S4): the sign-in and the tokens ask
+	// ContactsPermission besides. Off, the scope is as it was, and so is a refresh of an import signed in before.
+	Contacts bool
+	// Calendar is a sign-in or an import that brings the calendars too (#1697 S4): the sign-in and the tokens ask
+	// CalendarsPermission besides. Off, the scope is as it was, as for Contacts.
+	Calendar bool
+	// Notes is a sign-in or an import that brings the notes too (#1697 S2b): the sign-in and the tokens ask
+	// NotesPermission besides. Off, the scope is as it was, as for Contacts.
+	Notes bool
 	// Now is the clock (time.Now when nil); Sleep waits (a timer when nil). Tests set both.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -159,12 +185,23 @@ func (c Config) Check() (Config, error) {
 
 func loopback(host string) bool { return host == "127.0.0.1" || host == "::1" || host == "localhost" }
 
-// scope is what the sign-in and the tokens ask for.
+// scope is what the sign-in and the tokens ask for: Scope, and the archive's, the contacts', the calendars' and the
+// notes' permission when asked.
 func (c Config) scope() string {
+	s := Scope
 	if c.Archive {
-		return ArchiveScope
+		s = ArchiveScope
 	}
-	return Scope
+	if c.Contacts {
+		s += " " + ContactsPermission
+	}
+	if c.Calendar {
+		s += " " + CalendarsPermission
+	}
+	if c.Notes {
+		s += " " + NotesPermission
+	}
+	return s
 }
 
 // noRedirect keeps the bearer token on the host it was meant for.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	bk "github.com/sitepointsystems/mailkern-server/mailserver/internal/backup"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/backupstatus"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
 
@@ -129,7 +130,7 @@ func backup(args []string, stdout, stderr io.Writer, now time.Time) int {
 		return 2
 	}
 	opts := store.BackupOptions{CalDAVRoot: cal, CardDAVRoot: card}
-	out := filepath.Join(root, "backups")
+	out := filepath.Join(root, backupstatus.Dir)
 	if *outDir != "" {
 		if out, err = absClean(*outDir); err != nil {
 			fmt.Fprintf(stderr, "mk-admin backup: %v\n", err)
@@ -145,25 +146,45 @@ func backup(args []string, stdout, stderr io.Writer, now time.Time) int {
 		fmt.Fprintf(stderr, "mk-admin backup: %v\n", err)
 		return 1
 	}
+	// Every run over all tenants is recorded, a failed one too (internal/backupstatus). A run for one tenant is not:
+	// it says nothing of the others.
+	begun := time.Now()
+	record := func(b backupstatus.Backup, failed []string) {
+		if *tenant != "" {
+			return
+		}
+		b.Started, b.Finished = now, now.Add(time.Since(begun))
+		if err := backupstatus.RecordBackup(root, b, failed); err != nil {
+			fmt.Fprintf(stderr, "mk-admin backup: warning: the backup status was not recorded: %v\n", err)
+		}
+	}
 	tenants := []string{*tenant}
 	if *tenant == "" {
 		if tenants, err = st.Tenants(); err != nil {
 			fmt.Fprintf(stderr, "mk-admin backup: %v\n", err)
+			record(backupstatus.Backup{}, nil)
 			return 1
 		}
 	}
 	if err := os.MkdirAll(out, 0o700); err != nil {
 		fmt.Fprintf(stderr, "mk-admin backup: %v\n", err)
+		record(backupstatus.Backup{Tenants: len(tenants)}, tenants)
 		return 1
 	}
 	removeStalePartials(out, now)
 	code := 0
+	var failed []string
+	var written int64
 	for _, t := range tenants {
 		name, stats, err := backupTenant(st, t, out, now, opts)
 		if err != nil {
 			fmt.Fprintf(stderr, "mk-admin backup: tenant %s: %v\n", t, err)
+			failed = append(failed, t)
 			code = 1
 			continue
+		}
+		if info, err := os.Stat(name); err == nil {
+			written += info.Size()
 		}
 		fmt.Fprintf(stdout, "backup %s %s mailboxes=%d folders=%d messages=%d held=%d bytes=%d vanished=%d unknown=%d%s\n",
 			t, filepath.Base(name), stats.Mailboxes, stats.Folders, stats.Blobs, stats.Quarantined, stats.Bytes, stats.Vanished, stats.Unknown, davCounts(stats))
@@ -175,6 +196,7 @@ func backup(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if len(tenants) == 0 {
 		fmt.Fprintln(stdout, "backup: the store holds no tenant")
 	}
+	record(backupstatus.Backup{OK: len(failed) == 0, Tenants: len(tenants), Bytes: written}, failed)
 	return code
 }
 
@@ -308,13 +330,25 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	storeDir := fs.String("store", store.DefaultRoot, "the mail store to restore into")
 	keyFile := fs.String("key-file", "", "the file that holds the backup key of an encrypted backup")
+	erasedFile := fs.String("erased", "", "the control plane's list of erased store ids (bin/mailkern mail:erased-store-ids): never restored")
 	dav := addDAVFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprint(stderr, "mk-admin restore: [-store DIR] [-calendars DIR] [-contacts DIR] [-key-file FILE] FILE\n\n"+usage)
+		fmt.Fprint(stderr, "mk-admin restore: [-store DIR] [-calendars DIR] [-contacts DIR] [-key-file FILE] [-erased FILE] FILE\n\n"+usage)
 		return 2
+	}
+	var erased *store.ErasedIDs
+	if *erasedFile != "" {
+		data, err := os.ReadFile(*erasedFile)
+		if err == nil {
+			erased, err = store.ParseErasedIDs(data)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "mk-admin restore: -erased: %v\n", err)
+			return 2
+		}
 	}
 	root, err := absClean(*storeDir)
 	if err != nil {
@@ -331,7 +365,7 @@ func restore(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "mk-admin restore: -key-file: %v\n", err)
 		return 2
 	}
-	rep, err := restoreFile(root, fs.Arg(0), key, store.RestoreOptions{CalDAVRoot: cal, CardDAVRoot: card}, stderr)
+	rep, err := restoreFile(root, fs.Arg(0), key, store.RestoreOptions{CalDAVRoot: cal, CardDAVRoot: card, Erased: erased}, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "mk-admin restore: %v\n", err)
 		return 1
@@ -344,17 +378,19 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// verifyBackup restores a backup file into a scratch store, reports, and removes the scratch store.
+// verifyBackup restores a backup file into a scratch store, reports, and removes the scratch store. With -store the
+// result is recorded in that store's backup status, which mk-mail reports.
 func verifyBackup(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("verify-backup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	tmp := fs.String("tmp", "", "where the scratch store goes (default the system's temporary directory)")
 	keyFile := fs.String("key-file", "", "the file that holds the backup key of an encrypted backup")
+	storeDir := fs.String("store", "", "the mail store to record the result in; without it nothing is recorded")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprint(stderr, "mk-admin verify-backup: [-tmp DIR] [-key-file FILE] FILE\n\n"+usage)
+		fmt.Fprint(stderr, "mk-admin verify-backup: [-tmp DIR] [-key-file FILE] [-store DIR] FILE\n\n"+usage)
 		return 2
 	}
 	key, err := readKeyFile(*keyFile)
@@ -362,6 +398,19 @@ func verifyBackup(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "mk-admin verify-backup: -key-file: %v\n", err)
 		return 2
 	}
+	recordIn := ""
+	if *storeDir != "" {
+		if recordIn, err = absClean(*storeDir); err != nil {
+			fmt.Fprintf(stderr, "mk-admin verify-backup: -store: %v\n", err)
+			return 2
+		}
+	}
+	// a mistyped name is not a failed restore check
+	if _, err := os.Stat(fs.Arg(0)); err != nil {
+		fmt.Fprintf(stderr, "mk-admin verify-backup: %v\n", err)
+		return 1
+	}
+	begun := time.Now()
 	scratch, err := os.MkdirTemp(*tmp, "mailkern-verify-")
 	if err != nil {
 		fmt.Fprintf(stderr, "mk-admin verify-backup: %v\n", err)
@@ -375,6 +424,12 @@ func verifyBackup(args []string, stdout, stderr io.Writer) int {
 	}
 	dav := store.RestoreOptions{CalDAVRoot: filepath.Join(root, store.BackupCalendars), CardDAVRoot: filepath.Join(root, store.BackupContacts)}
 	rep, err := restoreFile(root, fs.Arg(0), key, dav, stderr)
+	if recordIn != "" {
+		c := backupstatus.Check{Started: begun, Finished: time.Now(), OK: err == nil && len(rep.Damaged) == 0, Missing: rep.Missing, Damaged: len(rep.Damaged)}
+		if err := backupstatus.RecordCheck(recordIn, c); err != nil {
+			fmt.Fprintf(stderr, "mk-admin verify-backup: warning: the result was not recorded: %v\n", err)
+		}
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "mk-admin verify-backup: %v\n", err)
 		return 1

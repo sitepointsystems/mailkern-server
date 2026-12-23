@@ -62,8 +62,9 @@ final class TenantAiApiTest extends AppTestCase
         $none = $this->http('GET', $path, $this->aiKey($tenant));
         self::assertSame(200, $none->status, $none->body);
         $this->assertMatchesResponseSchema('tenant_ai.get', 200, $none->data());
-        self::assertSame([false, 'mistralai/mistral-small-2603', 10.0, true, 'global', 0, '"v0"'], [
-            $none->data()['key']['set'], $none->data()['model'], $none->data()['monthly_cap_usd'], $none->data()['zero_retention'],
+        // no default model (#1679)
+        self::assertSame([false, false, null, null, 10.0, true, 'global', 0, '"v0"'], [
+            $none->data()['key']['set'], $none->data()['on'], $none->data()['model'], $none->data()['provider'], $none->data()['monthly_cap_usd'], $none->data()['zero_retention'],
             $none->data()['region'], $none->data()['version'], $none->headers['ETag'] ?? null,
         ]);
 
@@ -220,6 +221,25 @@ final class TenantAiApiTest extends AppTestCase
         self::assertSame([412, 428], [$patch(['monthly_cap_usd' => 4])->status, $this->http('PATCH', $path, $secret, ['monthly_cap_usd' => 4])->status], 'a stale version and none at all');
         $same = $patch(['model' => 'google/gemini-3.8-flash', 'monthly_cap_usd' => 3.25], 1);
         self::assertSame([200, 1], [$same->status, $same->data()['version']], 'the same values change nothing');
+    }
+
+    public function testThePageOffersEveryProvidersModelsInASelect(): void
+    {
+        // #1661: a datalist prefilled with the default model only offered the Mistral entries; a select offers all
+        $tenant = $this->tenant('Mail Co');
+        $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
+        $page = $this->browser($owner, 'GET', "/tenants/{$tenant->publicId}/ai-assist");
+        self::assertSame(200, $page->status);
+        self::assertStringNotContainsString('<datalist', $page->body);
+        self::assertSame(1, preg_match('~<select id="f-model" name="model"[^>]*>(.*?)</select>~s', $page->body, $select), 'the model is a select');
+        preg_match_all('~<optgroup label="([^"]+)">~', $select[1], $groups);
+        self::assertGreaterThan(1, count($groups[1]), 'more than one provider: ' . implode(', ', $groups[1]));
+        preg_match_all('~<option value="([^"]+)"( selected)?>~', $select[1], $options);
+        self::assertSame(['google/gemini-3.8-flash', 'mistralai/mistral-small-2603'], $options[1]);
+        // #1679: no default model, so none of them is chosen until the tenant picks one
+        self::assertSame(['', ''], $options[2], 'no model is chosen for the tenant');
+        self::assertStringContainsString('<option value="" selected data-model-none>Pick a model</option>', $select[1]);
+        self::assertStringNotContainsString('data-model-gone', $select[1]);
     }
 
     public function testRemovingTheKeyDeletesTheSealedValue(): void

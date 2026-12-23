@@ -32,6 +32,24 @@ final class MailTracePages
         'dkim' => 'DKIM', 'dmarc' => 'DMARC', 'virus_verdict' => 'Virus scan', 'spam_verdict' => 'Spam verdict', 'accepted' => 'Accepted',
         'rejected' => 'Rejected', 'stored' => 'Stored', 'quarantined' => 'Quarantined', 'released' => 'Released from quarantine', 'submitted' => 'Submitted',
         'outbound_handed' => 'Handed on for delivery', 'flagged_spam' => 'Marked as junk', 'flagged_ham' => 'Marked as not junk',
+        'discarded' => 'Not delivered', 'rdns' => 'Reverse DNS', 'dnsbl' => 'Blocklists',
+        'outbound_spooled' => 'Waiting to be sent', 'outbound_refused_later' => 'Refused after waiting', 'outbound_expired' => 'Expired while waiting',
+        'forward_queued' => 'To be forwarded', 'forward_sent' => 'Forwarded', 'forward_waiting' => 'Forward waits', 'forward_failed' => 'Forward failed', 'forward_skipped' => 'Not forwarded',
+    ];
+    /** Why a try to forward a message did not send it (#1755; mailserver/internal/forward). */
+    public const array FORWARD_REASONS = [
+        'no_mx' => 'the domain has no mail server', 'bad_address' => 'the saved address is not one that mail can be sent to',
+        'bad_message' => 'the message has line ends that mail servers do not accept', 'too_large' => 'the message is too large',
+        'no_8bit' => 'the receiving server does not accept the text of the message', 'refused' => 'the receiving server refused it',
+        'expired' => 'the receiving server could not take it for three days', 'deferred' => 'the receiving server asked to try again later',
+        'dns' => 'a DNS lookup failed', 'private_address' => 'the receiving server has no public address', 'connect' => 'no connection to the receiving server',
+        'dropped' => 'the connection was lost', 'protocol' => 'the receiving server gave an answer that is not valid', 'no_tls' => 'the receiving server does not offer TLS',
+        'tls' => 'the TLS connection failed', 'certificate' => 'the receiving server\'s certificate is not valid for its name',
+    ];
+    /** Why a message was not forwarded at all (#1755). */
+    public const array FORWARD_SKIPPED = [
+        'own_address' => 'the message is from the mailbox itself', 'already_delivered' => 'the message had been delivered to the mailbox before',
+        'too_many_hops' => 'the message has passed too many servers', 'not_allowed' => 'the mailbox no longer forwards there, or the domain is no longer allowed',
     ];
 
     /** The search's text fields and the most characters each takes (as the API does). */
@@ -386,7 +404,9 @@ final class MailTracePages
         $line = match ($event) {
             'connected' => 'From ' . ($s('remote_ip') ?: 'an unknown address') . ($s('listener') !== '' ? ' on ' . $s('listener') : ''),
             'tls' => trim($s('version') . ' ' . $s('cipher')) . ($s('sni') !== '' ? ', for ' . $s('sni') : ''),
-            'helo' => ($data['esmtp'] ?? null) === true ? 'EHLO ' . $s('name') : 'HELO ' . $s('name'),
+            'helo' => (($data['esmtp'] ?? null) === true ? 'EHLO ' . $s('name') : 'HELO ' . $s('name')) . self::describeHeloChecks($data),
+            'rdns' => self::describeRdns($data),
+            'dnsbl' => self::describeDnsbl($data),
             'auth' => trim($s('mechanism') . ': ' . $s('result'), ': '),
             'mail_from' => $address === null ? 'The null sender (a bounce or a notice)' : 'From ' . $address . ($s('declared_size') !== '' ? ', ' . $s('declared_size') . ' bytes declared' : ''),
             'spf' => trim($s('result') . ($s('domain') !== '' ? ' for ' . $s('domain') : '') . ($s('mechanism') !== '' ? ' (' . $s('mechanism') . ')' : '')),
@@ -397,14 +417,115 @@ final class MailTracePages
             'virus_verdict' => self::describeVirus($data),
             'spam_verdict' => 'Score ' . ($s('score') ?: '?') . ', ' . (self::OUTCOME_LABELS[$s('outcome')] ?? ($s('outcome') === 'accept' ? 'not spam' : ($s('outcome') === 'reject' ? 'refused' : $s('outcome')))),
             'accepted', 'rejected' => $reply(),
-            'stored' => 'In ' . ($s('folder') ?: 'the inbox') . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : ''),
+            'stored' => 'In ' . ($s('folder') ?: 'the inbox') . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : '') . ($s('via') === 'catch_all' ? ', through the domain\'s catch-all' : ''),
             'quarantined' => 'Held in quarantine' . ($s('blob_size') !== '' ? ', ' . $s('blob_size') . ' bytes' : ''),
             'released' => 'Released into ' . ($s('folder') ?: 'the inbox') . ($s('by') !== '' ? ' by ' . $s('by') : ''),
-            'outbound_handed' => $s('recipients') !== '' ? $s('recipients') . ' recipients' : '',
+            'outbound_handed' => ($s('recipients') !== '' ? $s('recipients') . ' recipients' : '') . ($s('spooled') === 'yes' ? ' (after waiting)' : ''),
+            'outbound_spooled' => 'The sending service did not answer; waiting' . ($s('recipients') !== '' ? ', ' . $s('recipients') . ' recipients' : ''),
+            'outbound_refused_later' => 'Not sent: refused when handed on' . ($s('code') !== '' ? ' (' . $s('code') . ')' : ''),
+            'outbound_expired' => 'Not sent: the sending service did not answer in time',
+            'forward_queued', 'forward_sent', 'forward_waiting', 'forward_failed', 'forward_skipped' => self::describeForward($event, $data, $address),
             'flagged_spam', 'flagged_ham' => self::describeFlag($data),
+            'discarded' => $s('reason') === 'mailbox_erased' ? 'The mailbox was erased after the message was accepted for it' : '',
             default => '',
         };
         return mb_substr($line, 0, 300);
+    }
+
+    /**
+     * A forward to the mailbox's outside address in one line (#1755): where it goes, the mail server that answered, its
+     * reply, and why it waits or was not sent.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    private static function describeForward(string $event, array $data, ?string $address): string
+    {
+        $s = static fn (string $key): string => self::str($data[$key] ?? null);
+        $to = 'To ' . ($address ?? ($s('domain') ?: 'the outside address'));
+        $host = $s('host') !== '' ? ', ' . $s('host') : '';
+        $reply = trim($s('code') . ' ' . $s('status'));
+        $reply = $reply !== '' ? " ($reply)" : '';
+        $attempts = is_int($data['attempts'] ?? null) && $data['attempts'] > 0 ? ', ' . $data['attempts'] . ($data['attempts'] === 1 ? ' try' : ' tries') : '';
+        $reason = self::FORWARD_REASONS[$s('reason')] ?? $s('reason');
+        return match ($event) {
+            'forward_queued' => $to . ($s('size') !== '' ? ', ' . $s('size') . ' bytes' : ''),
+            'forward_sent' => $to . $host . $reply . ($s('tls') !== '' ? ', ' . $s('tls') : '') . $attempts,
+            'forward_waiting' => $to . $host . ($reason !== '' ? ': ' . $reason : '') . $reply . $attempts . ($s('next_at') !== '' ? ', next at ' . $s('next_at') : ''),
+            'forward_failed' => $to . $host . ($reason !== '' ? ': ' . $reason : '') . $reply . $attempts . '. The mailbox has its copy and a notice',
+            default => $to . ($s('reason') !== '' ? ': ' . (self::FORWARD_SKIPPED[$s('reason')] ?? $s('reason')) : ''),
+        };
+    }
+
+    /**
+     * What the HELO name says (#1554), after it: nothing for an event from before the checks.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    private static function describeHeloChecks(array $data): string
+    {
+        $notes = [];
+        if (($data['fqdn'] ?? null) === false && ($data['is_ip_literal'] ?? null) === false) {
+            $notes[] = 'not a full domain name';
+        }
+        if (($data['our_name'] ?? null) === true) {
+            $notes[] = "this server's own name, from another host";
+        }
+        $notes[] = match ($data['matches_rdns'] ?? null) {
+            true => 'matches the reverse DNS name',
+            false => 'does not match the reverse DNS name',
+            default => '',
+        };
+        $notes = array_values(array_filter($notes));
+        return $notes === [] ? '' : ' (' . implode('; ', $notes) . ')';
+    }
+
+    /**
+     * A reverse DNS check in words (#1554): "mail.example.net, which resolves back to the address".
+     *
+     * @param array<array-key, mixed> $data
+     */
+    public static function describeRdns(array $data): string
+    {
+        $name = self::str($data['name'] ?? null);
+        $line = match (self::str($data['result'] ?? null)) {
+            'pass' => $name . ', which resolves back to the address',
+            'mismatch' => ($name !== '' ? $name . ', which does not' : 'A name that does not') . ' resolve back to the address',
+            'none' => 'The address has no reverse DNS name',
+            'temperror' => 'Not known: the DNS lookup failed or took too long' . ($name !== '' ? " (first name $name)" : ''),
+            default => '',
+        };
+        return $line . (is_int($data['ms'] ?? null) && $line !== '' ? ', ' . $data['ms'] . ' ms' : '');
+    }
+
+    /**
+     * The blocklists' answers in words (#1554): which listed the client, which failed, and what was done.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    public static function describeDnsbl(array $data): string
+    {
+        $listed = [];
+        $failed = [];
+        foreach (is_array($data['zones'] ?? null) ? $data['zones'] : [] as $z) {
+            if (!is_array($z)) {
+                continue;
+            }
+            $zone = self::str($z['zone'] ?? null);
+            if (($z['listed'] ?? null) === true) {
+                $codes = array_filter(is_array($z['codes'] ?? null) ? $z['codes'] : [], 'is_string');
+                $listed[] = $zone . ($codes !== [] ? ' (' . implode(', ', $codes) . ')' : '');
+            } elseif (self::str($z['error'] ?? null) !== '') {
+                $failed[] = $zone . ': ' . self::str($z['error'] ?? null);
+            }
+        }
+        $line = $listed === [] ? 'Not listed' : 'Listed by ' . implode(', ', $listed);
+        $line .= match (self::str($data['action'] ?? null)) {
+            'reject' => ', refused at the recipients',
+            'score' => ', added to the spam score',
+            'log' => ', recorded only',
+            default => '',
+        };
+        return $line . ($failed !== [] ? '; ' . implode('; ', $failed) : '');
     }
 
     /**
@@ -458,7 +579,7 @@ final class MailTracePages
     private static function bad(string $event, array $data): bool
     {
         return match ($event) {
-            'rejected', 'quarantined' => true,
+            'rejected', 'quarantined', 'forward_failed' => true,
             'virus_verdict' => in_array($data['result'] ?? null, ['infected', 'unscanned'], true),
             'rcpt' => self::str($data['code'] ?? null) !== '250',
             'spf' => in_array($data['result'] ?? null, ['fail', 'softfail', 'permerror', 'temperror'], true),

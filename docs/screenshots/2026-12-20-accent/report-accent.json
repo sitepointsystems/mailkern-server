@@ -1,0 +1,101 @@
+{
+  "failed": 0,
+  "results": [
+    {
+      "name": "light: the dashboard is drawn in its theme",
+      "ok": true,
+      "detail": {
+        "scheme": "normal"
+      }
+    },
+    {
+      "name": "light: the active nav link takes the info tint",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(232, 228, 255)",
+        "fg": "rgb(59, 42, 176)"
+      }
+    },
+    {
+      "name": "light: the 14-day bars are brand-400, today brand-600",
+      "ok": true,
+      "detail": {
+        "bar": "rgb(139, 123, 255)",
+        "today": "rgb(91, 69, 240)"
+      }
+    },
+    {
+      "name": "light: the primary button is brand-600",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(91, 69, 240)"
+      }
+    },
+    {
+      "name": "light: the empty name shows its validation message",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "light: the info badge takes the info tint",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(232, 228, 255)",
+        "fg": "rgb(59, 42, 176)"
+      }
+    },
+    {
+      "name": "light: the sign-in page shows its form",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "dark: the dashboard is drawn in its theme",
+      "ok": true,
+      "detail": {
+        "scheme": "dark"
+      }
+    },
+    {
+      "name": "dark: the active nav link takes the info tint",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(28, 24, 64)",
+        "fg": "rgb(179, 168, 255)"
+      }
+    },
+    {
+      "name": "dark: the 14-day bars are brand-400, today brand-600",
+      "ok": true,
+      "detail": {
+        "bar": "rgb(139, 123, 255)",
+        "today": "rgb(91, 69, 240)"
+      }
+    },
+    {
+      "name": "dark: the primary button is brand-600",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(91, 69, 240)"
+      }
+    },
+    {
+      "name": "dark: the empty name shows its validation message",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "dark: the info badge takes the info tint",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(28, 24, 64)",
+        "fg": "rgb(179, 168, 255)"
+      }
+    },
+    {
+      "name": "dark: the sign-in page shows its form",
+      "ok": true,
+      "detail": {}
+    }
+  ]
+}

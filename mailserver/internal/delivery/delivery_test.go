@@ -27,10 +27,17 @@ var (
 	two = store.Mailbox{Tenant: "22222222-2222-4222-8222-222222222222", ID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}
 )
 
-// resolver is a mailbox map the test can change.
+// resolver is a mailbox map the test can change, with each tenant's quarantine cap (#1549; none unless set).
 type resolver struct {
-	mu sync.Mutex
-	m  map[string]store.Mailbox
+	mu   sync.Mutex
+	m    map[string]store.Mailbox
+	caps map[string]int64
+}
+
+func (r *resolver) QuarantineCap(tenant string) int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.caps[tenant]
 }
 
 func (r *resolver) Resolve(rcpt string) (store.Mailbox, bool) {
@@ -55,6 +62,7 @@ type env struct {
 	now    time.Time
 	logs   *bytes.Buffer
 	logger *slog.Logger
+	rewire func() // sets the agent up again after a restart (bounce_test.go)
 }
 
 func setup(t *testing.T) *env {
@@ -166,6 +174,7 @@ func TestDelivers(t *testing.T) {
 		t.Fatalf("%d and %d copies", len(got1), len(got2))
 	}
 	want := "Return-Path: <sender@example.org>\r\n" +
+		"X-Original-To: one@example.com\r\nDelivered-To: one@example.com\r\n" +
 		"Received: from client.example.org ([192.0.2.7])\r\n" +
 		"\tby mx.example.com (Mailkern) with ESMTPS id " + se.TraceID + "\r\n" +
 		"\tfor <one@example.com>; Sat, 05 Dec 2026 17:59:00 +0000\r\n" + msg
@@ -283,6 +292,66 @@ func TestTheVerdictChoosesWhereTheMessageGoes(t *testing.T) {
 	e.agent.RunOnce()
 	if inInbox, _ := h.Messages(h.Inbox()); len(inInbox) != 2 {
 		t.Fatalf("Inbox: %+v", inInbox)
+	}
+}
+
+// #1549: the backstop. Below 1.5 times the tenant's quarantine cap a spam copy is held; at it, the copy goes into Junk
+// with reason quarantine_full on its stored event; another tenant with room is held as before, a virus copy is never
+// filed into Junk, and no cap (an older control plane) holds whatever the total.
+func TestTheQuarantineBackstop(t *testing.T) {
+	e := setup(t)
+	fill := func(mb store.Mailbox, blob string, n int) {
+		t.Helper()
+		if _, err := e.store.Quarantine(mb, blob, nil, strings.NewReader(strings.Repeat("x", n))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill(one, "00000000000000000000000000000001", 149)
+	e.res.caps = map[string]int64{one.Tenant: 100, two.Tenant: 100}
+	held := func(id string, mb store.Mailbox) bool {
+		ok, err := e.store.Quarantined(mb, store.DeliveryBlobID(id, mb))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	quarantine := func(se *smtpd.Envelope) {
+		se.Spam = &smtpd.SpamOutcome{Result: spam.Result{Score: 120, Hits: []spam.Hit{{Rule: "a", Score: 120}}}, Outcome: spam.Quarantine}
+	}
+	first, _ := e.putWith(t, msg, quarantine, rcpt("one@example.com"))
+	e.agent.RunOnce()
+	if !held(first, one) {
+		t.Fatalf("at 1.49 times the cap the copy is held: %s", e.logs)
+	}
+	// now well past 1.5 times: the next one goes into Junk; tenant two (empty) still holds
+	second, _ := e.putWith(t, msg, quarantine, rcpt("one@example.com"), rcpt("two@example.com"))
+	e.agent.RunOnce()
+	if held(second, one) || !held(second, two) {
+		t.Fatalf("one held %v, two held %v: %s", held(second, one), held(second, two), e.logs)
+	}
+	h, err := e.store.Open(one)
+	if err != nil {
+		t.Fatal(err)
+	}
+	junk, _ := h.FolderByName("Junk")
+	if inJunk, _ := h.Messages(junk.ID); len(inJunk) != 1 {
+		t.Fatalf("Junk: %+v", inJunk)
+	}
+	if !strings.Contains(e.logs.String(), "quarantine full") {
+		t.Fatalf("no warning: %s", e.logs)
+	}
+	// a virus copy is held all the same
+	virus, _ := e.putWith(t, msg, scannedWith(marked, holding), rcpt("one@example.com"))
+	e.agent.RunOnce()
+	if !held(virus, one) {
+		t.Fatalf("a virus copy was not held: %s", e.logs)
+	}
+	// no cap: held whatever the total
+	e.res.caps = nil
+	third, _ := e.putWith(t, msg, quarantine, rcpt("one@example.com"))
+	e.agent.RunOnce()
+	if !held(third, one) {
+		t.Fatalf("without a cap the copy is held: %s", e.logs)
 	}
 }
 
@@ -501,13 +570,13 @@ func TestPrefixForms(t *testing.T) {
 		change func(*spool.Envelope)
 		want   string
 	}{
-		{func(e *spool.Envelope) {}, "Return-Path: <>\r\nReceived: from unknown\r\n\tby mx.example.com (Mailkern) with ESMTP id tr_X.1\r\n\tfor <a@example.com>; Fri, 02 Jan 2026 03:04:05 +0000\r\n"},
+		{func(e *spool.Envelope) {}, "Return-Path: <>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\nReceived: from unknown\r\n\tby mx.example.com (Mailkern) with ESMTP id tr_X.1\r\n\tfor <a@example.com>; Fri, 02 Jan 2026 03:04:05 +0000\r\n"},
 		{func(e *spool.Envelope) { e.RemoteIP = "2001:db8::1"; e.Helo = "h.example.org" }, "Received: from h.example.org ([IPv6:2001:db8::1])\r\n"},
 		{func(e *spool.Envelope) { e.RemoteIP = "::ffff:192.0.2.1" }, "Received: from unknown ([192.0.2.1])\r\n"},
 		{func(e *spool.Envelope) {
 			e.Auth, e.MailFrom, e.TLS, e.Helo = "one@example.com", "one@example.com", true, "c.example.org"
 		},
-			"Return-Path: <one@example.com>\r\nAuthentication-Results: mx.example.com;\r\n\tauth=pass smtp.auth=one@example.com;\r\n" +
+			"Return-Path: <one@example.com>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\nAuthentication-Results: mx.example.com;\r\n\tauth=pass smtp.auth=one@example.com;\r\n" +
 				"\tspf=pass (authenticated submission) smtp.mailfrom=one@example.com\r\nReceived: from c.example.org\r\n" +
 				"\tby mx.example.com (Mailkern) with ESMTPSA id tr_X.1\r\n"},
 		{func(e *spool.Envelope) { e.Auth, e.MailFrom = `o;n\e(1)@example.com`, `o;n\e(1)@example.com` },
@@ -516,7 +585,7 @@ func TestPrefixForms(t *testing.T) {
 	} {
 		e := base
 		c.change(&e)
-		got := string(Prefix(e, "a@example.com", "mx.example.com"))
+		got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
 		if !strings.Contains(got, c.want) {
 			t.Fatalf("got %q, want %q in it", got, c.want)
 		}
@@ -532,11 +601,11 @@ func TestPrefixWithLearnedRule(t *testing.T) {
 		Verdicts:   []string{spool.VerdictTag, spool.VerdictAccept},
 		Recipients: []string{"a@example.com", "b@example.com"}, Learned: []string{"bayes_95", "bayes_00"},
 		Spam: &spool.Spam{Score: 30, Rules: []spool.SpamHit{{Rule: "date_missing", Score: 30}}}}
-	if got := string(Prefix(e, "a@example.com", "mx.example.com")); !strings.Contains(got, "X-Mailkern-Spam: yes, score=5.5,\r\n\trules=date_missing,bayes_95\r\n") {
+	if got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{})); !strings.Contains(got, "X-Mailkern-Spam: yes, score=5.5,\r\n\trules=date_missing,bayes_95\r\n") {
 		t.Fatalf("%q", got)
 	}
 	e.Spam.Score, e.Spam.Rules = 0, []spool.SpamHit{}
-	if got := string(Prefix(e, "b@example.com", "mx.example.com")); !strings.Contains(got, "X-Mailkern-Spam: no, score=-1.0\r\n") {
+	if got := string(Prefix(e, "b@example.com", "mx.example.com", Addressed{})); !strings.Contains(got, "X-Mailkern-Spam: no, score=-1.0\r\n") {
 		t.Fatalf("%q", got)
 	}
 	if d := withLearned(e, 1, map[string]any{}); fmt.Sprint(d["bayes"]) != "map[rule:bayes_00 score:-1.0]" {
@@ -554,7 +623,7 @@ func TestPrefixWithDKIM(t *testing.T) {
 		Helo: "mail.sender.example", MailFrom: "someone@sender.example",
 		SPF:  &spool.SPF{Result: "pass", Identity: "mailfrom", Domain: "sender.example", Mechanism: "-all"},
 		DKIM: &spool.DKIM{}}
-	got := string(Prefix(base, "a@example.com", "mx.example.com"))
+	got := string(Prefix(base, "a@example.com", "mx.example.com", Addressed{}))
 	if !strings.Contains(got, "Authentication-Results: mx.example.com;\r\n\tspf=pass smtp.mailfrom=someone@sender.example;\r\n\tdkim=none\r\nReceived-SPF: ") {
 		t.Fatalf("%q", got)
 	}
@@ -566,8 +635,8 @@ func TestPrefixWithDKIM(t *testing.T) {
 		{Result: "fail", Reason: "body hash (did) not verify", Domain: "sender.example", Selector: `s"2`, Algorithm: "ed25519-sha256", BodyLength: -1},
 		{Result: "permerror", Reason: "no key", Domain: strings.Repeat("d", 60) + ".example", Selector: strings.Repeat("s", 40), Algorithm: "rsa-sha256", BodyLength: -1},
 	}}
-	got = string(Prefix(e, "a@example.com", "mx.example.com"))
-	want := "Return-Path: <someone@sender.example>\r\n" +
+	got = string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
+	want := "Return-Path: <someone@sender.example>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\n" +
 		"Authentication-Results: mx.example.com;\r\n" +
 		"\tdkim=pass header.d=sender.example header.s=s1 header.a=rsa-sha256;\r\n" +
 		"\tdkim=fail (body hash \\(did\\) not verify) header.d=sender.example\r\n\t header.s=\"s\\\"2\" header.a=ed25519-sha256;\r\n" +
@@ -597,7 +666,7 @@ func TestPrefixWithDMARC(t *testing.T) {
 			{Result: "none", FromDomain: "plain.example", Reason: "no DMARC policy"},
 			{Result: "permerror", Reason: "no From field (really)"},
 		}}}
-	got := string(Prefix(e, "a@example.com", "mx.example.com"))
+	got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
 	want := "Authentication-Results: mx.example.com;\r\n\tdkim=none;\r\n" +
 		"\tdmarc=pass (p=reject dis=none) header.from=sender.example;\r\n" +
 		"\tdmarc=fail (p=quarantine dis=quarantine) header.from=shop.example;\r\n" +
@@ -614,8 +683,8 @@ func TestPrefixWithSPF(t *testing.T) {
 	base := spool.Envelope{TraceID: "tr_X.1", ReceivedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), RemoteIP: "192.0.2.7",
 		Helo: "mail.sender.example", MailFrom: "someone@sender.example",
 		SPF: &spool.SPF{Result: "pass", Identity: "mailfrom", Domain: "sender.example", Mechanism: "ip4:192.0.2.0/24", Lookups: 1}}
-	got := string(Prefix(base, "a@example.com", "mx.example.com"))
-	want := "Return-Path: <someone@sender.example>\r\n" +
+	got := string(Prefix(base, "a@example.com", "mx.example.com", Addressed{}))
+	want := "Return-Path: <someone@sender.example>\r\nX-Original-To: a@example.com\r\nDelivered-To: a@example.com\r\n" +
 		"Authentication-Results: mx.example.com;\r\n\tspf=pass smtp.mailfrom=someone@sender.example\r\n" +
 		"Received-SPF: pass (mx.example.com: domain of someone@sender.example designates 192.0.2.7 as permitted sender)\r\n" +
 		"\tclient-ip=192.0.2.7; envelope-from=\"someone@sender.example\"; helo=mail.sender.example;\r\n" +
@@ -629,7 +698,7 @@ func TestPrefixWithSPF(t *testing.T) {
 	e := base
 	e.MailFrom, e.RemoteIP, e.Helo = "", "2001:db8::7", `h"(x).example`
 	e.SPF = &spool.SPF{Result: "permerror", Identity: "helo", Domain: `h"(x).example`, Mechanism: `bad term: a:%{z} "q" \ (`}
-	got = string(Prefix(e, "a@example.com", "mx.example.com"))
+	got = string(Prefix(e, "a@example.com", "mx.example.com", Addressed{}))
 	for _, part := range []string{
 		"Return-Path: <>\r\n",
 		"\tspf=permerror smtp.helo=\"h\\\"(x).example\"\r\n",
@@ -647,7 +716,7 @@ func TestPrefixWithSPF(t *testing.T) {
 	for _, r := range []string{"fail", "softfail", "neutral", "none", "temperror"} {
 		e := base
 		e.SPF = &spool.SPF{Result: r, Identity: "mailfrom", Domain: "sender.example", Mechanism: "-all"}
-		if got := string(Prefix(e, "a@example.com", "mx.example.com")); !strings.Contains(got, "Received-SPF: "+r+" (mx.example.com: ") || !strings.Contains(got, "spf="+r+" ") {
+		if got := string(Prefix(e, "a@example.com", "mx.example.com", Addressed{})); !strings.Contains(got, "Received-SPF: "+r+" (mx.example.com: ") || !strings.Contains(got, "spf="+r+" ") {
 			t.Fatalf("%s: %q", r, got)
 		}
 	}

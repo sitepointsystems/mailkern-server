@@ -42,6 +42,8 @@
       <h2 class="mb-1">Receives</h2>
       <p class="break-all">{{ mailbox.address }}</p>
       {% for a in mailbox.aliases %}<p class="break-all" data-alias>{{ a }} <span class="muted text-xs">alias</span></p>{% endfor %}
+      {# #1754: the saved outside address; whether its domain is on the operators' list now is not a tenant's to read #}
+      {% if mailbox.forward_to %}<p class="mt-1 break-all" data-forward-to>Forwards to {{ mailbox.forward_to }} <span class="muted text-xs">while the platform's operators allow its domain</span></p>{% endif %}
       <p class="muted mt-1 text-xs" data-quota>Quota: {% if mailbox.quota.bytes is null and mailbox.quota.messages is null %}no limit{% else %}{% if mailbox.quota.bytes is not null %}{{ mailbox.quota.bytes|bytes }}{% endif %}{% if mailbox.quota.bytes is not null and mailbox.quota.messages is not null %}, {% endif %}{% if mailbox.quota.messages is not null %}{{ mailbox.quota.messages|number_format }} messages{% endif %}{% endif %}.</p>
       {% if spam_href %}<p class="mt-2" data-spam-rules><a class="underline" href="{{ spam_href }}">Allow and block rules</a></p>{% endif %}
     </div>

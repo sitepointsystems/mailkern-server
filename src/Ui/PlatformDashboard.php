@@ -363,8 +363,43 @@ final class PlatformDashboard
     }
 
     /**
+     * The mail server's backup and restore check, each when it needs a look (platform_backups.get, #1724), as items of
+     * "Worth a look"; a single one when the mail server's record cannot be read.
+     *
+     * @return list<array{key: string, tone: string, label: string, count: ?int, more: bool, href: string}>
+     */
+    private static function backups(UiContext $ctx): array
+    {
+        $r = $ctx->call('platform_backups.get');
+        if (!$r->ok()) {
+            return [];
+        }
+        $labels = [
+            'backup' => [
+                'late' => 'The mail server\'s backup is late',
+                'failed' => 'The mail server\'s last backup did not cover every tenant',
+                'never_run' => 'The mail server has no recorded backup',
+                'unknown' => 'How the mail server\'s backups go is not known',
+            ],
+            'restore_check' => [
+                'late' => 'No restore check of a backup has passed for over a month',
+                'failed' => 'The last restore check of a backup failed',
+                'never_run' => 'No backup has had a restore check yet',
+            ],
+        ];
+        $items = [];
+        foreach ($labels as $part => $byState) {
+            $p = (array) $r->body[$part];
+            if ($p['level'] !== 'ok' && isset($byState[$p['state']])) {
+                $items[] = ['key' => $part, 'tone' => PlatformBackupPages::TONES[$p['level']], 'label' => $byState[$p['state']], 'count' => null, 'more' => false, 'href' => PlatformBackupPages::BASE];
+            }
+        }
+        return $items;
+    }
+
+    /**
      * Open items worth a look, worst first, each linked to where it is dealt with: feedback events that failed or
-     * matched no message, open notices per tenant, tenants with mail held by their limit, a silent feedback
+     * matched no message, a late or failed backup or restore check, open notices per tenant, tenants with mail held by their limit, a silent feedback
      * pipeline and failing domains or connections. An empty list means nothing waits.
      *
      * @param list<array<string, mixed>> $notices
@@ -386,6 +421,7 @@ final class PlatformDashboard
                 $items[] = ['key' => $warning, 'tone' => 'bad', 'label' => $label, 'count' => null, 'more' => false, 'href' => '#dash-scanner'];
             }
         }
+        array_push($items, ...self::backups($ctx));
         foreach (['failed' => ['bad', 'feedback event failed to process', 'feedback events failed to process'], 'unmatched' => ['warn', 'feedback event matched no message', 'feedback events matched no message']] as $state => [$tone, $one, $many]) {
             $r = $ctx->call('raw_events.list', [], ['state' => $state, 'limit' => self::EVENTS_READ]);
             if ($r->ok() && (array) $r->body['data'] !== []) {
@@ -393,6 +429,12 @@ final class PlatformDashboard
                 $more = ($r->body['next_cursor'] ?? null) !== null;
                 $items[] = ['key' => "events_$state", 'tone' => $tone, 'label' => ($n === 1 && !$more ? $one : $many), 'count' => $n, 'more' => $more, 'href' => '/raw-events?state=' . $state];
             }
+        }
+        // erasures from the mail server's store that wait over an hour (#1571): mk-mail away, a hold, or not set
+        $late = $ctx->call('mail_store_erasures.late');
+        if ($late->ok() && (int) ($late->body['late'] ?? 0) > 0) {
+            $n = (int) $late->body['late'];
+            $items[] = ['key' => 'erasures_late', 'tone' => 'warn', 'label' => $n === 1 ? 'erasure from the mail server has waited over an hour' : 'erasures from the mail server have waited over an hour', 'count' => $n, 'more' => false, 'href' => '/audit'];
         }
         if ($health['count'] > 0) {
             $items[] = ['key' => 'failing', 'tone' => 'bad', 'label' => $health['count'] === 1 ? 'tenant with a failing domain or connection' : 'tenants with a failing domain or connection', 'count' => $health['count'], 'more' => false, 'href' => '#dash-health'];

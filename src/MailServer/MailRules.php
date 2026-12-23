@@ -13,6 +13,8 @@ use Mailkern\Users\PasswordRule;
  *
  * - domain (create only, fixed afterwards): a lower-case host name of at least two labels (MailDirectory::validDomain).
  * - inbound_enabled: whether mk-mail accepts mail for the domain; off, its mailboxes still log in.
+ * - catch_all_mailbox_id (#1704): the public id of the mailbox that takes mail to unknown addresses in the domain, or
+ *   null for none. The service checks that it is a live mailbox of the tenant.
  * - address (create only, fixed afterwards): local@domain, a dot-atom local part of at most 64 characters, in one of
  *   the tenant's live mail domains (the service checks that), 254 characters in all.
  * - password: 12 to 1024 bytes, write-only; stored as an Argon2id hash.
@@ -25,6 +27,8 @@ use Mailkern\Users\PasswordRule;
  * - aliases (M5.2): the other addresses that deliver into the mailbox, the whole list each time; at most 20, each an
  *   address like the mailbox's, repeats taken once. The service checks that each is in one of the tenant's live mail
  *   domains and is no mailbox's address and no other mailbox's alias.
+ * - forward_to (#1754): the one outside address the mailbox's mail is also sent to, or null for none. The service checks
+ *   that its domain is on the operators' list and not on this Mailkern (ForwardDomainService).
  */
 final class MailRules
 {
@@ -43,11 +47,11 @@ final class MailRules
 
     /**
      * @param array<string, mixed> $input
-     * @return array{domain: string, inbound_enabled?: bool}
+     * @return array{domain: string, inbound_enabled?: bool, catch_all_mailbox_id?: ?string}
      */
     public static function forDomainCreate(array $input): array
     {
-        $f = (new Fields($input))->only(['domain', 'inbound_enabled']);
+        $f = (new Fields($input))->only(['domain', 'inbound_enabled', 'catch_all_mailbox_id']);
         if (!$f->has('domain')) {
             $f->error('domain', 'required', 'Domain is required.');
         } elseif (!is_string($input['domain']) || !MailDirectory::validDomain(strtolower(trim($input['domain'])))) {
@@ -56,13 +60,28 @@ final class MailRules
             $f->accept('domain', strtolower(trim($input['domain'])));
         }
         $f->bool('inbound_enabled', 'Inbound mail');
-        /** @var array{domain: string, inbound_enabled?: bool} */
+        self::catchAll($f, $input);
+        /** @var array{domain: string, inbound_enabled?: bool, catch_all_mailbox_id?: ?string} */
         return $f->done();
+    }
+
+    /** @param array<string, mixed> $input */
+    private static function catchAll(Fields $f, array $input): void
+    {
+        if (!$f->has('catch_all_mailbox_id')) {
+            return;
+        }
+        $id = $input['catch_all_mailbox_id'];
+        if ($id !== null && (!is_string($id) || preg_match('/^' . MailDirectory::MAILBOX_PREFIX . '_[0-9A-Z]{26}\z/', $id) !== 1)) {
+            $f->error('catch_all_mailbox_id', 'format', 'The catch-all must be the id of a mailbox (mbx_…), or null for none.');
+            return;
+        }
+        $f->accept('catch_all_mailbox_id', $id);
     }
 
     /**
      * @param array<string, mixed> $input
-     * @return array{inbound_enabled?: bool}
+     * @return array{inbound_enabled?: bool, catch_all_mailbox_id?: ?string}
      */
     public static function forDomainUpdate(array $input): array
     {
@@ -70,19 +89,20 @@ final class MailRules
         if (array_key_exists('domain', $input)) {
             $f->error('domain', 'read_only', 'The domain name cannot be changed. Add the new domain and delete this one.');
         }
-        $f->only(['inbound_enabled', 'domain'])->bool('inbound_enabled', 'Inbound mail');
-        /** @var array{inbound_enabled?: bool} */
+        $f->only(['inbound_enabled', 'catch_all_mailbox_id', 'domain'])->bool('inbound_enabled', 'Inbound mail');
+        self::catchAll($f, $input);
+        /** @var array{inbound_enabled?: bool, catch_all_mailbox_id?: ?string} */
         return $f->done();
     }
 
     /**
      * @param array<string, mixed> $input
      * @param list<string> $protocols the protocols a mailbox can be allowed here
-     * @return array{address: string, local_part: string, domain: string, password: string, quota_bytes?: ?int, quota_messages?: ?int, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int}
+     * @return array{address: string, local_part: string, domain: string, password: string, quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int}
      */
     public static function forMailboxCreate(array $input, string $tenantName = '', array $protocols = Mailbox::PROTOCOLS): array
     {
-        $f = (new Fields($input))->only(['address', 'aliases', 'password', 'quota', 'protocols', 'state', 'send_limits']);
+        $f = (new Fields($input))->only(['address', 'aliases', 'password', 'quota', 'forward_to', 'protocols', 'state', 'send_limits']);
         if (!$f->has('address')) {
             $f->error('address', 'required', 'Address is required.');
         } else {
@@ -98,14 +118,14 @@ final class MailRules
             $f->error('password', 'required', 'Password is required.');
         }
         self::common($f, $input, ['address' => is_string($input['address'] ?? null) ? $input['address'] : '', 'tenant' => $tenantName], $protocols);
-        /** @var array{address: string, local_part: string, domain: string, password: string, quota_bytes?: ?int, quota_messages?: ?int, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int} */
+        /** @var array{address: string, local_part: string, domain: string, password: string, quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int} */
         return $f->done();
     }
 
     /**
      * @param array<string, mixed> $input
      * @param list<string> $protocols the protocols a mailbox can be allowed here
-     * @return array{password?: string, quota_bytes?: ?int, quota_messages?: ?int, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int, sending_paused?: bool}
+     * @return array{password?: string, quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int, sending_paused?: bool}
      */
     public static function forMailboxUpdate(array $input, string $address = '', string $tenantName = '', array $protocols = Mailbox::PROTOCOLS): array
     {
@@ -113,11 +133,11 @@ final class MailRules
         if (array_key_exists('address', $input)) {
             $f->error('address', 'read_only', 'The address cannot be changed. Add a mailbox at the new address.');
         }
-        $f->only(['address', 'aliases', 'password', 'quota', 'protocols', 'state', 'send_limits', 'sending_paused', 'litigation_hold']);
+        $f->only(['address', 'aliases', 'password', 'quota', 'forward_to', 'protocols', 'state', 'send_limits', 'sending_paused', 'litigation_hold']);
         self::common($f, $input, ['address' => $address, 'tenant' => $tenantName], $protocols);
         $f->bool('sending_paused', 'Paused for sending');
         LitigationHold::rules($f, $input); // M8.3
-        /** @var array{password?: string, quota_bytes?: ?int, quota_messages?: ?int, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int, sending_paused?: bool, litigation_hold?: array{on: bool, reason: ?string}} */
+        /** @var array{password?: string, quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, aliases?: list<string>, protocols?: list<string>, state?: string, send_limit_hour?: int, send_limit_day?: int, sending_paused?: bool, litigation_hold?: array{on: bool, reason: ?string}} */
         return $f->done();
     }
 
@@ -143,6 +163,7 @@ final class MailRules
             }
         }
         self::quota($f, $input);
+        self::forwardTo($f, $input);
         if ($f->has('aliases')) {
             $aliases = $input['aliases'];
             if (!is_array($aliases) || !array_is_list($aliases)) {
@@ -198,11 +219,11 @@ final class MailRules
      * mailboxes that log in and reach it, the whole list each time.
      *
      * @param array<string, mixed> $input
-     * @return array{address: string, local_part: string, domain: string, quota_bytes?: ?int, quota_messages?: ?int, members?: list<string>}
+     * @return array{address: string, local_part: string, domain: string, quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, members?: list<string>}
      */
     public static function forSharedMailboxCreate(array $input): array
     {
-        $f = (new Fields($input))->only(['address', 'members', 'quota']);
+        $f = (new Fields($input))->only(['address', 'members', 'quota', 'forward_to']);
         if (!$f->has('address')) {
             $f->error('address', 'required', 'Address is required.');
         } else {
@@ -215,14 +236,15 @@ final class MailRules
             }
         }
         self::quota($f, $input);
+        self::forwardTo($f, $input);
         self::members($f, $input);
-        /** @var array{address: string, local_part: string, domain: string, quota_bytes?: ?int, quota_messages?: ?int, members?: list<string>} */
+        /** @var array{address: string, local_part: string, domain: string, quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, members?: list<string>} */
         return $f->done();
     }
 
     /**
      * @param array<string, mixed> $input
-     * @return array{quota_bytes?: ?int, quota_messages?: ?int, members?: list<string>, litigation_hold?: array{on: bool, reason: ?string}}
+     * @return array{quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, members?: list<string>, litigation_hold?: array{on: bool, reason: ?string}}
      */
     public static function forSharedMailboxUpdate(array $input): array
     {
@@ -230,12 +252,27 @@ final class MailRules
         if (array_key_exists('address', $input)) {
             $f->error('address', 'read_only', 'The address cannot be changed. Add a shared mailbox at the new address.');
         }
-        $f->only(['address', 'members', 'quota', 'litigation_hold']);
+        $f->only(['address', 'members', 'quota', 'forward_to', 'litigation_hold']);
         self::quota($f, $input);
+        self::forwardTo($f, $input);
         self::members($f, $input);
         LitigationHold::rules($f, $input); // M8.3
-        /** @var array{quota_bytes?: ?int, quota_messages?: ?int, members?: list<string>, litigation_hold?: array{on: bool, reason: ?string}} */
+        /** @var array{quota_bytes?: ?int, quota_messages?: ?int, forward_to?: ?string, members?: list<string>, litigation_hold?: array{on: bool, reason: ?string}} */
         return $f->done();
+    }
+
+    /** @param array<string, mixed> $input */
+    private static function forwardTo(Fields $f, array $input): void
+    {
+        if (!$f->has('forward_to')) {
+            return;
+        }
+        $address = $input['forward_to'] === null ? null : ForwardDomainService::address($input['forward_to']);
+        if ($address === null && $input['forward_to'] !== null) {
+            $f->error('forward_to', 'format', 'Forward to must be one outside address like someone@example.com, with a plain local part (no quotes, % or !) and a domain name, or null for none.');
+            return;
+        }
+        $f->accept('forward_to', $address);
     }
 
     /** @param array<string, mixed> $input */

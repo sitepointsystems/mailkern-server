@@ -10,11 +10,15 @@
 //
 // Before a copy for the Inbox is filed, the mailbox's mail rules (its active Sieve script, work item #835) choose
 // its folders, flags and forwards within the tenant (rules.go); a rule that fails files it into the Inbox. Once it
-// is filed, a mailbox whose vacation response is on answers its sender (vacation.go, work item #836).
+// is filed, a mailbox whose vacation response is on answers its sender (vacation.go, work item #836). A mailbox that
+// also sends its mail to an outside address has that forward queued before all this (outside.go, work item #1755).
 //
 // An entry that cannot be delivered now (a recipient the mailbox file no longer has, a store error, a message
 // whose bytes no longer match the SHA-256 in its envelope) stays in the spool and is tried again later, with a
-// growing pause. The spool's age alarm reports it. Bounces after a time limit come with the outbound slices.
+// growing pause. The spool's age alarm reports it. A copy that waits because its mailbox is full, or whose address
+// is no longer known, expires after three days and its sender gets a bounce (bounce.go, #1547); a copy for a
+// suspended tenant's mailbox is held for the suspension and expires after thirty days (#1776); a store error, a
+// damaged spool file or a recipient that cannot be looked up now (the control plane away, #1773) never bounces.
 package delivery
 
 import (
@@ -47,11 +51,32 @@ type Spool interface {
 	Read(id string) (spool.Envelope, io.ReadSeekCloser, error)
 	Remove(id string) error
 	Notify() <-chan struct{}
+	// the bounce after three days (bounce.go, #1547)
+	ReadBounce(id string) (spool.Bounce, bool, error)
+	WriteBounce(id string, b spool.Bounce) error
+	BounceSince() time.Time
 }
 
 // Resolver maps a spool recipient to its mailbox: the mailbox file now, the control plane later.
 type Resolver interface {
 	Resolve(recipient string) (store.Mailbox, bool)
+}
+
+// QuarantineCaps is what a Resolver may also tell (#1549): the tenant's quarantine cap in bytes, 0 for none. Above
+// 1.5 times it (the backstop: the control plane evicts above the cap itself), a spam copy that would be held is filed
+// into Junk instead, and its stored event says reason quarantine_full. A virus copy is never filed into Junk.
+type QuarantineCaps interface {
+	QuarantineCap(tenant string) int64
+}
+
+// QuarantineFull reports whether the tenant's held total has reached the backstop of its cap (#1549): 1.5 times it.
+// No cap, or a total that cannot be counted, is not full.
+func QuarantineFull(st *store.Store, tenant string, capBytes int64) bool {
+	if capBytes <= 0 {
+		return false
+	}
+	held, err := st.HeldBytes(tenant)
+	return err == nil && held >= capBytes+capBytes/2
 }
 
 // Pauses between attempts at an entry that could not be delivered: the first, doubled each time, at most the
@@ -68,7 +93,17 @@ const (
 var (
 	errUnresolved = errors.New(errPrefix + "a recipient has no mailbox")
 	errCorrupt    = errors.New(errPrefix + "the spooled message does not match its envelope")
+	// errLookup is a lookup without an answer (#1773): temporary, and never a reason to expire a copy
+	errLookup = errors.New(errPrefix + "an address cannot be looked up now")
 )
+
+// heldSuspended is the recipients of an entry whose tenant is suspended (#1776): their copies wait, up to
+// SuspendedAfter.
+type heldSuspended struct{ copies, of int }
+
+func (h heldSuspended) Error() string {
+	return fmt.Sprintf(errPrefix+"a recipient's tenant is suspended (%d of %d)", h.copies, h.of)
+}
 
 // Agent is the delivery worker.
 type Agent struct {
@@ -82,8 +117,14 @@ type Agent struct {
 	reports     ReportReader
 	invitations Invitations
 	vacation    VacationSender // the vacation replies (vacation.go)
+	bounces     Bouncer        // the bounce after three days (bounce.go)
+	outside     ForwardQueue   // the forwards to an outside address (outside.go)
+	since       time.Time      // the spool's grace marker: deadlines count from it at the earliest
 
 	mu          sync.Mutex
+	bounceHour  time.Time
+	bounceCount map[string]int // bounces sent outside this hour, by tenant
+	bounced     uint64
 	waiting     map[string]retry
 	copies      uint64
 	quarantined uint64
@@ -96,6 +137,8 @@ type Agent struct {
 type retry struct {
 	attempts int
 	next     time.Time
+	lookup   bool // the last attempt had a lookup without an answer (#1773)
+	held     int  // the copies held for a suspended tenant at the last attempt (#1776)
 }
 
 // New makes the worker. hostname is our name in the Received field.
@@ -106,7 +149,8 @@ func New(sp Spool, st *store.Store, r Resolver, hostname string, log *slog.Logge
 	if hostname == "" || len(hostname) > maxHost || strings.ContainsAny(hostname, " \t\r\n()<>;") || !printable(hostname) {
 		return nil, errors.New(errPrefix + "the host name is empty or not printable ASCII")
 	}
-	return &Agent{spool: sp, store: st, resolver: r, hostname: hostname, log: log, now: time.Now, waiting: map[string]retry{}, scripts: map[string]*sieve.Script{}}, nil
+	return &Agent{spool: sp, store: st, resolver: r, hostname: hostname, log: log, now: time.Now, waiting: map[string]retry{}, scripts: map[string]*sieve.Script{},
+		since: sp.BounceSince(), bounceCount: map[string]int{}}, nil
 }
 
 // SetTrace makes the agent record stored and quarantined in each message's trace (M1.12), numbered from
@@ -263,6 +307,7 @@ func printable(s string) bool {
 func (a *Agent) Run(ctx context.Context) {
 	t := time.NewTicker(rescan)
 	defer t.Stop()
+	a.countOverdue()
 	for {
 		a.RunOnce()
 		select {
@@ -314,6 +359,10 @@ func (a *Agent) postpone(id string, r retry, err error) {
 	r.attempts++
 	pause := firstRetry << min(r.attempts-1, 5)
 	r.next = a.now().Add(min(pause, maxRetry))
+	r.lookup = errors.Is(err, errLookup)
+	var held heldSuspended
+	_ = errors.As(err, &held)
+	r.held = held.copies
 	a.mu.Lock()
 	a.waiting[id] = r
 	a.deferrals++
@@ -329,10 +378,16 @@ func (a *Agent) deliver(id string) error {
 		return err
 	}
 	defer msg.Close()
+	bounce, hasBounce, err := a.spool.ReadBounce(id)
+	if err != nil {
+		return err
+	}
 	type target struct {
 		rcpt  string
 		index int // in env.Recipients: the trace's seq, the same on every attempt
 		mb    store.Mailbox
+		ref   string // the copy's spool reference: the entry's id, or a catch-all copy's own (catchall.go)
+		via   string // viaCatchAll for a catch-all copy, or ""
 	}
 	var targets []target
 	var (
@@ -343,26 +398,56 @@ func (a *Agent) deliver(id string) error {
 		invitation *imip.Message
 		trust      imip.Trust
 	)
-	seen := map[store.Mailbox]bool{}
+	seen := map[store.Mailbox]bool{} // every mailbox the message is addressed to, for the rules' redirects
+	copied := map[string]bool{}      // the copies planned, by mailbox and spool reference
 	unresolved := 0
+	var unknown []int // unresolved recipients, by index
+	unanswered := 0   // recipients whose lookup got no answer (#1773): they wait, and never expire for it
+	var held []int    // recipients whose tenant is suspended (#1776), by index
 	for i, r := range env.Recipients {
-		mb, ok := a.resolver.Resolve(r)
-		if !ok {
-			unresolved++
+		if hasBounce && bounce.Has(i) {
+			continue // past its deadline: never delivered again (#1547)
+		}
+		mb, catchAll, ok, err := a.resolve(r)
+		if err != nil {
+			unanswered++
 			continue
 		}
-		if !seen[mb] { // two addresses of one mailbox: one copy
-			seen[mb] = true
-			targets = append(targets, target{r, i, mb})
+		if suspended(mb, ok) {
+			held = append(held, i)
+			continue
+		}
+		if !ok {
+			unresolved++
+			unknown = append(unknown, i)
+			continue
+		}
+		seen[mb] = true
+		t := target{rcpt: r, index: i, mb: mb, ref: id}
+		if catchAll { // one copy per original recipient (#1705)
+			t.ref, t.via = catchAllRef(id, env.Recipients, i), viaCatchAll
+		}
+		if key := mb.Tenant + "\x00" + mb.ID + "\x00" + t.ref; !copied[key] { // two addresses of one mailbox: one copy
+			copied[key] = true
+			targets = append(targets, t)
 		}
 	}
 	// one recipient's copies, its rules' forwards and its vacation reply; the first error ends that recipient only
 	deliverOne := func(t target) error {
-		blob := store.DeliveryBlobID(id, t.mb)
+		blob := store.DeliveryBlobID(t.ref, t.mb)
 		verdict := env.VerdictOf(t.index)
+		if verdict == spool.VerdictQuarantine && !env.HeldForVirus(t.index) {
+			// #1549: the tenant's quarantine past the backstop: a spam copy goes into Junk, as for tag
+			if caps, ok := a.resolver.(QuarantineCaps); ok && QuarantineFull(a.store, t.mb.Tenant, caps.QuarantineCap(t.mb.Tenant)) {
+				if held, err := a.store.Quarantined(t.mb, blob); err == nil && !held { // a repeat of one held before stays held
+					verdict = spool.VerdictTag
+					a.log.Warn("quarantine full: a held copy filed into Junk", "trace_id", env.TraceID, "spool_id", id, "tenant", t.mb.Tenant, "mailbox", t.mb.ID)
+				}
+			}
+		}
 		if verdict == spool.VerdictQuarantine {
 			// held for the tenant, outside the mailbox and its quota (M1.11); a repeat finds it there
-			prefix := Prefix(env, t.rcpt, a.hostname)
+			prefix := Prefix(env, t.rcpt, a.hostname, a.addressed(t.rcpt, t.rcpt))
 			body := &checked{r: msg, h: sha256.New(), size: env.Size, want: env.SHA256}
 			made, err := a.store.Quarantine(t.mb, blob, prefix, body)
 			if err != nil {
@@ -381,8 +466,14 @@ func (a *Agent) deliver(id string) error {
 		if err != nil {
 			return err
 		}
+		if verdict == spool.VerdictAccept && t.via != viaCatchAll {
+			// the forward first, then the copy: a crash in between leaves one of each (outside.go)
+			if err := a.forwardOutside(env, msg, id, t.rcpt, t.index, t.mb); err != nil {
+				return err
+			}
+		}
 		inbox := folderFor(h, verdict)
-		prefix := Prefix(env, t.rcpt, a.hostname)
+		prefix := Prefix(env, t.rcpt, a.hostname, a.addressed(t.rcpt, t.rcpt))
 		// the mailbox's rules decide where its copy goes (rules.go); without any it is the Inbox, or Junk
 		p := a.rules(env, msg, t.rcpt, t.mb, h, inbox, verdict, prefix, seen, true)
 		if len(p.actions) > 0 {
@@ -414,16 +505,24 @@ func (a *Agent) deliver(id string) error {
 				}
 			}
 		}
-		if err := a.place(env, msg, id, id, t.mb, h, p.places, prefix, verdict, t.index, offer); err != nil {
+		tag := ""
+		if st, ok := a.resolver.(SubjectTags); ok && verdict == spool.VerdictTag {
+			tag = st.SubjectTag(t.rcpt) // #1555: the tenant's tag for its tagged mail, or none
+		}
+		if err := a.place(env, msg, id, t.ref, t.mb, h, p.places, prefix, verdict, tag, t.via, t.index, offer); err != nil {
+			if errors.Is(err, store.ErrOverQuota) {
+				return ownFull{err} // its own mailbox is full: it may expire (#1547)
+			}
 			return err
 		}
 		for _, f := range p.forwards {
-			if err := a.forwardCopy(env, msg, id, t.mb, f, seen); err != nil {
+			if err := a.forwardCopy(env, msg, id, t.ref, t.rcpt, t.mb, f, seen); err != nil {
 				return err
 			}
 		}
-		// the vacation response (vacation.go, #836): only for accepted mail its rules kept, once the copy is filed
-		if verdict == spool.VerdictAccept && len(p.places) > 0 {
+		// the vacation response (vacation.go, #836): only for accepted mail its rules kept, once the copy is filed;
+		// never for a catch-all copy, which was not addressed to the mailbox itself (#1705)
+		if verdict == spool.VerdictAccept && len(p.places) > 0 && t.via != viaCatchAll {
 			a.vacationReply(env, msg, t.rcpt, t.mb, prefix)
 		}
 		return nil
@@ -432,11 +531,23 @@ func (a *Agent) deliver(id string) error {
 	// the recipients after it. The errors are collected, and the entry stays while any is left; a recipient that has
 	// its copies is skipped on the next attempt.
 	var errs joined
+	var full []int // recipients whose own mailbox is full, by index
 	for _, t := range targets {
 		if _, err := msg.Seek(0, io.SeekStart); err != nil {
 			return append(errs, fmt.Errorf(errPrefix+"%w", err))
 		}
 		if err := deliverOne(t); err != nil {
+			if errors.Is(err, store.ErrGone) && a.store.IsErased(t.mb) {
+				// erased after the message was accepted for it (#1570, decision E2): the copy is dropped for good,
+				// without a bounce, and the entry goes once the other recipients have theirs
+				a.traceEvent(env, t.index, trace.Discarded, t.mb, map[string]any{"reason": "mailbox_erased"})
+				a.log.Info("message discarded: the mailbox is erased", "trace_id", env.TraceID, "spool_id", id, "tenant", t.mb.Tenant, "mailbox", t.mb.ID)
+				continue
+			}
+			var of ownFull
+			if errors.As(err, &of) {
+				full = append(full, t.index)
+			}
 			errs = append(errs, err)
 			if errors.Is(err, errCorrupt) {
 				break // the spooled message itself is damaged: every other recipient would fail the same way
@@ -447,8 +558,40 @@ func (a *Agent) deliver(id string) error {
 		// the copies made stay; the entry waits for the rest, which are skipped next time if already done
 		errs = append(errs, fmt.Errorf("%w (%d of %d)", errUnresolved, unresolved, len(env.Recipients)))
 	}
+	if unanswered > 0 {
+		errs = append(errs, fmt.Errorf("%w (%d of %d recipients)", errLookup, unanswered, len(env.Recipients)))
+	}
+	if len(held) > 0 {
+		errs = append(errs, heldSuspended{len(held), len(env.Recipients)})
+	}
+	// past the deadline, the full and the unknown recipients expire (#1547), and past their own, later one those of a
+	// suspended tenant (#1776): recorded before anything is sent
+	heldOver := !a.now().Before(a.deadline(env, SuspendedAfter))
+	if !heldOver {
+		held = nil
+	}
+	if len(full)+len(unknown)+len(held) > 0 && !errors.Is(errs, errCorrupt) && !a.now().Before(a.deadline(env, BounceAfter)) {
+		if bounce, hasBounce, err = a.expire(id, bounce, hasBounce, full, unknown, held); err != nil {
+			return append(errs, err)
+		}
+		// every recipient past its deadline is in the record now: they no longer hold the entry
+		kept := joined{}
+		for _, e := range errs {
+			var of ownFull
+			var hs heldSuspended
+			if !errors.As(e, &of) && !errors.Is(e, errUnresolved) && !(heldOver && errors.As(e, &hs)) {
+				kept = append(kept, e)
+			}
+		}
+		errs = kept
+	}
 	if len(errs) > 0 {
 		return errs
+	}
+	if hasBounce {
+		if err := a.sendBounce(id, env, msg, bounce); err != nil {
+			return err
+		}
 	}
 	return a.spool.Remove(id)
 }
@@ -469,8 +612,9 @@ func (j joined) Unwrap() []error { return j }
 
 // place writes a mailbox's copy into each of its folders: the file, then the index record with the spool
 // reference ref. A folder whose index already names ref has its copy from an earlier attempt. offer is called with
-// the first copy's blob before its record; seq is the trace's for the copy, or -1 for none.
-func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string, mb store.Mailbox, h *store.Handle, places []placement, prefix []byte, verdict string, seq int, offer func(blob string)) error {
+// the first copy's blob before its record; via is viaCatchAll for a catch-all copy, or ""; seq is the trace's for the
+// copy, or -1 for none.
+func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string, mb store.Mailbox, h *store.Handle, places []placement, prefix []byte, verdict, tag, via string, seq int, offer func(blob string)) error {
 	for i, pl := range places {
 		// the index names the spool entry once the copy is complete: such a folder is done
 		if done, err := h.HasSpoolRef(pl.folder, ref); err != nil || done {
@@ -479,15 +623,20 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 			}
 			continue
 		}
-		if !h.Fits(int64(len(prefix)) + env.Size) {
-			// the message waits in the spool; the bounce after three days comes with the outbound slices
+		if !h.Fits(int64(len(prefix)) + env.Size + tagRoom(tag)) {
+			// the message waits in the spool, and its sender gets a bounce after three days (bounce.go)
 			return fmt.Errorf("%w: mailbox %s", store.ErrOverQuota, mb.ID)
 		}
 		if _, err := msg.Seek(0, io.SeekStart); err != nil {
 			return fmt.Errorf(errPrefix+"%w", err)
 		}
 		blob := placementBlob(ref, mb, i, pl.folder)
-		body := &checked{r: msg, h: sha256.New(), size: env.Size, want: env.SHA256}
+		var body io.Reader = &checked{r: msg, h: sha256.New(), size: env.Size, want: env.SHA256}
+		var added int64
+		if tag != "" && verdict == spool.VerdictTag {
+			// the tenant's subject tag (#1555), on the copy only: the spool's message and its checksum stay as they came
+			body, added = tagSubject(body, tag)
+		}
 		// the file may already be there from an attempt that stopped before its record: then only the record
 		if _, err := a.store.Deliver(mb, blob, prefix, body); err != nil {
 			return err
@@ -505,7 +654,14 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 			return err
 		}
 		if seq >= 0 && i == 0 {
-			a.traceEvent(env, seq, trace.Stored, mb, withLearned(env, seq, map[string]any{"folder": pl.folder, "uid": m.UID, "blob_size": int64(len(prefix)) + env.Size, "verdict": verdict}))
+			data := map[string]any{"folder": pl.folder, "uid": m.UID, "blob_size": int64(len(prefix)) + env.Size + added, "verdict": verdict}
+			if verdict == spool.VerdictTag && env.VerdictOf(seq) == spool.VerdictQuarantine {
+				data["reason"] = "quarantine_full" // #1549: held, but the tenant's quarantine was past its backstop
+			}
+			if via != "" {
+				data["via"] = via // #1705: why an address that is no mailbox and no alias was accepted
+			}
+			a.traceEvent(env, seq, trace.Stored, mb, withLearned(env, seq, data))
 		}
 		a.mu.Lock()
 		a.copies++
@@ -516,17 +672,19 @@ func (a *Agent) place(env spool.Envelope, msg io.ReadSeeker, spoolID, ref string
 }
 
 // forwardCopy delivers the copy a rule of mailbox from forwards to another mailbox of its tenant: through the
-// receiver's own rules, whose redirects are not followed (rules.go).
-func (a *Agent) forwardCopy(env spool.Envelope, msg io.ReadSeeker, spoolID string, from store.Mailbox, f forward, targets map[store.Mailbox]bool) error {
+// receiver's own rules, whose redirects are not followed (rules.go). original is the address the message was sent to,
+// for the copy's X-Original-To (#1695); fromRef is the spool reference of the copy the rule ran on, so each catch-all
+// copy's forward is its own (#1705).
+func (a *Agent) forwardCopy(env spool.Envelope, msg io.ReadSeeker, spoolID, fromRef, original string, from store.Mailbox, f forward, targets map[store.Mailbox]bool) error {
 	h, err := a.store.Open(f.mb)
 	if err != nil {
 		return err
 	}
-	ref := forwardRef(spoolID, from)
+	ref := forwardRef(fromRef, from)
 	inbox := h.Inbox()
-	prefix := Prefix(env, f.address, a.hostname)
+	prefix := Prefix(env, f.address, a.hostname, a.addressed(original, f.address))
 	p := a.rules(env, msg, f.address, f.mb, h, inbox, spool.VerdictAccept, prefix, targets, false)
-	if err := a.place(env, msg, spoolID, ref, f.mb, h, p.places, prefix, spool.VerdictAccept, -1, nil); err != nil {
+	if err := a.place(env, msg, spoolID, ref, f.mb, h, p.places, prefix, spool.VerdictAccept, "", "", -1, nil); err != nil {
 		return err
 	}
 	a.log.Info("message forwarded by a mail rule", "trace_id", env.TraceID, "spool_id", spoolID, "tenant", from.Tenant, "from_mailbox", from.ID, "mailbox", f.mb.ID, "copies", len(p.places))
@@ -546,12 +704,15 @@ func folderFor(h *store.Handle, verdict string) string {
 	return h.Inbox()
 }
 
-// Prefix is what we add before a delivered message: Return-Path (RFC 5321, 4.4), for a submission our
-// Authentication-Results, and our Received field with the trace id (docs/MAILSERVER.md, section 4, "Headers we write"). Every value in it was checked when the
-// envelope was read: printable ASCII without spaces, angle brackets or quotes, so nothing can break the field.
-func Prefix(env spool.Envelope, rcpt, hostname string) []byte {
+// Prefix is what we add before a delivered message: Return-Path (RFC 5321, 4.4), X-Original-To and Delivered-To
+// (#1695, originalto.go), for a submission our Authentication-Results, and our Received field with the trace id
+// (docs/MAILSERVER.md, section 4, "Headers we write"). rcpt is the recipient the copy is judged for and named in
+// Received; an empty field of to is rcpt. Every value in it was checked when the envelope was read: printable ASCII
+// without spaces, angle brackets or quotes, so nothing can break the field.
+func Prefix(env spool.Envelope, rcpt, hostname string, to Addressed) []byte {
 	var b strings.Builder
 	b.WriteString("Return-Path: <" + env.MailFrom + ">\r\n")
+	writeAddressed(&b, rcpt, to)
 	if env.Auth != "" {
 		// Local delivery of an authenticated submission (M2.4, docs/MAILSERVER.md section 5, "Relay"): no SPF
 		// check is made, and the result is recorded as passed by the login (RFC 8601, sections 2.7.2 and 2.7.4).
@@ -592,6 +753,12 @@ func Prefix(env spool.Envelope, rcpt, hostname string) []byte {
 	if v, ok := env.VirusHeaderFor(rcpt); ok {
 		b.WriteString("X-Mailkern-Virus: " + v + "\r\n") // docs/VIRUS-SCANNING.md, section 8, "Headers"
 	}
+	writeReceived(&b, env, rcpt, hostname)
+	return []byte(b.String())
+}
+
+// writeReceived writes our Received field, with the trace id.
+func writeReceived(b *strings.Builder, env spool.Envelope, rcpt, hostname string) {
 	helo := env.Helo
 	if helo == "" {
 		helo = "unknown"
@@ -614,7 +781,6 @@ func Prefix(env spool.Envelope, rcpt, hostname string) []byte {
 	}
 	b.WriteString("\r\n\tby " + hostname + " (Mailkern) with " + with + " id " + env.TraceID + "\r\n")
 	b.WriteString("\tfor <" + rcpt + ">; " + env.ReceivedAt.UTC().Format(time.RFC1123Z) + "\r\n")
-	return []byte(b.String())
 }
 
 // writeResults writes our Authentication-Results (RFC 8601) for mail received on 25: spf= with the identity
@@ -813,14 +979,29 @@ type Status struct {
 	// Quarantined is the number of copies held in a tenant's quarantine instead (M1.11).
 	Quarantined uint64 `json:"quarantined"`
 	// Waiting entries could not be delivered and wait for their next attempt.
-	Waiting   int    `json:"waiting"`
-	Deferrals uint64 `json:"deferrals"`
-	LastError string `json:"last_error,omitempty"`
+	Waiting int `json:"waiting"`
+	// WaitingLookup is how many of them wait because an address could not be looked up (the control plane is away or
+	// answers with an error, #1773). They never expire for that.
+	WaitingLookup int `json:"waiting_lookup,omitempty"`
+	// WaitingSuspended is the number of copies (one per recipient, not per entry) held because their tenant is
+	// suspended (#1776), as of each entry's last attempt.
+	WaitingSuspended int    `json:"waiting_suspended,omitempty"`
+	Deferrals        uint64 `json:"deferrals"`
+	LastError        string `json:"last_error,omitempty"`
+	// Bounced is the number of copies that expired in the spool past their deadline (#1547, #1776).
+	Bounced uint64 `json:"bounced,omitempty"`
 }
 
 // Status reports the counters.
 func (a *Agent) Status() Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return Status{Copies: a.copies, Entries: a.entries, Quarantined: a.quarantined, Waiting: len(a.waiting), Deferrals: a.deferrals, LastError: a.lastError}
+	lookup, held := 0, 0
+	for _, r := range a.waiting {
+		if r.lookup {
+			lookup++
+		}
+		held += r.held
+	}
+	return Status{Copies: a.copies, Entries: a.entries, Quarantined: a.quarantined, Waiting: len(a.waiting), WaitingLookup: lookup, WaitingSuspended: held, Deferrals: a.deferrals, LastError: a.lastError, Bounced: a.bounced}
 }

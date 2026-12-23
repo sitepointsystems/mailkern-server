@@ -17,6 +17,8 @@ interface MailboxData
         'contacts/books', 'contacts/list', 'contacts/get',
         // the import of a calendar or contacts file (M8.6, #471): the file base64 encoded, at most 10 MiB
         'calendars/import', 'contacts/import',
+        // the copy rules between two calendars (#1144 S2): run one rule now, or remove a rule's copies
+        'calendars/copy-rules/run', 'calendars/copy-rules/remove',
         'notes/list', 'notes/get',
         // the todos and their comments (#1081; docs/TODOS.md, "The internal calls")
         'todos/list', 'todos/get', 'todos/create', 'todos/update', 'todos/complete', 'todos/reopen', 'todos/delete', 'todos/tags',
@@ -33,6 +35,12 @@ interface MailboxData
         'linked-accounts/progress',
         // what the mailboxes hold, for their quota use (#945): one tenant's store id and up to 200 mailboxes' store ids
         'mailboxes/usage',
+        // what a tenant holds over all its mailboxes, for its storage cap (#1550): one tenant's store id
+        'tenants/usage',
+        // Remove icons (#1495): one tenant's store id; the answer is a count, never a domain
+        'domain-icons/remove',
+        // the erasure of an erased mailbox's or tenant's mail (#1546, #1571): the erasure's id and the store ids
+        'erasures',
     ];
 
     /**

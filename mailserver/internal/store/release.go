@@ -77,7 +77,7 @@ func (s *Store) Release(mb Mailbox, blob string) (Released, error) {
 	if err != nil {
 		return Released{}, err
 	}
-	if err := s.removeHeld(p); err != nil {
+	if err := s.removeHeld(mb, p); err != nil {
 		return Released{}, err
 	}
 	return Released{inbox, m}, nil
@@ -90,7 +90,7 @@ func (s *Store) DeleteHeld(mb Mailbox, blob string) (bool, error) {
 		return false, err
 	}
 	p, _ := Path(s.root, Loc{Kind: KindQuarantined, Mailbox: mb, Blob: blob})
-	if err := s.removeHeld(p); err != nil {
+	if err := s.removeHeld(mb, p); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -125,8 +125,18 @@ func (s *Store) ReadHeld(mb Mailbox, blob string, max int64) ([]byte, error) {
 	return b, nil
 }
 
-func (s *Store) removeHeld(p string) error {
-	if err := s.fs.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func (s *Store) removeHeld(mb Mailbox, p string) error {
+	s.heldMu.Lock()
+	info, statErr := s.fs.Lstat(p)
+	err := s.fs.Remove(p)
+	switch {
+	case err == nil && statErr == nil:
+		s.heldChanged(mb.Tenant, -info.Size()) // #1549: the tenant's held total
+	case err == nil:
+		delete(s.heldBytes, mb.Tenant) // size unknown: counted again on next use
+	}
+	s.heldMu.Unlock()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("store: remove: %w", err)
 	}
 	if err := s.fs.SyncDir(filepath.Dir(p)); err != nil {

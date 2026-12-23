@@ -18,6 +18,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/apns"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/fcm"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/push/webpush"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/smtpd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
@@ -33,6 +34,7 @@ const (
 	envAPNSTeamID   = "MK_MAIL_PUSH_APNS_TEAM_ID"
 	envAPNSTopic    = "MK_MAIL_PUSH_APNS_TOPIC"
 	envAPNSSandbox  = "MK_MAIL_PUSH_APNS_SANDBOX"
+	envFCMAccount   = "MK_MAIL_PUSH_FCM_SERVICE_ACCOUNT_FILE"
 )
 
 // pushTransport is the push transport from the settings (#689): web push with the VAPID key, or nil when no key is
@@ -94,6 +96,25 @@ func apnsSender(getenv func(string) string) (*apns.Client, bool, error) {
 	return c, sandbox, nil
 }
 
+// fcmSender is the relay's FCM client from the settings (#1504), or nil when no service-account file is set (empty
+// or off). The file is read once from its path (only its owner may read it); its contents are never in an error or
+// a log. The project is the file's.
+func fcmSender(getenv func(string) string) (*fcm.Client, error) {
+	file := strings.TrimSpace(getenv(envFCMAccount))
+	if file == "" || file == off {
+		return nil, nil
+	}
+	acct, err := fcm.LoadServiceAccount(file)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", envFCMAccount, err)
+	}
+	c, err := fcm.New(fcm.Config{Account: acct})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", envFCMAccount, err)
+	}
+	return c, nil
+}
+
 // fileJMAPLogins checks JMAP logins against the mailbox file.
 type fileJMAPLogins struct{ dir *directory.Directory }
 
@@ -136,8 +157,12 @@ type controlPlaneWebSessions struct{ client *controlplane.Client }
 
 func webSession(s controlplane.WebSession) jmapd.WebSession {
 	m := s.Mailbox
-	return jmapd.WebSession{ID: s.ID, ExpiresAt: s.ExpiresAt, Idle: s.Idle,
+	return jmapd.WebSession{ID: s.ID, Device: s.Device, ExpiresAt: s.ExpiresAt, Idle: s.Idle,
 		Account: jmapd.Account{Address: m.Address, Aliases: m.Aliases, Tenant: m.TenantID, Mailbox: m.Store}}
+}
+
+func webClient(c jmapd.WebClient) controlplane.WebClient {
+	return controlplane.WebClient{Platform: c.Platform, DeviceName: c.DeviceName}
 }
 
 // webErr maps the control plane's answers to jmapd's.
@@ -161,12 +186,12 @@ func webErr(err error) error {
 	return jmapd.ErrUnavailable
 }
 
-func (c controlPlaneWebSessions) SignIn(ctx context.Context, username, password string, remote netip.Addr) (string, jmapd.WebSession, error) {
+func (c controlPlaneWebSessions) SignIn(ctx context.Context, username, password string, remote netip.Addr, client jmapd.WebClient) (string, jmapd.WebSession, error) {
 	ip := ""
 	if remote.IsValid() {
 		ip = remote.String()
 	}
-	token, s, err := c.client.WebSignIn(ctx, username, password, ip)
+	token, s, err := c.client.WebSignIn(ctx, username, password, ip, webClient(client))
 	if err == nil && s.Mailbox.Paused {
 		return "", jmapd.WebSession{}, &jmapd.Refused{Reason: "mailbox_paused"}
 	}
@@ -208,8 +233,8 @@ func (c controlPlaneWebSessions) AppPasswords(ctx context.Context, token string)
 	return out, nil
 }
 
-func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, name string) (jmapd.AppPassword, string, error) {
-	a, password, err := c.client.WebCreateAppPassword(ctx, token, name)
+func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, current, name string) (jmapd.AppPassword, string, error) {
+	a, password, err := c.client.WebCreateAppPassword(ctx, token, current, name)
 	if err != nil {
 		return jmapd.AppPassword{}, "", webErr(err)
 	}
@@ -218,6 +243,34 @@ func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, n
 
 func (c controlPlaneWebSessions) RevokeAppPassword(ctx context.Context, token, id string) error {
 	return webErr(c.client.WebRevokeAppPassword(ctx, token, id))
+}
+
+func (c controlPlaneWebSessions) Sessions(ctx context.Context, token string) ([]jmapd.SessionListed, error) {
+	list, err := c.client.WebSessions(ctx, token)
+	if err != nil {
+		return nil, webErr(err)
+	}
+	out := make([]jmapd.SessionListed, 0, len(list))
+	for _, l := range list {
+		s := jmapd.SessionListed{ID: l.ID, Kind: "browser", CreatedAt: l.CreatedAt, LastUsedAt: l.LastSeenAt, Current: l.Current}
+		if l.Device {
+			s.Kind = "device"
+		}
+		if l.Platform != "" {
+			p := l.Platform
+			s.Platform = &p
+		}
+		if l.DeviceName != "" {
+			n := l.DeviceName
+			s.DeviceName = &n
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (c controlPlaneWebSessions) EndSession(ctx context.Context, token, id string) error {
+	return webErr(c.client.WebEndSession(ctx, token, id))
 }
 
 // controlPlaneLinkedAccounts is the linked accounts over a mailbox's own JMAP session (#1060): the control plane's
@@ -284,6 +337,25 @@ func (c controlPlaneAI) Call(ctx context.Context, acc jmapd.Account, method stri
 	return jmapd.LinkedAnswer{Response: a.Response}, nil
 }
 
+// controlPlaneCopyRules is the calendar copy rules over a mailbox's own JMAP session (#1144 S2): the control plane's
+// /internal/v1/calendar-copy-rules call, in jmapd's terms.
+type controlPlaneCopyRules struct{ client *controlplane.Client }
+
+func (c controlPlaneCopyRules) Call(ctx context.Context, acc jmapd.Account, method string, args json.RawMessage) (jmapd.LinkedAnswer, error) {
+	a, err := c.client.CopyRulesCall(ctx, acc.Address, acc.Mailbox, method, args)
+	var refused *controlplane.Refused
+	switch {
+	case errors.As(err, &refused):
+		return jmapd.LinkedAnswer{}, &jmapd.Refused{Reason: refused.Code}
+	case err != nil:
+		return jmapd.LinkedAnswer{}, err
+	case a.Error != nil:
+		e := a.Error
+		return jmapd.LinkedAnswer{Error: &jmapd.LinkedError{Type: e.Type, Description: e.Description, Properties: e.Properties, RetryAfter: e.RetryAfter}}, nil
+	}
+	return jmapd.LinkedAnswer{Response: a.Response}, nil
+}
+
 // jmapSubmitter sends JMAP's EmailSubmissions down the SMTP submission path (M4.4): an smtpd submission server
 // that never listens, with SMTP's recipients and spool and the outbound path, so a message sent over JMAP is
 // handled exactly as one sent on 587.
@@ -316,7 +388,8 @@ func newSubmitPath(hostname string, recipients smtpd.Recipients, deliverer smtpd
 }
 
 func (j *jmapSubmitter) Submit(ctx context.Context, acc jmapd.Account, from string, rcpts []string, msg []byte) (jmapd.SubmitOutcome, error) {
-	account := smtpd.Account{Address: strings.ToLower(acc.Address), Aliases: acc.Aliases, Tenant: acc.Tenant}
+	account := smtpd.Account{Address: strings.ToLower(acc.Address), Aliases: acc.Aliases, Tenant: acc.Tenant,
+		StoreTenant: acc.Mailbox.Tenant, StoreMailbox: acc.Mailbox.ID} // the store ids: an erasure takes its waiting outbound mail too (#1553)
 	res, err := j.srv.Submit(ctx, smtpd.Submission{Account: account, From: strings.ToLower(from), To: rcpts, Message: msg})
 	var refused *smtpd.RecipientsRefused
 	var reply smtpd.Reply
@@ -333,7 +406,7 @@ func (j *jmapSubmitter) Submit(ctx context.Context, acc jmapd.Account, from stri
 	case err != nil:
 		return jmapd.SubmitOutcome{}, err
 	}
-	return jmapd.SubmitOutcome{TraceID: res.TraceID, Local: res.Local, Outbound: res.Outbound}, nil
+	return jmapd.SubmitOutcome{TraceID: res.TraceID, Local: res.Local, Outbound: res.Outbound, Spooled: res.Spooled}, nil
 }
 
 // jmapListener is the JMAP listener, open and ready to serve.
@@ -376,6 +449,13 @@ func openJMAP(getenv func(string) string, logins jmapd.Authenticator, st *store.
 	}
 	if relay != nil {
 		srv.SetAPNs(relay, sandbox)
+	}
+	android, err := fcmSender(getenv)
+	if err != nil {
+		return nil, err
+	}
+	if android != nil {
+		srv.SetFCM(android)
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

@@ -21,6 +21,8 @@ final class UsagePages
     private const int MAX_CALLS = 3;
     /** The most tenants whose names one page of the platform usage reads; others show their id. */
     private const int NAMES_READ = 200;
+    /** The most tenants whose mail storage one page of the platform usage asks the mail server for (#1550). */
+    private const int STORAGE_READ = 50;
 
     public function __construct(private readonly Pages $pages)
     {
@@ -117,15 +119,20 @@ final class UsagePages
         }
         $rows = [];
         $names = [];
+        $storage = [];
         foreach ((array) $result->body['data'] as $row) {
             $key = $row['day'] . ' ' . $row['tenant_id'];
             $id = (string) $row['tenant_id'];
             // Tenants by name, the id as the link's title (QA "looked odd" list); one read per tenant on the page.
-            if (!array_key_exists($id, $names)) {
+            $firstRow = !array_key_exists($id, $names);
+            if ($firstRow) {
                 $tenant = count($names) < self::NAMES_READ ? $ctx->call('tenants.get', ['tenant' => $id]) : null;
                 $names[$id] = $tenant !== null && $tenant->ok() ? (string) $tenant->body['name'] : null;
+                // #1550: the tenant's mail storage now, from the mail server, on its first (newest) row on the page
+                $storage[$id] = count($storage) < self::STORAGE_READ ? $this->storage($ctx, $id) : null;
             }
-            $rows[$key] ??= ['day' => $row['day'], 'tenant_id' => $id, 'tenant_name' => $names[$id], 'href' => '/tenants/' . rawurlencode($id) . '/usage', 'counts' => []];
+            $rows[$key] ??= ['day' => $row['day'], 'tenant_id' => $id, 'tenant_name' => $names[$id], 'href' => '/tenants/' . rawurlencode($id) . '/usage', 'counts' => [],
+                'storage' => $firstRow ? $storage[$id] : null, 'storage_row' => $firstRow];
             $rows[$key]['counts'][$row['metric']] = (int) $row['count'];
         }
         $next = $result->body['next_cursor'];
@@ -143,6 +150,18 @@ final class UsagePages
             'next_href' => $next === null ? null : '/usage?' . http_build_query(array_intersect_key($query, ['from' => 1, 'to' => 1]) + ['cursor' => $next]),
             'error' => $error,
         ]);
+    }
+
+    /**
+     * A tenant's mail storage now (#1550), as its usage report has it: null when the mail server gives no figures.
+     *
+     * @return ?array<string, mixed>
+     */
+    private function storage(UiContext $ctx, string $tenantId): ?array
+    {
+        $report = $ctx->call('usage.list', [], ['tenant' => $tenantId, 'limit' => 1]);
+        $storage = $report->ok() ? ($report->body['storage'] ?? null) : null;
+        return is_array($storage) ? $storage : null;
     }
 
     /** @return array<string, string> the from and to of the page's query, when given */

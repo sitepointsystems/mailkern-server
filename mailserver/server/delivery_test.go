@@ -50,6 +50,9 @@ func init() {
 	zone.Set("TXT", "example.org", "v=spf1 ip4:127.0.0.1 -all")
 	zone.Set("TXT", "mailkern._domainkey.example.org", record)
 	zone.Set("TXT", "_dmarc.example.org", "v=DMARC1; p=reject")
+	// the tests connect from 127.0.0.1, whose reverse DNS passes (#1554)
+	zone.Set("PTR", "127.0.0.1", "client.example.org")
+	zone.Set("A", "client.example.org", "127.0.0.1")
 	receivingDNS = zone
 }
 
@@ -139,6 +142,7 @@ func TestTheDaemonDeliversIntoMailboxes(t *testing.T) {
 		t.Fatalf("%d and %d messages", len(one), len(two))
 	}
 	if !strings.HasPrefix(one[0], "Return-Path: <sender@example.org>\r\n"+
+		"X-Original-To: one@example.com\r\nDelivered-To: one@example.com\r\n"+ // #1695: the mailbox file names no other address
 		"Authentication-Results: mx.example.com;\r\n\tspf=pass smtp.mailfrom=sender@example.org;\r\n\tdkim=none;\r\n\tdmarc=permerror (no From field)\r\n"+
 		"Received-SPF: pass (mx.example.com: domain of sender@example.org designates 127.0.0.1 as permitted sender)\r\n"+
 		"\tclient-ip=127.0.0.1; envelope-from=\"sender@example.org\"; helo=client.example.org;\r\n"+
@@ -318,7 +322,7 @@ func TestTheDaemonRecordsTheTrace(t *testing.T) {
 		t.Fatalf("%s: %s", id, got)
 	}
 	conn, _, _ := strings.Cut(id, ".")
-	if got := names(events[conn]); got != "connected helo" {
+	if got := names(events[conn]); got != "connected rdns helo" { // the HELO waits for reverse DNS (#1554)
 		t.Fatalf("connection: %s", got)
 	}
 	ev := events[id]

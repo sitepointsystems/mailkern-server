@@ -24,7 +24,7 @@ use Mailkern\Tenants\TenantRepository;
 
 /**
  * The shared mailboxes of a tenant and their members, as a resource (M8.2b, docs/MAILSERVER.md section 7): create,
- * read, list, update (quota, members), add and remove one member, soft delete, restore and hard delete.
+ * read, list, update (quota, members, the address it forwards to), add and remove one member, soft delete, restore and hard delete.
  *
  * A shared mailbox is an address in one of the tenant's mail domains that receives mail like any mailbox but never
  * logs in. Its members are mailboxes of the same tenant that log in; each reaches its folders over IMAP with every
@@ -44,6 +44,8 @@ final class SharedMailboxService
         private readonly TenantRepository $tenants,
         private readonly AuditLog $audit,
         private readonly ConfirmTokens $tokens,
+        /** The erasure of an erased shared mailbox's mail from mk-mail's store (#1546, #1571). */
+        private readonly ?MailStoreErasures $erasures = null,
     ) {
     }
 
@@ -65,6 +67,11 @@ final class SharedMailboxService
                 throw Failure::conflict('address_taken', "{$clean['address']} is already an alias of a mailbox.");
             }
             $members = $this->resolveMembers($tenant, $clean['members'] ?? []);
+            $quota = TenantQuota::atCreate($tenant, $clean); // #1550: the tenant's default when none is given
+            $forwardTo = $clean['forward_to'] ?? null; // #1754
+            if ($forwardTo !== null) {
+                ForwardDomainService::refuse($this->db, $tenant->id, $forwardTo);
+            }
             $created = $this->shared->create([
                 'mail_domain_id' => $domain->id,
                 'local_part' => $clean['local_part'],
@@ -72,8 +79,9 @@ final class SharedMailboxService
                 'kind' => 'shared',
                 'store_id' => MailDirectory::storeId(),
                 'password_hash' => '!', // no password matches it; a shared mailbox never logs in
-                'quota_bytes' => $clean['quota_bytes'] ?? null,
-                'quota_messages' => $clean['quota_messages'] ?? null,
+                'quota_bytes' => $quota['quota_bytes'],
+                'quota_messages' => $quota['quota_messages'],
+                'forward_to' => $forwardTo,
                 'protocols' => '',
                 'state' => 'active',
                 'password_changed_at' => $this->db->now(),
@@ -86,7 +94,7 @@ final class SharedMailboxService
                 'address' => $created->address,
                 'members' => $created->members,
                 'quota' => ['bytes' => $created->quotaBytes, 'messages' => $created->quotaMessages],
-            ]);
+            ] + ($forwardTo === null ? [] : ['forward_to' => $forwardTo]));
             return $created;
         });
     }
@@ -112,6 +120,7 @@ final class SharedMailboxService
         }
         $found = $this->shared->find($publicId, $tenant->id) ?? throw Failure::notFound('shared mailbox');
         $clean = MailRules::forSharedMailboxUpdate($input);
+        TenantQuota::refuseAboveCap($tenant, $clean['quota_bytes'] ?? null, $clean['quota_messages'] ?? null); // #1550
         return $this->db->transaction(function () use ($actor, $tenant, $found, $version, $clean): SharedMailboxRecord {
             $current = $this->live($found->id);
             if ($current->version !== $version) {
@@ -119,11 +128,15 @@ final class SharedMailboxService
             }
             $set = [];
             $detail = [];
-            foreach (['quota_bytes' => $current->quotaBytes, 'quota_messages' => $current->quotaMessages] as $column => $was) {
+            foreach (['quota_bytes' => $current->quotaBytes, 'quota_messages' => $current->quotaMessages, 'forward_to' => $current->forwardTo] as $column => $was) {
                 if (array_key_exists($column, $clean) && $clean[$column] !== $was) {
                     $set[$column] = $clean[$column];
                     $detail[$column] = ['from' => $was, 'to' => $clean[$column]];
                 }
+            }
+            if (isset($set['forward_to'])) {
+                // #1754: only a new address is checked, so an edit of something else passes while its domain is off the list
+                ForwardDomainService::refuse($this->db, $tenant->id, $set['forward_to']);
             }
             if (isset($clean['members'])) {
                 $changed = $this->shared->replaceMembers($tenant->id, $current->id, $this->resolveMembers($tenant, $clean['members']), $actor->labelIn($tenant->id));
@@ -259,6 +272,7 @@ final class SharedMailboxService
                 throw Failure::conflict('blocked', 'Something still depends on this shared mailbox.', ['blocked_by' => $plan->blockers()]);
             }
             $this->tokens->consume($token, $actor, $plan);
+            $this->erasures?->forMailbox($tenant->id, $shared->id); // its store ids, before the row goes (#1571)
             $this->shared->hardDelete($shared->id);
             $this->audit->record($actor, $tenant->id, 'shared_mailbox.erased', 'shared_mailbox', $shared->publicId, ['address' => $shared->address] + $plan->toApi());
         });
@@ -271,11 +285,12 @@ final class SharedMailboxService
             // M8.3: mail under a litigation hold is never erased; the hold is lifted first, by a person, on purpose
             ->blockIf($shared->holdAt !== null, 'litigation_hold', 1, 'A litigation hold on this shared mailbox; lift it first')
             ->blockIf($this->db->value('SELECT mail_hold_at FROM tenants WHERE id = ?', [$shared->tenantId]) !== null, 'litigation_hold', 1, "A litigation hold on every mailbox of this shared mailbox's tenant")
-            ->detach('mail_store', 1, "The shared mailbox's messages in the mail server's store stay on disk until the mail server erases them; no address can reach them again");
+            ->cascade('mail_store', 1, "The shared mailbox's messages, held mail, settings, calendars and contacts are erased from the mail server within minutes; backups keep them until they rotate (14 days)");
         $members = $this->shared->memberRows($shared->id);
         if ($members > 0) {
             $plan->cascade('mailbox_member', $members, 'Who is a member of it; the member mailboxes themselves stay');
         }
+        $this->domains->addCatchAllTo($plan, $shared->id); // #1704
         return $plan;
     }
 

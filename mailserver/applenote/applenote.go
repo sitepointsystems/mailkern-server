@@ -227,6 +227,18 @@ func TitleOf(text string) string {
 	return ""
 }
 
+// lowerASCII is s with its ASCII letters in lower case and every byte in its place, so an index into it is one into s:
+// strings.ToLower changes the length of some letters, such as the Kelvin sign.
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
 // blockTags end a line in the text of a note.
 var blockTags = map[string]bool{
 	"div": true, "p": true, "li": true, "ul": true, "ol": true, "tr": true, "table": true, "blockquote": true,
@@ -238,7 +250,7 @@ var blockTags = map[string]bool{
 // clients without HTML, not a renderer.
 func Text(doc string) string {
 	var b strings.Builder
-	low := strings.ToLower(doc)
+	low := lowerASCII(doc)
 	newline := func() {
 		if s := b.String(); s != "" && !strings.HasSuffix(s, "\n") {
 			b.WriteByte('\n')

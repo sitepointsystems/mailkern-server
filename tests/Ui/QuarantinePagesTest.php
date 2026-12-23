@@ -158,6 +158,34 @@ final class QuarantinePagesTest extends AppTestCase
         self::assertSame(404, $this->browser($outsider, 'GET', "$base/$second")->status);
     }
 
+    /**
+     * #1549 (K6): the tab's usage line, for a member too: held copies only against the cap, a warning from 80%, a note
+     * above the cap while the oldest are evicted.
+     */
+    public function testTheUsageLine(): void
+    {
+        [$tenant] = $this->seed();
+        $member = $this->signIn($this->member($tenant, 'member', 'member@example.com'));
+        $base = "/tenants/{$tenant->publicId}/quarantine";
+        $line = fn (): array => [
+            $this->texts($x = $this->dom($this->browser($member, 'GET', $base)), '//*[@data-quarantine-usage]/text()[1]')[0] ?? null,
+            (string) $x->query('//*[@data-quarantine-usage]/@data-quarantine-usage')->item(0)?->nodeValue,
+        ];
+        self::assertSame(['Held: 300 bytes of 1 GB (2 messages)', 'ok'], $line());
+
+        $tenant = $this->services->tenantService()->update($this->operatorActor(), $tenant->publicId, $tenant->version, ['limits' => ['quarantine_bytes' => 1 << 20]]);
+        $mailboxId = (int) $this->db->value('SELECT id FROM mailboxes WHERE address = ?', ['one@mail.example.com']);
+        $add = fn (int $n, int $size, string $state = 'held') => $this->db->insert('mail_quarantine', ['public_id' => 'hld_' . str_pad((string) $n, 26, '0', STR_PAD_LEFT), 'tenant_id' => $tenant->id, 'mailbox_id' => $mailboxId,
+            'trace_id' => "tr_ABCDEFGHIJKLMNOPQRSTUVWXYZ.$n", 'seq' => (1 << 20) + 1, 'blob_id' => str_pad((string) $n, 32, '0', STR_PAD_LEFT), 'size' => $size,
+            'verdict' => 'quarantine', 'held_at' => '2026-12-07 10:00:00.000000', 'state' => $state]);
+        $add(10, 5 << 20, 'released'); // not held: not counted
+        $add(11, 900_000);
+        self::assertSame(['Held: 879 KB of 1 MB (3 messages)', 'warning'], $line());
+        $add(12, 900_000);
+        self::assertSame(['Held: 1.7 MB of 1 MB (4 messages)', 'evicting'], $line());
+        self::assertSame(1, $this->dom($this->browser($member, 'GET', $base))->query('//*[@data-usage-note]')->length);
+    }
+
     /** M6.3: the list for one mailbox only, from a row's mailbox link; the state tabs keep the filter. */
     public function testOneMailboxOnly(): void
     {

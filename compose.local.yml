@@ -52,6 +52,9 @@ services:
       MAILSERVER_CLIENT_HOST: 127.0.0.1
       MAILSERVER_CLIENT_IMAPS_PORT: ${MK_LIVE_IMAPS_PORT:-1993}
       MAILSERVER_CLIENT_SUBMISSIONS_PORT: ${MK_LIVE_SUBMISSIONS_PORT:-1465}
+      # The mail server's health, for the operators' Backups page (#1724) and the virus scanner's state. No service
+      # token here, so nothing else of mk-mail's internal API is used. Without mk-mail-live the page says it did not answer.
+      MAILSERVER_URL: http://mk-mail-live:8025
     ports:
       - "127.0.0.1:${MAILKERN_HTTP_PORT:-8080}:8080"
     depends_on:

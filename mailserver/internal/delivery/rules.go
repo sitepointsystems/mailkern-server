@@ -28,9 +28,9 @@ import (
 //     its name, made when the script says :create. A folder that is not there is the Inbox. Each folder gets one
 //     copy: the first under the delivery's blob id, any other under a blob id derived from it and the folder, so a
 //     delivery repeated after a crash finds each copy it made and makes none twice.
-//   - redirect forwards a copy only to a mailbox of the same tenant, never outside: outside sends are the owner's to
-//     switch on, and forwarding outside is not built. A forwarded copy goes through its receiver's rules, but its
-//     redirects are not followed, so rules cannot loop. A redirect that cannot be done (another tenant, an address
+//   - redirect forwards a copy only to a mailbox of the same tenant, never outside: only a mailbox's own setting
+//     does that (outside.go), and not for a copy that a rule forwarded to it. A forwarded copy goes through its
+//     receiver's rules, but its redirects are not followed, so rules cannot loop. A redirect that cannot be done (another tenant, an address
 //     without a mailbox, a mailbox without room, the copy's own mailbox, or a copy that was itself forwarded) keeps
 //     the message in the Inbox instead, and a mailbox the message is addressed to anyway gets its own copy only.
 //   - A script that cannot be read, does not compile or fails as it runs (its limits: package sieve) files the copy
@@ -282,9 +282,10 @@ func placementBlob(ref string, mb store.Mailbox, i int, folder string) string {
 	return store.DeliveryBlobID(ref+"\x00folder\x00"+folder, mb)
 }
 
-// forwardRef is the spool reference of a copy forwarded by a rule of mailbox from: the entry's id and a digest of
-// the forwarding mailbox, so each forwarder's copy is its own and a repeated delivery finds it.
-func forwardRef(spoolID string, from store.Mailbox) string {
+// forwardRef is the spool reference of a copy forwarded by a rule of mailbox from: the reference of the copy the
+// rule ran on (the entry's id, or a catch-all copy's own) and a digest of the forwarding mailbox, so each forwarder's
+// copy is its own and a repeated delivery finds it.
+func forwardRef(ref string, from store.Mailbox) string {
 	sum := sha256.Sum256([]byte("mailkern forward v1\x00" + from.Tenant + "\x00" + from.ID))
-	return spoolID + "-f" + hex.EncodeToString(sum[:8])
+	return ref + "-f" + hex.EncodeToString(sum[:8])
 }

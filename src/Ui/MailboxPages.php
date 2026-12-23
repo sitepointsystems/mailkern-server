@@ -65,7 +65,67 @@ final class MailboxPages
             ['POST', "$base/{app_password}/revoke", 'revoke'],
             ['GET', "$mailbox/extensions/{extension}/devices/{device}/remove", 'removeDeviceModal'],
             ['POST', "$mailbox/extensions/{extension}/devices/{device}/remove", 'removeDevice'],
+            ['GET', '/tenants/{tenant}/mail-defaults', 'defaults'],
+            ['POST', '/tenants/{tenant}/mail-defaults', 'saveDefaults'],
         ];
+    }
+
+    /** The Mail defaults card's fields (#1550): blank is no default. */
+    private const array DEFAULT_FIELDS = [
+        ['name' => 'bytes', 'in' => 'quota', 'label' => 'Default quota in bytes', 'type' => 'text', 'max' => 16, 'placeholder' => '10737418240 (10 GiB)', 'help' => 'What a new mailbox or shared mailbox gets when it is created without a quota of its own. Empty for none. 10737418240 is 10 GiB; at most 1 TiB, and not above the mail storage cap.'],
+        ['name' => 'messages', 'in' => 'quota', 'label' => 'Default quota in messages', 'type' => 'text', 'max' => 9, 'help' => 'Empty for none; at most 10,000,000, and not above the cap on stored messages.'],
+    ];
+
+    /**
+     * The tenant's Mail defaults (#1550, decision Q3), from the Mailboxes page: the default quota a new mailbox gets,
+     * which the owners set (tenants.mail_defaults_update, mailboxes:write), and the tenant's mail storage cap, read only
+     * here: operators set it on the tenant's form, a parent on its child tenant's. Anyone with mailboxes:read sees it.
+     *
+     * @param array<string, string> $params
+     * @param ?array<string, mixed> $values the form as sent, after a refusal
+     * @param array<string, string> $errors
+     */
+    public function defaults(Request $r, array $params, UiContext $ctx, ?array $values = null, array $errors = [], int $status = 200): Response
+    {
+        $read = $ctx->call('tenants.mail_defaults_get', ['tenant' => $params['tenant']]);
+        if (!$read->ok()) {
+            return $this->pages->failure($ctx, $read);
+        }
+        $parent = $this->pages->tenantContext($ctx, $params['tenant'], 'mailboxes');
+        $tenant = (array) $read->body;
+        $limits = (array) ($tenant['limits'] ?? []);
+        $base = '/tenants/' . rawurlencode($params['tenant']);
+        return $this->pages->page($ctx, 'mailboxes/defaults.twig', [
+            'title' => 'Mail defaults',
+            'active_nav' => Pages::tenantNav($ctx, $params['tenant']),
+            'parent' => $parent,
+            'fields' => self::DEFAULT_FIELDS,
+            'values' => $values ?? FormInput::fromResource(['quota' => (array) ($tenant['mail_default_quota'] ?? [])], self::DEFAULT_FIELDS),
+            'errors' => $errors,
+            'current' => ['bytes' => $tenant['mail_default_quota']['bytes'] ?? null, 'messages' => $tenant['mail_default_quota']['messages'] ?? null],
+            'can_write' => $ctx->can(Scope::MAILBOXES_WRITE, $params['tenant']),
+            'cap' => ['bytes' => $limits['mail_storage_bytes'] ?? null, 'messages' => $limits['mail_storage_messages'] ?? null],
+            // Who sets the cap: an operator on the tenant's form; the people of a child tenant's parent on the child's.
+            'edit_cap_href' => $ctx->user->operator ? "$base/edit" : null,
+            'usage_href' => "$base/usage",
+            'action' => "$base/mail-defaults",
+            'back' => "$base/mailboxes",
+        ], $status);
+    }
+
+    /** @param array<string, string> $params */
+    public function saveDefaults(Request $r, array $params, UiContext $ctx): Response
+    {
+        $body = FormInput::toBody($r->form, self::DEFAULT_FIELDS, 'edit');
+        $result = $ctx->call('tenants.mail_defaults_update', ['tenant' => $params['tenant']], [], $body);
+        if ($result->status === 422) {
+            return $this->defaults($r, $params, $ctx, $r->form, FormInput::errors($result), 422);
+        }
+        if (!$result->ok()) {
+            return $this->defaults($r, $params, $ctx, $r->form, ['' => (string) ($result->body['detail'] ?? 'The request failed.')], $result->status === 403 ? 403 : 422);
+        }
+        $this->pages->notify($ctx, 'ok', 'Mail defaults saved. New mailboxes get them; existing mailboxes keep their quota.');
+        return Response::redirect('/tenants/' . rawurlencode($params['tenant']) . '/mailboxes');
     }
 
     /**

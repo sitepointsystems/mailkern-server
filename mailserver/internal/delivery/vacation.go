@@ -16,8 +16,9 @@ import (
 // The vacation response at delivery (work item #836): when a mailbox's response is on, the sender of a message
 // filed into it gets one automatic reply per period (package vacation).
 //
-//   - Only mail the spam filter accepted, addressed to the mailbox itself (not a copy a rule forwarded to it), and
-//     kept by its rules (not discarded) can get a reply; package vacation decides the rest (vacation.Reason).
+//   - Only mail the spam filter accepted, addressed to the mailbox itself (not a copy a rule forwarded to it, nor
+//     a catch-all copy, #1705), and kept by its rules (not discarded) can get a reply; package vacation decides the
+//     rest (vacation.Reason).
 //   - The reply is claimed in the mailbox's replies setting before it is handed on, so a delivery repeated after a
 //     crash never answers twice: at most one reply per sender and period, never two.
 //   - The agent only builds the reply. It hands it to the VacationSender, which sends it as the mailbox through its

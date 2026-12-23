@@ -271,7 +271,7 @@ final class MailPagesTest extends AppTestCase
         $viewer = $this->signIn($this->member($tenant, 'viewer', 'viewer@example.com'));
         $page = $this->dom($this->browser($viewer, 'GET', "/tenants/{$tenant->publicId}/mailboxes"));
         self::assertSame(1, $page->query("//tr[@data-row='{$mailbox->publicId}']")->length);
-        self::assertSame([], $this->texts($page, '//*[@data-header-actions]/a'), 'No create button.');
+        self::assertSame(['Mail defaults'], $this->texts($page, '//*[@data-header-actions]/a'), 'No create button; the Mail defaults page (#1550) is read only for a viewer.');
         self::assertSame(['App passwords'], $this->texts($page, "//*[@data-kebab-for='{$mailbox->publicId}']//*[@role='menuitem']"), 'Only the page to read.');
         // the app passwords page: read, but no form and no revoke
         $this->services->mailboxAppPasswordService()->create($this->operatorActor(), $tenant->publicId, $mailbox->publicId, ['name' => 'Phone']);

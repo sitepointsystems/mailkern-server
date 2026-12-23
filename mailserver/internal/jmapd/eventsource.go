@@ -11,6 +11,7 @@ import (
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/caldav"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/sessions"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
 
@@ -328,6 +329,16 @@ func (s *Server) eventSource(w http.ResponseWriter, r *http.Request, acc Account
 	}
 	defer s.hub.leave(acc.Mailbox, wake)
 	s.hub.watch(wake, s.sharedOwners(acc))
+	// the stream is an open session: a change in the control plane's feed that revokes its login ends it (#1548 S5)
+	revoked := make(chan struct{})
+	if s.open != nil {
+		selector := ""
+		if _, pass, ok := r.BasicAuth(); ok {
+			selector = sessions.Selector(pass)
+		}
+		remove := s.open.Add(sessions.Info{Mailbox: acc.Mailbox, Address: strings.ToLower(acc.Address), Protocol: "jmap", Selector: selector, LoginAt: time.Now()}, func() { close(revoked) })
+		defer remove()
+	}
 
 	rc := http.NewResponseController(w)
 	hdr := w.Header()
@@ -361,6 +372,8 @@ func (s *Server) eventSource(w http.ResponseWriter, r *http.Request, acc Account
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-revoked:
 			return
 		case <-end.C:
 			return

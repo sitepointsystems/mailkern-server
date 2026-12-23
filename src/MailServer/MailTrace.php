@@ -37,7 +37,23 @@ final class MailTrace
     public const array EVENTS = [
         'connected', 'tls', 'helo', 'auth', 'mail_from', 'spf', 'rcpt', 'data_received', 'dkim', 'dmarc', 'virus_verdict', 'spam_verdict',
         'accepted', 'rejected', 'stored', 'quarantined', 'submitted', 'outbound_handed', 'flagged_spam', 'flagged_ham',
+        // a copy never delivered: its mailbox was erased after the message was accepted for it (#1570)
+        'discarded',
+        // a copy that waited past its deadline in the inbound spool, and its sender's notification (#1547)
+        'bounced',
+        // the connect-time checks on port 25 (#1554): the client's reverse DNS, and the blocklists' answers
+        'rdns', 'dnsbl',
+        // the outbound spool while the sending path does not answer (#1553): waiting, refused once handed over, expired
+        'outbound_spooled', 'outbound_refused_later', 'outbound_expired',
+        // a copy sent on to its mailbox's outside address (#1755)
+        'forward_queued', 'forward_sent', 'forward_waiting', 'forward_failed', 'forward_skipped',
     ];
+
+    /** The reverse DNS results (#1554): pass and mismatch (forward-confirmed or not), none, temperror. */
+    public const array RDNS_RESULTS = ['pass', 'mismatch', 'none', 'temperror'];
+
+    /** What the blocklists' answers led to (#1554). */
+    public const array DNSBL_ACTIONS = ['none', 'log', 'score', 'reject'];
 
     /** A user's Junk and Not-junk actions (M6.2): the learning filter's training signal, about one mailbox's copy. */
     private const array FLAGGED = ['flagged_spam', 'flagged_ham'];
@@ -57,6 +73,8 @@ final class MailTrace
         private readonly Encryptor $encryptor,
         private readonly Clock $clock,
         private readonly ?UsageRecorder $usage = null,
+        /** @var ?\Closure(list<int>): void told, after a batch is kept, which tenants got new held copies (#1549) */
+        private readonly ?\Closure $onHeld = null,
     ) {
     }
 
@@ -86,7 +104,8 @@ final class MailTrace
             $rows[] = $row;
         }
         $received = $this->db->format($this->clock->now());
-        $this->db->transaction(function () use ($rows, $received): void {
+        $heldTenants = [];
+        $this->db->transaction(function () use ($rows, $received, &$heldTenants): void {
             foreach ($rows as $row) {
                 $this->db->execute(
                     'INSERT IGNORE INTO mail_connection_events (trace_id, seq, at, event, tenant_hint, address_hmac, address_enc, message_id, outcome, data, received_at)'
@@ -97,11 +116,14 @@ final class MailTrace
                     // once per held copy: a repeated event (mk-mail posts again after an outage) changes nothing
                     $h = $row['held'];
                     // verdict says why it is held (V5): quarantine for the spam policy or a block rule, virus for a virus
-                    $this->db->execute(
+                    $added = $this->db->execute(
                         'INSERT IGNORE INTO mail_quarantine (public_id, tenant_id, mailbox_id, trace_id, seq, blob_id, size, verdict, held_at, state)'
                         . " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'held')",
                         [Ids::make(QuarantineService::PREFIX, $this->clock->now()), $h['tenant_id'], $h['mailbox_id'], $row['trace_id'], $row['seq'], $h['blob_id'], $h['size'], $h['verdict'], $row['at']],
                     );
+                    if ($added > 0) {
+                        $heldTenants[$h['tenant_id']] = true;
+                    }
                 }
             }
             $messages = [];
@@ -119,6 +141,9 @@ final class MailTrace
                 $this->attributeConnection((string) $connection);
             }
         });
+        if ($heldTenants !== [] && $this->onHeld !== null) {
+            ($this->onHeld)(array_keys($heldTenants)); // #1549: their quarantine is trimmed to its cap, after this answer's batch is kept
+        }
         return ['accepted' => count($rows), 'skipped' => $skipped];
     }
 
@@ -184,6 +209,12 @@ final class MailTrace
         }
         if (in_array($event, ['stored', 'quarantined'], true) && $tenantHint !== null) {
             $holds["$tenantHint $trace"] = true; // a Junk action later in this batch finds it
+        }
+        if (in_array($event, ['rdns', 'dnsbl', 'helo'], true)) {
+            $data = self::connectCheck($event, $data);
+            if ($data === null) {
+                return null;
+            }
         }
         if (in_array($event, ['stored', 'quarantined', ...self::FLAGGED], true) && $tenantHint !== null && is_string($data->mailbox ?? null)) {
             // mk-mail names the mailbox by its store id; the trace shows its public id, or nothing once it is gone
@@ -497,6 +528,55 @@ final class MailTrace
     }
 
     /**
+     * The connect-time checks' data (#1554), as mk-mail bounds it: rdns and dnsbl keep only their known fields, each
+     * of its type, and a field they do not know is dropped; helo drops its check fields when they are not booleans.
+     * A string that is too long is cut, not refused. An rdns event without a known result, or a dnsbl event whose
+     * zones are not a list, is not valid (null).
+     */
+    private static function connectCheck(string $event, \stdClass $data): ?\stdClass
+    {
+        $cut = static fn (mixed $v, int $max): ?string => is_string($v) ? mb_strcut($v, 0, $max, 'UTF-8') : null;
+        $count = static fn (mixed $v, int $max): int => is_int($v) && $v >= 0 ? min($v, $max) : 0;
+        switch ($event) {
+            case 'rdns':
+                if (!in_array($data->result ?? null, self::RDNS_RESULTS, true)) {
+                    return null;
+                }
+                return (object) [
+                    'result' => $data->result, 'name' => $cut($data->name ?? null, 253) ?? '',
+                    'names_checked' => $count($data->names_checked ?? null, 3), 'ms' => $count($data->ms ?? null, 600_000),
+                ];
+            case 'dnsbl':
+                if (!is_array($data->zones ?? null)) {
+                    return null;
+                }
+                $zones = [];
+                foreach (array_slice($data->zones, 0, 8) as $z) {
+                    if (!$z instanceof \stdClass || !is_string($z->zone ?? null)) {
+                        continue;
+                    }
+                    $codes = array_values(array_filter(
+                        is_array($z->codes ?? null) ? array_slice($z->codes, 0, 8) : [],
+                        static fn (mixed $c): bool => is_string($c) && strlen($c) <= 45,
+                    ));
+                    $zones[] = (object) [
+                        'zone' => $cut($z->zone, 253), 'listed' => ($z->listed ?? null) === true, 'codes' => $codes,
+                        'ms' => $count($z->ms ?? null, 600_000), 'error' => $cut($z->error ?? null, 200),
+                    ];
+                }
+                $action = in_array($data->action ?? null, self::DNSBL_ACTIONS, true) ? $data->action : 'none';
+                return (object) ['zones' => $zones, 'action' => $action];
+            default: // helo
+                foreach (['is_ip_literal', 'fqdn', 'our_name', 'matches_rdns'] as $key) {
+                    if (property_exists($data, $key) && !is_bool($data->$key) && !($key === 'matches_rdns' && $data->$key === null)) {
+                        unset($data->$key);
+                    }
+                }
+                return $data;
+        }
+    }
+
+    /**
      * Virus names as mk-mail bounds them (at most 8, each at most 128 printable ASCII bytes); anything else is left out.
      *
      * @return list<string>
@@ -612,6 +692,116 @@ final class MailTrace
                 'data' => json_decode((string) $r['data'], false, 32, JSON_THROW_ON_ERROR),
             ], $rows),
         ];
+    }
+
+    /**
+     * The platform's own trace, for operators (#1551; docs/MAILSERVER.md, section 3): what stays in
+     * mail_connection_events, by connection, newest first by its first event. That is every connection's own events,
+     * and the messages that reached no tenant (refused before any accepted recipient: an unknown recipient, a
+     * scanner, a blocklist). Filters combine: an address one of its events is about (by its keyed hash), and when its
+     * first event was. Read-only: nothing here changes a row.
+     *
+     * @param array{address?: ?string, since?: ?\DateTimeImmutable, until?: ?\DateTimeImmutable} $filters
+     * @return Page<array{trace_id: string, first_at: string, last_at: string, events: int, messages: int, rejected: bool, remote_ip: ?string}>
+     */
+    public function platformSearch(array $filters, int $limit, ?string $cursor): Page
+    {
+        $where = [];
+        $params = [];
+        if (($filters['address'] ?? null) !== null) {
+            $where[] = "SUBSTRING_INDEX(trace_id, '.', 1) IN (SELECT SUBSTRING_INDEX(trace_id, '.', 1) FROM mail_connection_events WHERE address_hmac = ?)";
+            $params[] = $this->hasher->email(strtolower((string) $filters['address']));
+        }
+        $having = [];
+        $hparams = [];
+        foreach (['since' => 'first_at >= ?', 'until' => 'first_at < ?'] as $key => $sql) {
+            if (($filters[$key] ?? null) !== null) {
+                $having[] = $sql;
+                $hparams[] = $filters[$key]->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+            }
+        }
+        if ($cursor !== null) {
+            if (preg_match(self::PLATFORM_CURSOR, $cursor, $m) !== 1) {
+                throw Failure::field('/cursor', 'format', 'The cursor is not one this API returned.');
+            }
+            $having[] = '(first_at < ? OR (first_at = ? AND connection < ?))';
+            array_push($hparams, "$m[1] $m[2]", "$m[1] $m[2]", $m[3]);
+        }
+        $rows = $this->db->rows(
+            "SELECT SUBSTRING_INDEX(trace_id, '.', 1) AS connection, MIN(at) AS first_at, MAX(at) AS last_at, COUNT(*) AS events,"
+            . " COUNT(DISTINCT CASE WHEN INSTR(trace_id, '.') > 0 THEN trace_id END) AS messages, SUM(event = 'rejected') AS rejected"
+            . ' FROM mail_connection_events' . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where))
+            . ' GROUP BY connection' . ($having === [] ? '' : ' HAVING ' . implode(' AND ', $having))
+            . ' ORDER BY first_at DESC, connection DESC LIMIT ' . ($limit + 1),
+            [...$params, ...$hparams],
+        );
+        $next = null;
+        if (count($rows) > $limit) {
+            array_pop($rows);
+            $last = $rows[count($rows) - 1];
+            $next = str_replace(' ', 'T', (string) $last['first_at']) . '_' . $last['connection'];
+        }
+        $remote = [];
+        $connections = array_map(static fn (array $r): string => (string) $r['connection'], $rows);
+        if ($connections !== []) {
+            $in = implode(', ', array_fill(0, count($connections), '?'));
+            foreach ($this->db->rows("SELECT trace_id, data FROM mail_connection_events WHERE event = 'connected' AND trace_id IN ($in)", $connections) as $c) {
+                $data = json_decode((string) $c['data'], true, 8);
+                $ip = is_array($data) && is_string($data['remote_ip'] ?? null) && strlen($data['remote_ip']) <= 64 ? $data['remote_ip'] : null;
+                $remote[(string) $c['trace_id']] = $ip;
+            }
+        }
+        return new Page(array_map(static fn (array $r): array => [
+            'trace_id' => (string) $r['connection'],
+            'first_at' => self::api((string) $r['first_at']),
+            'last_at' => self::api((string) $r['last_at']),
+            'events' => (int) $r['events'],
+            'messages' => (int) $r['messages'],
+            'rejected' => (int) $r['rejected'] > 0,
+            'remote_ip' => $remote[(string) $r['connection']] ?? null,
+        ], $rows), $next);
+    }
+
+    /**
+     * Every event the platform's table holds for one connection, in order (#1551): its own and those of its messages
+     * that are still there. A message's trace id finds its connection. Null when the table holds none of it: it was
+     * never posted, or its 30 days have passed. The tenant an event named is never shown.
+     *
+     * @return array{trace_id: string, events: list<array<string, mixed>>}|null
+     */
+    public function platformGet(string $traceId): ?array
+    {
+        if (preg_match(self::TRACE_ID, $traceId) !== 1) {
+            return null;
+        }
+        $connection = self::connectionOf($traceId);
+        $rows = $this->db->rows(
+            'SELECT trace_id, seq, at, event, address_enc, data FROM mail_connection_events WHERE trace_id = ? OR trace_id LIKE ?'
+            . ' ORDER BY at, trace_id, seq',
+            [$connection, str_replace('_', '\_', $connection) . '.%'],
+        );
+        if ($rows === []) {
+            return null;
+        }
+        return [
+            'trace_id' => $connection,
+            'events' => array_map(fn (array $r): array => [
+                'trace_id' => (string) $r['trace_id'],
+                'seq' => (int) $r['seq'],
+                'at' => self::api((string) $r['at']),
+                'event' => (string) $r['event'],
+                'address' => $this->address($r),
+                'data' => json_decode((string) $r['data'], false, 32, JSON_THROW_ON_ERROR),
+            ], $rows),
+        ];
+    }
+
+    private const string PLATFORM_CURSOR = '/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}\.\d{6})_(tr_[A-Z2-7]{26})$/';
+
+    /** Whether the cursor has the form platformSearch returns. */
+    public static function validPlatformCursor(string $cursor): bool
+    {
+        return preg_match(self::PLATFORM_CURSOR, $cursor) === 1;
     }
 
     /** @param array<string, mixed> $r */

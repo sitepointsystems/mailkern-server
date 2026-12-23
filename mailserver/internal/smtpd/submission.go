@@ -42,6 +42,12 @@ type Account struct {
 	// and virus_unscanned. Nil when the login did not say: the server then asks its Recipients
 	// (SenderVirusPolicies), else uses scan.DefaultSender.
 	Virus *scan.Sender
+	// StoreTenant and StoreMailbox are the mailbox's store ids from its login answer, for the outbound spool (#1553):
+	// an erased mailbox's waiting mail is erased with it. Empty without the control plane.
+	StoreTenant, StoreMailbox string
+	// SendLimitHour is the mailbox's own hourly send limit from its login answer (#1553), 0 when it has none or the
+	// control plane does not say: the outbound spool's local cap uses the lower of it and its own.
+	SendLimitHour int
 }
 
 // loggedIn reports whether the account is someone.
@@ -365,7 +371,9 @@ func (s *session) login(mech, user, pass string) {
 		s.traceAuth(mech, "ok", s.account)
 		s.reply(Reply{235, "2.7.0", "Authentication successful"}, CountAuthOK)
 	case err == nil || errors.Is(err, ErrBadLogin):
-		s.log.Info("smtp auth", "mechanism", mech, "result", "failed")
+		// The ban tool's line (fail2ban, #1689 S1): the same fixed shape as "imap login failed" and "pop3 login
+		// failed": msg, then trace_id (from s.log), then remote_ip, then attempt. Never the user name or password.
+		s.log.Info("smtp login failed", "remote_ip", addrString(s.remote), "attempt", s.authFails+1, "mechanism", mech)
 		s.traceAuth(mech, "failed", Account{}) // never the user name that failed
 		if s.hasIP {
 			f.fail(sourceFailKey(s.key), now)

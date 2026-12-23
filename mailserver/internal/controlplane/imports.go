@@ -42,6 +42,10 @@ type wireImportProgress struct {
 	// Contacts is sent only for an import that brings contacts (#1147), which only a control plane that knows it
 	// queues.
 	Contacts *wireContactCounts `json:"contacts,omitempty"`
+	// Calendar is sent only for an import that brings the calendars (#1697), as Contacts is.
+	Calendar *wireCalendarCounts `json:"calendar,omitempty"`
+	// Notes is sent only for an import that brings the notes (#1697), as Contacts is.
+	Notes *wireNoteCounts `json:"notes,omitempty"`
 	// ArchiveMessages are the messages, of those in Messages, that came from the Online Archive (#1117); sent only
 	// once one did, which only an import the control plane queued with "archive" brings.
 	ArchiveMessages *int64 `json:"archive_messages,omitempty"`
@@ -50,6 +54,27 @@ type wireImportProgress struct {
 type wireContactCounts struct {
 	Imported int64 `json:"imported"`
 	LeftOut  int64 `json:"left_out"`
+}
+
+// wireCalendarCounts are the events in the calendars and those left out, a series as one: why (reasons), what the ones
+// in the calendars lost (lost), and the source's calendars not brought (skipped_calendars), each by name and only when
+// there are any.
+type wireCalendarCounts struct {
+	Imported int64            `json:"imported"`
+	LeftOut  int64            `json:"left_out"`
+	Reasons  map[string]int64 `json:"reasons,omitempty"`
+	Lost     map[string]int64 `json:"lost,omitempty"`
+	Skipped  map[string]int64 `json:"skipped_calendars,omitempty"`
+}
+
+// wireNoteCounts are the notes in the Notes folder and those left out: why (reasons), what the ones in the folder lost
+// (lost), and the source's mail folders left out for the notes (skipped_folders), as wireCalendarCounts has them.
+type wireNoteCounts struct {
+	Imported int64            `json:"imported"`
+	LeftOut  int64            `json:"left_out"`
+	Reasons  map[string]int64 `json:"reasons,omitempty"`
+	Lost     map[string]int64 `json:"lost,omitempty"`
+	Skipped  map[string]int64 `json:"skipped_folders,omitempty"`
 }
 
 // ImportAnswer is the control plane's answer to a report.
@@ -80,6 +105,12 @@ func (c *Client) ImportProgress(ctx context.Context, importID string, p migrate.
 	}
 	if p.Contacts != nil {
 		w.Contacts = &wireContactCounts{Imported: max(p.Contacts.Imported, 0), LeftOut: max(p.Contacts.LeftOut, 0)}
+	}
+	if c := p.Calendar; c != nil {
+		w.Calendar = &wireCalendarCounts{Imported: max(c.Imported, 0), LeftOut: max(c.LeftOut, 0), Reasons: c.Reasons, Lost: c.Lost, Skipped: c.Skipped}
+	}
+	if c := p.Notes; c != nil {
+		w.Notes = &wireNoteCounts{Imported: max(c.Imported, 0), LeftOut: max(c.LeftOut, 0), Reasons: c.Reasons, Lost: c.Lost, Skipped: c.Skipped}
 	}
 	if n := p.PartMessages; n > 0 { // the Online Archive is the one part besides the mailbox
 		w.ArchiveMessages = &n
@@ -182,7 +213,8 @@ var importSources = map[string]bool{SourceMicrosoft365: true, SourceIMAP: true}
 // of the known kinds, the store ids of its mailbox and the account or null (never null over IMAP), none twice. app is
 // the Microsoft 365 app the import signed in with; null or absent is the mail server's own, and IMAP has none.
 // brings is what the import brings (#1147): "mail", and "contacts" for a Microsoft 365 import that brings its
-// contacts too, "archive" for one that reads the Online Archive too (#1116); null or absent is the mail only.
+// contacts too, "calendar" for one that brings its calendars too and "notes" for one that brings its notes too (#1697),
+// "archive" for one that reads the Online Archive too (#1116); null or absent is the mail only.
 func DecodeRunnableImports(data []byte) ([]migrate.Queued, error) {
 	var w struct {
 		Imports []struct {
@@ -222,7 +254,7 @@ func DecodeRunnableImports(data []byte) ([]migrate.Queued, error) {
 		if i.Brings != nil {
 			kinds := map[string]bool{}
 			for _, k := range i.Brings {
-				if kinds[k] || k != "mail" && (k != "contacts" && k != "archive" || q.Source != SourceMicrosoft365) {
+				if kinds[k] || k != "mail" && (k != "contacts" && k != "calendar" && k != "notes" && k != "archive" || q.Source != SourceMicrosoft365) {
 					return nil, fmt.Errorf("%w: a bad import in the queue", ErrUnavailable)
 				}
 				kinds[k] = true
@@ -230,7 +262,7 @@ func DecodeRunnableImports(data []byte) ([]migrate.Queued, error) {
 			if !kinds["mail"] { // the mail is always brought, until an import can leave it out
 				return nil, fmt.Errorf("%w: a bad import in the queue", ErrUnavailable)
 			}
-			q.Contacts, q.Archive = kinds["contacts"], kinds["archive"]
+			q.Contacts, q.Calendar, q.Notes, q.Archive = kinds["contacts"], kinds["calendar"], kinds["notes"], kinds["archive"]
 		}
 		seen[q.ID] = true
 		out = append(out, q)

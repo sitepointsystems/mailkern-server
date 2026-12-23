@@ -1,5 +1,5 @@
 {
-  "session": {"id": "wss_01KBQ8ZJ4P6X9W2G1ZY7A5Q8TC", "expires_at": "2026-12-24T06:00:00.000Z", "idle_seconds": 43200},
+  "session": {"id": "wss_01KBQ8ZJ4P6X9W2G1ZY7A5Q8TC", "kind": "browser", "expires_at": "2026-12-24T06:00:00.000Z", "idle_seconds": 43200},
   "mailbox": {
     "address": "one@mail.example.com",
     "tenant_id": "tnt_01KBQ8ZJ2M4V7T0E9XW5Y3N6RA",
@@ -10,6 +10,7 @@
     "state": "active",
     "accepts_mail": true,
     "spam_policy": {"tag": 50, "quarantine": 100, "reject": 150},
+    "subject_tag": null,
     "virus_policy": {"scan": "on", "action": "reject", "unscanned": "defer", "outbound": "on"},
     "sender_rules": {"mailbox": {"allow": [], "block": []}, "tenant": {"allow": [], "block": []}},
     "aliases": []

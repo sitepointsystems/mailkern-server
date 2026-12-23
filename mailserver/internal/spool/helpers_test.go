@@ -264,7 +264,7 @@ func entriesOnDisk(t *testing.T, dir string) []string {
 	}
 	var names []string
 	for _, e := range all {
-		if e.Name() != "tmp" {
+		if e.Name() != "tmp" && e.Name() != sinceName {
 			names = append(names, e.Name())
 		}
 	}

@@ -8,7 +8,13 @@
   "state": "active",
   "accepts_mail": true,
   "spam_policy": {"tag": 40, "quarantine": null, "reject": 200},
+  "subject_tag": "[SPAM]",
   "virus_policy": {"scan": "on", "action": "quarantine", "unscanned": "accept", "outbound": "off"},
   "sender_rules": {"mailbox": {"allow": ["friend@news.example"], "block": []}, "tenant": {"allow": [], "block": ["spam.example"]}},
-  "aliases": ["hello@mail.example.com", "sales@shop.example"]
+  "aliases": ["hello@mail.example.com", "sales@shop.example"],
+  "quarantine_cap_bytes": 1073741824,
+  "tenant_storage": {"bytes": 0, "messages": 0},
+  "send_limit_hour": 500,
+  "mailbox_address": "one@mail.example.com",
+  "via": "mailbox"
 }
