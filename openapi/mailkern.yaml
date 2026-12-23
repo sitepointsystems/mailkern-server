@@ -1981,8 +1981,8 @@ paths:
       description: |
         Whether the mailbox's user has AI assist on (the default) or turned it off for themselves, when they read the
         statement of what is sent where (null: not yet, so no call is sent for them), and the language they translate
-        into (null: the browser's). tenant_ai_available says whether the tenant has AI assist at all (an OpenRouter
-        key set and a model picked). Read only: the switch is the user's choice, set in their mail client; turning it on or off is in the
+        into (null: the browser's). tenant_ai_available says whether the tenant has AI assist at all: an OpenRouter
+        key and a model of its own, or the platform operator's (#1880), and not switched off. Read only: the switch is the user's choice, set in their mail client; turning it on or off is in the
         audit.
       tags: [Mailboxes]
       x-mailkern-access: tenant
@@ -2641,7 +2641,7 @@ paths:
         month's spend. At most 20,000 characters (422 too_large). Instead of text, segments (#1671): a list of up to 500
         text pieces, 20,000 characters together, answered as segments one for one; never both (422 conflict). An
         answer of the model that is not a list of as many strings is 503 provider_unavailable, not asked again.
-        Errors: 409 ai_not_available (no key), 429
+        Errors: 409 ai_not_available (no key of the tenant's or the platform's, or switched off), 429
         rate_limit (30 an hour and 200 a day per key, or OpenRouter busy; Retry-After), 409 cap_reached, 503
         provider_credits, provider_key, provider_refused, no_provider, model_unavailable or provider_unavailable,
         each with a sentence to show as it is; provider_unavailable's sentence says which cause it was (no answer in
@@ -7647,7 +7647,7 @@ components:
       properties:
         object: { type: string, enum: [mailbox_ai] }
         mailbox_id: { type: string }
-        tenant_ai_available: { type: boolean, description: "The tenant has an OpenRouter key set and a model picked." }
+        tenant_ai_available: { type: boolean, description: "The tenant has AI assist: on its own OpenRouter key with a model picked, or on the platform's (#1880)." }
         enabled: { type: boolean, description: "The user's own switch: false when they turned AI assist off." }
         notice_seen_at: { type: [string, "null"], format: date-time }
         language: { type: [string, "null"] }

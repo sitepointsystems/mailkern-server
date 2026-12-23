@@ -16,7 +16,8 @@ use Mailkern\Kernel\Time;
  *
  * There is no default model (#1679): a model picked for the tenant can stop answering, and then every AI action fails.
  * The tenant picks one itself; until it has, the row's model is '' (the column is NOT NULL) and $model is null here.
- * AI assist is on for the tenant's mailboxes only with a key kept and a model picked (on()); no key means no AI.
+ * The tenant's own key serves its mailboxes only with a model picked (on()). Without a key of its own the tenant runs on
+ * the platform's, when the operator set one (#1880, AiSource).
  */
 final readonly class TenantAiSettings
 {
@@ -47,6 +48,8 @@ final readonly class TenantAiSettings
         public int $version = 0,
         public ?string $updatedAt = null,
         public ?string $updatedBy = null,
+        /** the tenant's switch (#1880): off means no AI for it, on its own key or the platform's */
+        public bool $enabled = true,
     ) {
     }
 
@@ -72,13 +75,17 @@ final readonly class TenantAiSettings
             version: (int) $row['version'],
             updatedAt: (string) $row['updated_at'],
             updatedBy: (string) $row['updated_by_label'],
+            enabled: (bool) $row['enabled'],
         );
     }
 
-    /** Whether AI assist is on for the tenant's mailboxes: a key kept and a model picked (#1679). */
+    /**
+     * Whether AI assist runs on the tenant's own key: not switched off, a key kept and a model picked (#1679). Whether the
+     * tenant has AI at all, the platform's key included (#1880), is AiSource's to say.
+     */
     public function on(): bool
     {
-        return $this->keySet && $this->model !== null;
+        return $this->enabled && $this->keySet && $this->model !== null;
     }
 
     /**
@@ -94,13 +101,15 @@ final readonly class TenantAiSettings
 
     /**
      * The same statement as each mailbox user reads it before the first use (#1467, plan 3.4 and decision 12), in the
-     * JMAP capability: what is sent where when they press an AI button, and that they can turn it off.
+     * JMAP capability: what is sent where when they press an AI button, and that they can turn it off. On the platform's
+     * key ($platform, #1880) its operator, not the organisation, chose the providers and the model, and pays.
      */
-    public static function userStatement(string $provider, bool $zeroRetention): string
+    public static function userStatement(string $provider, bool $zeroRetention, bool $platform = false): string
     {
+        $who = $platform ? 'The operator of this mail service' : 'Your organisation';
         return 'When you use AI assist, Mailkern sends the text you selected or the message you opened, with your instruction, to OpenRouter (USA), which passes it to the model\'s provider (' . $provider . ') to produce the answer. '
-            . ($zeroRetention ? 'Your organisation lets only providers that keep nothing answer, so the provider does not store it. ' : '')
-            . 'Nothing is sent in the background, and nothing is sent before you press a button. Your organisation chose the model and pays for each use. Mailkern stores no text: only that you used an action, when, and how many characters. '
+            . ($zeroRetention ? $who . ' lets only providers that keep nothing answer, so the provider does not store it. ' : '')
+            . 'Nothing is sent in the background, and nothing is sent before you press a button. ' . $who . ' chose the model and pays for each use. Mailkern stores no text: only that you used an action, when, and how many characters. '
             . 'Each answer may contain errors, and nothing is changed until you choose Replace or Use this. You can turn AI assist off for yourself under Settings, AI assist.';
     }
 

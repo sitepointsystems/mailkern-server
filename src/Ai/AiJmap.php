@@ -18,8 +18,8 @@ use Mailkern\Tenancy\Actor;
  * signed in (as linked accounts do). mk-mail checks the login and the accountId, and builds the text of Ai/summarize
  * and Ai/draftReply itself from the messages the session may read, so what reaches this class is always text.
  *
- * - capability(): the capability object, or null when the tenant has no key: then mk-mail leaves the capability out of
- *   the session, and the webmail shows no AI. It carries the model, its provider, the statement the user reads first,
+ * - capability(): the capability object, or null when the tenant has no AI (AiSource: switched off, or neither a key of
+ *   its own nor the platform's, #1880): then mk-mail leaves the capability out of the session, and the webmail shows no AI. It carries the model, its provider, the statement the user reads first,
  *   the sizes, the styles and a short list of languages, and the user's own setting so a client knows at once whether
  *   to show the buttons (off: no buttons, but Settings keeps the switch). translateSegments and maxSegments (#1671)
  *   say that Ai/translate takes segments: the text pieces of a message, translated one for one, so the client can
@@ -70,9 +70,9 @@ final class AiJmap
     }
 
     /**
-     * The capability object for the mailbox that signed in, or null when its tenant has no key or has not picked a model
-     * yet (#1679), so the webmail shows no AI button (another tenant's key is never looked at: the row is the mailbox's
-     * own tenant's).
+     * The capability object for the mailbox that signed in, or null when its tenant has no AI: switched off, a key of its
+     * own without a model (#1679), or no key of its own and none of the platform's (#1880). Then the webmail shows no AI
+     * button. Another tenant's key is never looked at.
      *
      * @return array<string, mixed>|null
      */
@@ -81,19 +81,19 @@ final class AiJmap
         if (!$mailbox->isMailbox() || $mailbox->tenantId === null) {
             throw new \InvalidArgumentException('The capability is a mailbox\'s.');
         }
-        $tenant = TenantAiSettings::fromRow($this->db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$mailbox->tenantId]));
-        if (!$tenant->keySet || $tenant->model === null) {
+        $source = AiSource::forTenant($this->db, $mailbox->tenantId);
+        if (!$source->on()) {
             return null;
         }
-        $provider = OpenRouterModels::author($tenant->model);
+        $provider = OpenRouterModels::author($source->model);
         $maxChars = [];
         foreach (self::METHODS as $method => $op) {
             $maxChars[substr($method, 3)] = AssistPrompts::MAX_CHARS[$op];
         }
         return [
-            'model' => $tenant->model,
+            'model' => $source->model,
             'provider' => $provider,
-            'statement' => TenantAiSettings::userStatement($provider, $tenant->zeroRetention),
+            'statement' => TenantAiSettings::userStatement($provider, $source->zeroRetention, $source->platform !== null),
             'maxChars' => $maxChars,
             'maxInstructionChars' => AssistPrompts::MAX_INSTRUCTION_CHARS,
             'translateSegments' => true,
