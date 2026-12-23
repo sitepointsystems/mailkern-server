@@ -94,7 +94,8 @@ function tearDown(array $compose, string $project, string $cwd): void
 
 /**
  * Removes what crashed runs left behind: only projects named mailkern-test-…, only when all their
- * containers are older than 30 minutes, never while their tests container still runs.
+ * containers are older than 30 minutes, never while their tests container still runs. Then the volumes and
+ * networks of such projects that have no containers left.
  *
  * @param list<string> $compose
  */
@@ -142,6 +143,27 @@ function removeLeftovers(array $compose, string $cwd): void
     foreach (TestProject::staleVolumes($candidates, $projects, $now) as $volume) {
         echo "Removing the leftover test volume $volume" . PHP_EOL;
         runQuiet(['docker', 'volume', 'rm', $volume], $cwd);
+    }
+
+    // Networks the same way (#1849): each one holds one of Docker's few address ranges.
+    $networks = runQuiet(['docker', 'network', 'ls', '--no-trunc', '--filter', 'label=com.docker.compose.project', '--format',
+        "{{.ID}}\t{{.Name}}\t{{.Label \"com.docker.compose.project\"}}"], $cwd);
+    $candidates = [];
+    foreach (preg_split('/\R/', trim((string) $networks)) ?: [] as $line) {
+        $parts = explode("\t", $line);
+        if (count($parts) !== 3 || !str_starts_with($parts[2], TestProject::PREFIX)) {
+            continue;
+        }
+        $created = TestProject::parseDockerTime((string) runQuiet(['docker', 'network', 'inspect', '--format', '{{.Created}}', $parts[0]], $cwd));
+        $attached = runQuiet(['docker', 'ps', '--all', '--quiet', '--filter', "network={$parts[0]}"], $cwd);
+        if ($created !== null && $attached !== null) {
+            $candidates[] = ['id' => $parts[0], 'name' => $parts[1], 'project' => $parts[2], 'created' => $created,
+                'attached' => count(preg_split('/\R/', $attached, -1, PREG_SPLIT_NO_EMPTY) ?: [])];
+        }
+    }
+    foreach (TestProject::staleNetworks($candidates, $projects, $now) as $id => $network) {
+        echo "Removing the leftover test network $network" . PHP_EOL;
+        runQuiet(['docker', 'network', 'rm', (string) $id], $cwd);
     }
 }
 
