@@ -17,6 +17,11 @@ Short and true. Updated by every pull request.
 - **For the owner:** the app in Microsoft Entra needs the delegated permission `Mail.Read.Shared`.
 - **Tested with the fake Microsoft 365.** Not yet run against a real shared mailbox.
 
+**The check before an import over IMAP always gets its answer** (this pull request, work item #1876).
+- **The fault:** the check may take 25 seconds, but `mk-mail`'s internal port cut its answer off after 10. A slow or silent mail server gave an empty reply.
+- **Now:** the check has its own read and write deadlines, and a server that does not answer in time is `source_unavailable`. The port's limits stay for the other calls.
+- **No migration, no new setting.**
+
 **One person's wrong passwords no longer pause other people's linked accounts** (this pull request, work item #1850; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
 - **The fault:** `mk-mail` signs in to a linked account on this installation from its own address, and its servers close an address after a few wrong logins (5 on SMTP, 10 on IMAP). A person who typed wrong passwords in Add account closed it for everyone's linked accounts here, and each was paused as if its own password was wrong.
 - **Now:** the control plane answers a wrong login at our own host itself, for the preset and for a host typed by hand, and `mk-mail` never tries it. A kept password that no longer works here pauses its own account the same way.
