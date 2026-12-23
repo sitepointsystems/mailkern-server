@@ -76,6 +76,7 @@ func DecodeLinkedPull(data []byte) ([]linked.Account, error) {
 				Port     int    `json:"port"`
 				Security string `json:"security"`
 			} `json:"smtp"`
+			Here          bool    `json:"here"` // #1840: left out for an account on another server
 			DisplayName   *string `json:"display_name"`
 			Username      string  `json:"username"`
 			Auth          string  `json:"auth"`
@@ -100,7 +101,7 @@ func DecodeLinkedPull(data []byte) ([]linked.Account, error) {
 		acct := linked.Account{
 			ID: a.ID, Owner: store.Mailbox{Tenant: a.TenantStoreID, ID: a.MailboxStoreID}, Store: store.Mailbox{Tenant: a.TenantStoreID, ID: a.StoreID},
 			Address: a.Address, IMAP: imap.Account{Host: a.IMAP.Host, Port: a.IMAP.Port, Username: a.Username, Password: "-"},
-			Auth: a.Auth, Active: a.State == "active", Version: a.Version, Quota: store.Quota{Bytes: a.Quota.Bytes, Messages: a.Quota.Messages},
+			Here: a.Here, Auth: a.Auth, Active: a.State == "active", Version: a.Version, Quota: store.Quota{Bytes: a.Quota.Bytes, Messages: a.Quota.Messages},
 		}
 		if a.HistoryMonths != nil {
 			acct.HistoryMonths = *a.HistoryMonths

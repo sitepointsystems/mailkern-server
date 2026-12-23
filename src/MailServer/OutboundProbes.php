@@ -33,6 +33,10 @@ use Mailkern\Shared\RateLimit\RateLimiter;
  *   name, a login refused) is the one reason check_failed, in the answer and in the audit, so the check does not tell
  *   what is open. Only address_refused stays apart: it is decided on the host's address before anything is dialled,
  *   and says nothing about the port.
+ * - Mailkern as a provider (#1840): servers found from the address's domain (LinkedServersLookup) are the domain
+ *   owner's to name, so they count as typed ones do, and another port among them is told as check_failed. This
+ *   installation's own servers are counted too (a guessed password is still a guess), but nobody typed them: their
+ *   failures are told as they are, whatever the port.
  */
 final class OutboundProbes
 {
@@ -72,12 +76,27 @@ final class OutboundProbes
     public function admit(int $tenantId, array $servers, ?int $mailboxId = null): void
     {
         $fixed = $servers !== [] && array_all($servers, static fn (array $s): bool => self::fixed($s['protocol'], $s['host'], $s['port']));
+        $this->count('probe', $tenantId, $fixed, $mailboxId);
+    }
+
+    /**
+     * Count one lookup of an address's servers on the network (LinkedServersLookup, #1840), made before a password is
+     * typed: in windows of its own with the same limits, so looking servers up spends none of the tries to sign in. A
+     * lookup that is part of a create, an update or a check is counted with it, by admit.
+     */
+    public function admitLookup(int $tenantId, ?int $mailboxId = null): void
+    {
+        $this->count('lookup', $tenantId, false, $mailboxId);
+    }
+
+    private function count(string $what, int $tenantId, bool $fixed, ?int $mailboxId): void
+    {
         if ($fixed && $mailboxId === null) {
             return;
         }
         try {
             if ($mailboxId !== null) {
-                [$ok, , $reset] = $this->limiter->hit("probe:mailbox:$mailboxId", $this->perMailbox, self::WINDOW_SECONDS);
+                [$ok, , $reset] = $this->limiter->hit("$what:mailbox:$mailboxId", $this->perMailbox, self::WINDOW_SECONDS);
                 if (!$ok) {
                     throw Failure::tooManyRequests("This mailbox has checked as many mail servers this hour as it may ($this->perMailbox): try again in " . self::wait($reset) . '.', $reset, 'probe_limit');
                 }
@@ -85,11 +104,11 @@ final class OutboundProbes
                     return;
                 }
             }
-            [$ok, , $reset] = $this->limiter->hit("probe:tenant:$tenantId", $this->perTenant, self::WINDOW_SECONDS);
+            [$ok, , $reset] = $this->limiter->hit("$what:tenant:$tenantId", $this->perTenant, self::WINDOW_SECONDS);
             if (!$ok) {
                 throw Failure::tooManyRequests("This tenant has checked as many mail servers this hour as it may ($this->perTenant): try again in " . self::wait($reset) . '. A preset\'s servers are not counted.', $reset, 'probe_limit');
             }
-            [$ok, , $reset] = $this->limiter->hit('probe:installation', $this->perInstallation, self::WINDOW_SECONDS);
+            [$ok, , $reset] = $this->limiter->hit("$what:installation", $this->perInstallation, self::WINDOW_SECONDS);
             if (!$ok) {
                 throw Failure::tooManyRequests('This installation has checked as many mail servers this hour as it may: try again in ' . self::wait($reset) . '. A preset\'s servers are not counted.', $reset, 'probe_limit');
             }

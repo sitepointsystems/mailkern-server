@@ -17,11 +17,21 @@ namespace Mailkern\MailServer\Linked;
  */
 final class LinkedAccountPresets
 {
+    /**
+     * Mailkern itself (work item #1840), first in the list: it has no servers here, as they are looked up from the
+     * address (LinkedServersLookup). A client knows it by `lookup: true`.
+     */
+    public const string MAILKERN = 'mailkern';
+    public const string MAILKERN_NAME = 'Mailkern';
+    public const string MAILKERN_PASSWORD = 'The mailbox\'s own password, or an app password made for it.';
+
     public const string GMAIL = 'gmail';
     public const string ICLOUD = 'icloud';
     public const string FASTMAIL = 'fastmail';
 
     /**
+     * The providers with servers of their own, which never change.
+     *
      * @var array<string, array{name: string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}, password: string}>
      */
     public const array ALL = [
@@ -48,13 +58,13 @@ final class LinkedAccountPresets
     /** @return list<string> */
     public static function ids(): array
     {
-        return array_keys(self::ALL);
+        return [self::MAILKERN, ...array_keys(self::ALL)];
     }
 
     /** @return list<array<string, mixed>> the presets as the API shows them */
     public static function toApi(): array
     {
-        $out = [];
+        $out = [['id' => self::MAILKERN, 'object' => 'linked_account_preset', 'name' => self::MAILKERN_NAME, 'lookup' => true, 'auth' => 'password', 'password_help' => self::MAILKERN_PASSWORD]];
         foreach (self::ALL as $id => $preset) {
             $out[] = ['id' => $id, 'object' => 'linked_account_preset', 'name' => $preset['name'], 'imap' => $preset['imap'], 'smtp' => $preset['smtp'], 'auth' => 'password', 'password_help' => $preset['password']];
         }

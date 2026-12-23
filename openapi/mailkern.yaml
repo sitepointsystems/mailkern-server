@@ -2752,11 +2752,12 @@ paths:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
     get:
       operationId: linked_accounts.presets
-      summary: The providers a linked account can take by name (Gmail, iCloud Mail, Fastmail), with their servers
+      summary: The providers a linked account can take by name (Mailkern, Gmail, iCloud Mail, Fastmail), with their servers
       description: |
         #1031. Each preset names its IMAP and SMTP servers (TLS only) and what password it takes, in words for the
-        person linking the account (all three take an app password, never the account's own). Any other provider's
-        servers are typed by hand. Owners only: linked_accounts:read.
+        person linking the account (Gmail, iCloud Mail and Fastmail take an app password, never the account's own).
+        Mailkern comes first and names no servers: lookup is true, and they are found from the address (#1840). Any
+        other provider's servers are typed by hand. Owners only: linked_accounts:read.
       tags: [Mailboxes]
       x-mailkern-access: tenant
       x-mailkern-scope: linked_accounts:read
@@ -2798,6 +2799,11 @@ paths:
         address_refused (with a preset, those three are under /preset). 503 server_unreachable when a server
         cannot be reached now; 503 check_unavailable when this installation has no mail server. Nothing is kept of
         a refused account. The password is kept sealed, never shown, logged or audited.
+
+        The preset mailkern (#1840) finds the servers from the address: this installation's own for a domain it
+        serves (the account then follows a change of their host or ports), else the domain's autoconfig over HTTPS,
+        then its SRV records. 422 under /address: servers_not_found when there are none, address_refused when one is
+        on a private address.
 
         At most 10 linked accounts a mailbox (409 limit_reached), one per address (409 already_linked), never the
         mailbox's own address or an alias of it (422 own_address); not for a deleted mailbox (409 deleted). The
@@ -8264,7 +8270,7 @@ components:
           properties:
             email: { type: string }
             name: { type: string }
-        preset: { type: [string, "null"], enum: [gmail, icloud, fastmail, null], description: "The provider whose servers it uses; null for servers typed by hand" }
+        preset: { type: [string, "null"], enum: [mailkern, gmail, icloud, fastmail, null], description: "The provider whose servers it uses; null for servers typed by hand. For mailkern on this installation (#1840), imap and smtp are the installation's own servers as they are now" }
         username: { type: string, description: "The login of both servers" }
         imap: { $ref: "#/components/schemas/LinkedAccountImap" }
         smtp: { $ref: "#/components/schemas/LinkedAccountSmtp" }
@@ -8334,11 +8340,12 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, object, name, imap, smtp, auth, password_help]
+            required: [id, object, name, auth, password_help]
             properties:
-              id: { type: string, enum: [gmail, icloud, fastmail] }
+              id: { type: string, enum: [mailkern, gmail, icloud, fastmail] }
               object: { const: linked_account_preset }
               name: { type: string }
+              lookup: { type: boolean, description: "#1840: true for mailkern, whose servers are looked up from the address; it has no imap and smtp here. Every other preset has both, and no lookup" }
               imap: { $ref: "#/components/schemas/LinkedAccountImap" }
               smtp: { $ref: "#/components/schemas/LinkedAccountSmtp" }
               auth: { type: string, enum: [password] }
@@ -8353,7 +8360,7 @@ components:
       properties:
         address: { type: string, maxLength: 254, description: "The other provider's mailbox's address" }
         display_name: { type: [string, "null"], maxLength: 256, description: "The name mail from it is sent with" }
-        preset: { type: string, enum: [gmail, icloud, fastmail], description: "Take this provider's servers; then leave out imap and smtp" }
+        preset: { type: string, enum: [mailkern, gmail, icloud, fastmail], description: "Take this provider's servers; then leave out imap and smtp. mailkern (#1840): they are looked up from the address" }
         username: { type: string, maxLength: 254, description: "The login of both servers; the address when left out" }
         password:
           type: string
@@ -8370,7 +8377,7 @@ components:
       additionalProperties: false
       properties:
         display_name: { type: [string, "null"], maxLength: 256 }
-        preset: { type: [string, "null"], enum: [gmail, icloud, fastmail, null], description: "Take this provider's servers (then leave out imap and smtp); null only drops the name" }
+        preset: { type: [string, "null"], enum: [mailkern, gmail, icloud, fastmail, null], description: "Take this provider's servers (then leave out imap and smtp; mailkern looks them up from the address again); null only drops the name" }
         username: { type: [string, "null"], maxLength: 254, description: "null: the address again" }
         password: { type: string, maxLength: 1024, writeOnly: true }
         imap: { $ref: "#/components/schemas/LinkedAccountImapInput" }

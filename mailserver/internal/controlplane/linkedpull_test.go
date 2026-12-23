@@ -63,6 +63,11 @@ func TestTheLinkedPullListIsReadAndChecked(t *testing.T) {
 	if b.Active || b.HistoryMonths != 0 || b.Quota.Bytes != 0 {
 		t.Errorf("the second: %+v", b)
 	}
+	// #1840: an account on this installation says so
+	here, err := DecodeLinkedPull([]byte(strings.Replace(string(data), `"auth": "password",`, `"auth": "password", "here": true,`, 1)))
+	if err != nil || !here[0].Here || here[1].Here || a.Here {
+		t.Errorf("here: %v %+v", err, here)
+	}
 
 	text := string(data)
 	for name, bad := range map[string]string{

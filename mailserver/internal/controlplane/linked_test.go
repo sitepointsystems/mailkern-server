@@ -71,7 +71,7 @@ func TestLinkedCapability(t *testing.T) {
 func TestLinkedSignInCalls(t *testing.T) {
 	args := json.RawMessage(`{"accountId":"m1","account":{"address":"person@gmail.example"},"clientId":"123-abc.apps.googleusercontent.com","clientSecret":"secret-client-secret"}`)
 	c, got := newLinkedFake(t, 200, `{"response":{"accountId":"m1","signInId":"lsi_1","url":"https://accounts.google.com/o/oauth2/v2/auth?x=1","expiresAt":"2026-12-13T10:00:00Z"}}`)
-	for _, method := range []string{"LinkedAccount/signIn", "LinkedAccount/signInStatus"} {
+	for _, method := range []string{"LinkedAccount/lookup", "LinkedAccount/signIn", "LinkedAccount/signInStatus"} {
 		if a, err := c.LinkedCall(context.Background(), "one@example.com", linkedMailbox, method, args); err != nil || a.Error != nil {
 			t.Fatalf("%s: %v %+v", method, err, a)
 		}
