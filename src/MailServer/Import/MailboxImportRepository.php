@@ -17,7 +17,7 @@ use Mailkern\Db\Page;
 final class MailboxImportRepository
 {
     private const string COLUMNS = 'i.id, i.public_id, i.tenant_id, i.mailbox_id, m.public_id AS mailbox_public_id, i.source, i.state, i.state_reason,'
-        . ' i.sign_in_user_code, i.sign_in_uri, i.sign_in_expires_at, i.source_account, (i.refresh_token_sealed IS NOT NULL) AS token_held,'
+        . ' i.sign_in_user_code, i.sign_in_uri, i.sign_in_expires_at, i.source_account, i.source_mailbox, (i.refresh_token_sealed IS NOT NULL) AS token_held,'
         . ' i.folders_total, i.folders_done, i.messages_imported, i.bytes_imported, i.errors, i.last_error, i.include_archive, i.archive_messages_imported, i.brings, i.kind_counts,'
         . ' i.version, i.created_at, i.created_by_label, i.updated_at, i.signed_in_at, i.ended_at'
         . ' FROM mailbox_imports i JOIN mailboxes m ON m.id = i.mailbox_id';
@@ -91,9 +91,9 @@ final class MailboxImportRepository
     /**
      * The imports waiting for their sign-in, oldest first, with the sealed handle, the app it was started with (null
      * for the mail server's own), and whether it asked for the Online Archive (#1117), the contacts (#1147), the
-     * calendars and the notes (#1697).
+     * calendars and the notes (#1697), and the shared mailbox it reads (#1855), null for the person's own.
      *
-     * @return list<array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool, notes: bool}>
+     * @return list<array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool, notes: bool, mailbox: ?string}>
      */
     public function waitingForSignIn(int $limit): array
     {
@@ -107,8 +107,9 @@ final class MailboxImportRepository
             'contacts' => in_array(ImportKinds::CONTACTS, ImportKinds::fromColumn($r['brings']), true),
             'calendar' => in_array(ImportKinds::CALENDAR, ImportKinds::fromColumn($r['brings']), true),
             'notes' => in_array(ImportKinds::NOTES, ImportKinds::fromColumn($r['brings']), true),
+            'mailbox' => $r['source_mailbox'] === null ? null : (string) $r['source_mailbox'],
         ], $this->db->rows(
-            'SELECT id, public_id, sign_in_expires_at, sign_in_handle_sealed, m365_client_id, m365_tenant, include_archive, brings FROM mailbox_imports WHERE state = ? ORDER BY id LIMIT ' . max(1, $limit),
+            'SELECT id, public_id, sign_in_expires_at, sign_in_handle_sealed, m365_client_id, m365_tenant, include_archive, brings, source_mailbox FROM mailbox_imports WHERE state = ? ORDER BY id LIMIT ' . max(1, $limit),
             [MailboxImport::WAITING_FOR_SIGN_IN],
         ));
     }
@@ -119,14 +120,14 @@ final class MailboxImportRepository
      * first. No sealed value. app is the one the import signed in with (#1095), left out for the mail server's own.
      * brings is there only for an import from Microsoft 365 that brings more than the mail: its kinds (#1147 S4, such as
      * ["mail", "contacts", "calendar"]), and "archive" for one that asked for the Online Archive (#1117). An import of the mail
-     * alone is queued as it was, without it.
+     * alone is queued as it was, without it. shared_mailbox is there only for an import that reads one (#1855): its address.
      *
-     * @return list<array{id: string, source: string, tenant_store_id: string, mailbox_store_id: string, account: ?string, app?: array{client_id: string, tenant: ?string}, brings?: list<string>}>
+     * @return list<array{id: string, source: string, tenant_store_id: string, mailbox_store_id: string, account: ?string, app?: array{client_id: string, tenant: ?string}, brings?: list<string>, shared_mailbox?: string}>
      */
     public function runnable(int $limit): array
     {
         $rows = $this->db->rows(
-            'SELECT i.public_id, i.source, t.mail_store_id, m.store_id, i.source_account, i.m365_client_id, i.m365_tenant, i.include_archive, i.brings FROM mailbox_imports i'
+            'SELECT i.public_id, i.source, t.mail_store_id, m.store_id, i.source_account, i.m365_client_id, i.m365_tenant, i.include_archive, i.brings, i.source_mailbox FROM mailbox_imports i'
             . ' JOIN mailboxes m ON m.id = i.mailbox_id JOIN tenants t ON t.id = i.tenant_id'
             . ' WHERE i.state IN (?, ?) AND i.refresh_token_sealed IS NOT NULL AND m.deleted_at IS NULL AND t.deleted_at IS NULL'
             . ' AND t.mail_store_id IS NOT NULL AND m.store_id IS NOT NULL ORDER BY i.id LIMIT ' . max(1, $limit),
@@ -144,7 +145,8 @@ final class MailboxImportRepository
                 'mailbox_store_id' => (string) $r['store_id'],
                 'account' => $r['source_account'] === null ? null : (string) $r['source_account'],
             ] + ($app === null ? [] : ['app' => $app->toArray()])
-                + ($brings === [ImportKinds::MAIL] ? [] : ['brings' => $brings]);
+                + ($brings === [ImportKinds::MAIL] ? [] : ['brings' => $brings])
+                + ($r['source_mailbox'] === null ? [] : ['shared_mailbox' => (string) $r['source_mailbox']]);
         }, $rows);
     }
 

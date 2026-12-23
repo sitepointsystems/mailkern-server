@@ -214,7 +214,9 @@ var importSources = map[string]bool{SourceMicrosoft365: true, SourceIMAP: true}
 // the Microsoft 365 app the import signed in with; null or absent is the mail server's own, and IMAP has none.
 // brings is what the import brings (#1147): "mail", and "contacts" for a Microsoft 365 import that brings its
 // contacts too, "calendar" for one that brings its calendars too and "notes" for one that brings its notes too (#1697),
-// "archive" for one that reads the Online Archive too (#1116); null or absent is the mail only.
+// "archive" for one that reads the Online Archive too (#1116); null or absent is the mail only. shared_mailbox is the
+// address of the shared mailbox a Microsoft 365 import of the mail alone reads (#1855); null or absent is the account's
+// own mailbox.
 func DecodeRunnableImports(data []byte) ([]migrate.Queued, error) {
 	var w struct {
 		Imports []struct {
@@ -227,7 +229,8 @@ func DecodeRunnableImports(data []byte) ([]migrate.Queued, error) {
 				ClientID string `json:"client_id"`
 				Tenant   string `json:"tenant"`
 			} `json:"app"`
-			Brings []string `json:"brings"`
+			Brings        []string `json:"brings"`
+			SharedMailbox *string  `json:"shared_mailbox"`
 		} `json:"imports"`
 	}
 	if err := decodeStrict(data, &w); err != nil {
@@ -263,6 +266,13 @@ func DecodeRunnableImports(data []byte) ([]migrate.Queued, error) {
 				return nil, fmt.Errorf("%w: a bad import in the queue", ErrUnavailable)
 			}
 			q.Contacts, q.Calendar, q.Notes, q.Archive = kinds["contacts"], kinds["calendar"], kinds["notes"], kinds["archive"]
+		}
+		if m := i.SharedMailbox; m != nil {
+			if q.Source != SourceMicrosoft365 || len(*m) > 254 || !strings.Contains(*m, "@") || !printable(*m) ||
+				strings.ContainsAny(*m, " \t\"<>") || q.Contacts || q.Calendar || q.Notes || q.Archive {
+				return nil, fmt.Errorf("%w: a bad import in the queue", ErrUnavailable)
+			}
+			q.SharedMailbox = *m
 		}
 		seen[q.ID] = true
 		out = append(out, q)

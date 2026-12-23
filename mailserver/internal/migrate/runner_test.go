@@ -93,6 +93,12 @@ func TestRunnerRunsAnImportToItsEnd(t *testing.T) {
 	if got := Origin(Queued{ID: "mim_X", Source: "microsoft_365"}); got != "microsoft365:import:mim_X" {
 		t.Fatal(got)
 	}
+	// a shared mailbox's is the mailbox, whoever signed in, and never an account's of the same address (#1855)
+	for _, who := range []string{"", "one@source.example", "support@source.example"} {
+		if got := Origin(Queued{ID: "mim_X", Source: "microsoft_365", Account: who, SharedMailbox: "Support@source.example"}); got != "microsoft365:shared:support@source.example" {
+			t.Fatal(got)
+		}
+	}
 }
 
 // A run that keeps leaving messages behind is tried again after a backoff, and after MaxAttempts ended as failed:

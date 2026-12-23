@@ -22,6 +22,10 @@
 // sign-in and the tokens then ask User.Read.All besides, and the archive's folders are a part of their own to the
 // engine, which an unexpected answer ends without ending the import.
 //
+// An import with Config.Mailbox reads a shared mailbox instead of the signed-in person's own (#1855): the sign-in and
+// the tokens then ask Mail.Read.Shared besides, and every address is that mailbox's (/users/{address}, not /me). It
+// brings the mail only.
+//
 // No token, code, message content, folder name or address is ever put in an error or a log line: the engine logs a
 // source's errors as they are.
 package graph
@@ -72,6 +76,11 @@ const CalendarsPermission = "https://graph.microsoft.com/Calendars.Read"
 // notes too (Config.Notes). Notes.Read, which is OneNote's, is never asked.
 const NotesPermission = "https://graph.microsoft.com/ShortNotes.Read"
 
+// SharedMailPermission is the permission that reads the mail of the mailboxes the person has access to (#1855;
+// delegated, no administrator's consent), asked besides Scope only by a sign-in and an import of a shared mailbox
+// (Config.Mailbox).
+const SharedMailPermission = "https://graph.microsoft.com/Mail.Read.Shared"
+
 // DefaultGraphBeta is Graph's beta address, which only the Online Archive is read at.
 const DefaultGraphBeta = "https://graph.microsoft.com/beta"
 
@@ -85,6 +94,11 @@ var (
 	// ErrClientID and ErrTenant are an app whose client id or tenant is not one: nothing is sent to Microsoft.
 	ErrClientID = errors.New("graph: the client id is the app's id, a GUID")
 	ErrTenant   = errors.New("graph: the tenant is its id (a GUID), its domain, organizations or common")
+	// ErrMailbox is a shared mailbox whose address is not one: nothing is sent to Microsoft.
+	ErrMailbox = errors.New("graph: the shared mailbox is named by its e-mail address")
+	// ErrMailboxRefused is a shared mailbox Graph does not open for the person who signed in: they have no access to
+	// it, or there is none with that address. It is migrate.Fatal, with the reason mailbox_refused.
+	ErrMailboxRefused error = mailboxRefused{}
 	// ErrSignInRevoked is a refresh token the identity platform no longer takes (revoked, expired, the password
 	// changed, consent withdrawn): a new sign-in is needed, and no retry mends it. It is migrate.Fatal, with the
 	// reason sign_in_revoked.
@@ -92,6 +106,13 @@ var (
 	// ErrUnavailable is the identity platform or Graph not answering as it should; a later try may work.
 	ErrUnavailable = errors.New("graph: Microsoft 365 is not answering as it should")
 )
+
+type mailboxRefused struct{}
+
+func (mailboxRefused) Error() string {
+	return "graph: the shared mailbox does not open for the person who signed in"
+}
+func (mailboxRefused) FatalReason() string { return "mailbox_refused" }
 
 type revoked struct{}
 
@@ -125,6 +146,9 @@ type Config struct {
 	// Notes is a sign-in or an import that brings the notes too (#1697 S2b): the sign-in and the tokens ask
 	// NotesPermission besides. Off, the scope is as it was, as for Contacts.
 	Notes bool
+	// Mailbox is the address of the shared mailbox a sign-in or an import reads instead of the person's own (#1855):
+	// the sign-in and the tokens ask SharedMailPermission besides. Empty, it is the person's own, as it was.
+	Mailbox string
 	// Now is the clock (time.Now when nil); Sleep waits (a timer when nil). Tests set both.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -154,6 +178,9 @@ func (c Config) Check() (Config, error) {
 	}
 	if !tenantForm.MatchString(c.Tenant) {
 		return c, ErrTenant
+	}
+	if c.Mailbox != "" && !accountForm.MatchString(c.Mailbox) {
+		return c, ErrMailbox
 	}
 	if c.Authority == "" {
 		c.Authority = DefaultAuthority
@@ -185,8 +212,16 @@ func (c Config) Check() (Config, error) {
 
 func loopback(host string) bool { return host == "127.0.0.1" || host == "::1" || host == "localhost" }
 
-// scope is what the sign-in and the tokens ask for: Scope, and the archive's, the contacts', the calendars' and the
-// notes' permission when asked.
+// mailbox is the Graph address of the mailbox whose mail is read: the signed-in person's own, or the shared one.
+func (c Config) mailbox() string {
+	if c.Mailbox != "" {
+		return c.Graph + "/users/" + url.PathEscape(c.Mailbox)
+	}
+	return c.Graph + "/me"
+}
+
+// scope is what the sign-in and the tokens ask for: Scope, and the archive's, the contacts', the calendars', the
+// notes' and the shared mailbox's permission when asked.
 func (c Config) scope() string {
 	s := Scope
 	if c.Archive {
@@ -200,6 +235,9 @@ func (c Config) scope() string {
 	}
 	if c.Notes {
 		s += " " + NotesPermission
+	}
+	if c.Mailbox != "" {
+		s += " " + SharedMailPermission
 	}
 	return s
 }

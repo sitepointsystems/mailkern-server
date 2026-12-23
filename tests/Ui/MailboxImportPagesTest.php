@@ -74,6 +74,43 @@ final class MailboxImportPagesTest extends AppTestCase
         self::assertSame([], $this->source->handles, 'no refused page started a sign-in');
     }
 
+    /** #1855: a shared mailbox has a form of its own, says who is to sign in, explains a refusal, and is caught up as itself. */
+    public function testASharedMailboxIsImportedAndCaughtUp(): void
+    {
+        [$tenant, , $at] = $this->mailbox();
+        $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
+        $guide = $this->dom($this->browser($owner, 'GET', "/tenants/{$tenant->publicId}/import-sources"));
+        self::assertStringContainsString('Mail.Read.Shared', implode(' ', $this->values($guide, '//*[@data-m365-shared-step]')));
+
+        // no address: refused on its field, and no import of the person's own mailbox instead
+        $form = ['source' => 'microsoft_365', MailboxImportPages::SHARED_FIELD => '1'];
+        $refused = $this->browser($owner, 'POST', $at, $form + [MailboxImportPages::SHARED_ADDRESS_FIELD => ' ']);
+        self::assertSame(422, $refused->status, $refused->body);
+        $page = $this->dom($refused);
+        self::assertNotSame([''], $this->values($page, '//*[@data-error-for="source_mailbox"]'));
+        self::assertSame(1, $page->query('//input[@name="include_contacts"][@checked]')->length, 'the other form is as it opens');
+        self::assertSame([], $this->source->handles);
+
+        $this->tick();
+        self::assertSame(303, $this->browser($owner, 'POST', $at, $form + [MailboxImportPages::SHARED_ADDRESS_FIELD => 'support@example.com'])->status);
+        self::assertSame(['FAKE-0001' => 'support@example.com'], $this->source->mailboxes);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        self::assertStringContainsString('a person with full access to support@example.com', implode(' ', $this->values($page, '//*[@data-sign-in]//li')));
+        self::assertStringContainsString('Mail.Read and Mail.Read.Shared', implode(' ', $this->values($page, '//*[@data-sign-in-expires]')));
+        $import = $this->values($page, '//*[@data-current-import]/@data-current-import')[0];
+
+        $this->source->approve('FAKE-0001', 'refresh-token-never-shown', 'person@example.com');
+        $this->services->mailboxImportService()->checkSignIns();
+        $this->progress($import, ['state' => 'failed', 'reason' => 'mailbox_refused']);
+        $page = $this->dom($this->browser($owner, 'GET', $at));
+        self::assertSame([MailboxImportPages::REASONS['mailbox_refused']], $this->values($page, '//*[@data-report-reason]'));
+        self::assertSame(['· shared mailbox support@example.com, signed in as person@example.com'], $this->values($page, '//*[@data-report]//*[@data-source-mailbox]'));
+
+        // Start again repeats it for the shared mailbox
+        self::assertSame(['support@example.com'], $this->values($page, '//*[@data-catch-up]//input[@name="source_mailbox"]/@value'));
+        self::assertSame(['1'], $this->values($page, '//*[@data-catch-up]//input[@name="shared"]/@value'));
+    }
+
     public function testAMicrosoft365ImportFromTheCodeToCatchUp(): void
     {
         [$tenant, , $at] = $this->mailbox();

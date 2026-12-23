@@ -64,6 +64,8 @@ final readonly class MailboxImport
         public array $brings = [ImportKinds::MAIL],
         /** @var array<string, array{imported: int, left_out: int, reasons?: array<string, int>, lost?: array<string, int>, skipped_calendars?: array<string, int>, skipped_folders?: array<string, int>}> #1147 S4: the counts of each kind besides the mail (ImportKinds::counts). */
         public array $kindCounts = [],
+        /** #1855: the address of the shared mailbox a Microsoft 365 import reads; null the own mailbox of who signs in. */
+        public ?string $sourceMailbox = null,
     ) {
     }
 
@@ -107,6 +109,7 @@ final readonly class MailboxImport
             (int) ($row['archive_messages_imported'] ?? 0),
             $brings,
             ImportKinds::countsFromColumn($row['kind_counts'] ?? null, $brings),
+            isset($row['source_mailbox']) ? (string) $row['source_mailbox'] : null,
         );
     }
 
@@ -138,6 +141,7 @@ final readonly class MailboxImport
                 'expires_at' => Time::api($this->signInExpiresAt),
             ] : null,
             'source_account' => $this->sourceAccount,
+            'source_mailbox' => $this->sourceMailbox,
             'include_archive' => $this->includeArchive,
             'brings' => $this->brings,
             'token_held' => $this->tokenHeld,

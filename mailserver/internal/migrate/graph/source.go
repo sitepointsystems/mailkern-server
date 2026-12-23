@@ -35,8 +35,8 @@ var wellKnown = []struct {
 // messageFields are the fields a listing asks for: the id, the received time, the read state, the flag.
 const messageFields = "id,receivedDateTime,isRead,isDraft,flag"
 
-// Source is one Microsoft 365 mailbox, read over Graph, as the engine's migrate.Source. It never changes or
-// deletes anything at the source: Mail.Read cannot.
+// Source is one Microsoft 365 mailbox (the signed-in person's own, or the shared one of Config.Mailbox), read over
+// Graph, as the engine's migrate.Source. It never changes or deletes anything at the source: Mail.Read cannot.
 type Source struct {
 	c *client
 	// archiveID is the Online Archive's id, found by the run's Folders (Config.Archive); "" without one
@@ -45,7 +45,7 @@ type Source struct {
 
 var _ migrate.Source = (*Source)(nil)
 
-// New is the source of the mailbox the tokens sign in to.
+// New is the source of the mailbox the tokens sign in to, or of the shared mailbox cfg names.
 func New(cfg Config, tokens *Tokens) (*Source, error) {
 	cfg, err := cfg.Check()
 	if err != nil {
@@ -83,17 +83,26 @@ func (s *Source) Folders(ctx context.Context) ([]migrate.Folder, error) {
 	return append(folders, archive...), nil
 }
 
-// mailboxFolders lists the mailbox's own folders.
+// opened is err, or ErrMailboxRefused when it says that a shared mailbox does not open for the person: 403, or 404 for
+// the mailbox itself (whole). An error of the person's own mailbox stays as it is.
+func (s *Source) opened(err error, whole bool) error {
+	if st := statusOf(err); s.c.cfg.Mailbox != "" && (st == http.StatusForbidden || whole && st == http.StatusNotFound) {
+		return ErrMailboxRefused
+	}
+	return err
+}
+
+// mailboxFolders lists the mailbox's own folders. A shared mailbox the person may not open is ErrMailboxRefused.
 func (s *Source) mailboxFolders(ctx context.Context) ([]migrate.Folder, error) {
 	kinds := map[string]migrate.Kind{}
 	for _, w := range wellKnown {
 		var f wireFolder
-		err := s.getJSON(ctx, s.c.cfg.Graph+"/me/mailFolders/"+w.name+"?$select=id", "a well-known folder", &f)
+		err := s.getJSON(ctx, s.c.cfg.mailbox()+"/mailFolders/"+w.name+"?$select=id", "a well-known folder", &f)
 		switch {
 		case statusOf(err) == http.StatusNotFound:
 			continue // the mailbox has no such folder (an archive is made on first use)
 		case err != nil:
-			return nil, err
+			return nil, s.opened(err, false)
 		}
 		if f.ID != "" {
 			kinds[f.ID] = w.kind
@@ -101,7 +110,7 @@ func (s *Source) mailboxFolders(ctx context.Context) ([]migrate.Folder, error) {
 	}
 	type pending struct{ id, url string }
 	const sel = "?$select=id,displayName,childFolderCount&$top=100"
-	queue := []pending{{"", s.c.cfg.Graph + "/me/mailFolders" + sel}}
+	queue := []pending{{"", s.c.cfg.mailbox() + "/mailFolders" + sel}}
 	var out []migrate.Folder
 	seen := map[string]bool{}
 	for len(queue) > 0 && len(out) <= migrate.MaxSourceFolders {
@@ -118,7 +127,7 @@ func (s *Source) mailboxFolders(ctx context.Context) ([]migrate.Folder, error) {
 				break // the folder went away while it was listed
 			}
 			if err != nil {
-				return nil, err
+				return nil, s.opened(err, p.id == "")
 			}
 			for _, f := range page.Value {
 				if f.ID == "" || len(f.ID) > migrate.MaxSourceID || seen[f.ID] {
@@ -127,7 +136,7 @@ func (s *Source) mailboxFolders(ctx context.Context) ([]migrate.Folder, error) {
 				seen[f.ID] = true
 				out = append(out, migrate.Folder{ID: f.ID, ParentID: p.id, Name: f.DisplayName, Kind: kinds[f.ID]})
 				if f.ChildFolderCount > 0 {
-					queue = append(queue, pending{f.ID, s.c.cfg.Graph + "/me/mailFolders/" + url.PathEscape(f.ID) + "/childFolders" + sel})
+					queue = append(queue, pending{f.ID, s.c.cfg.mailbox() + "/mailFolders/" + url.PathEscape(f.ID) + "/childFolders" + sel})
 				}
 			}
 			if page.NextLink == next {
@@ -152,7 +161,7 @@ type wireMessage struct {
 
 // deltaURL is where a folder's delta query starts.
 func (s *Source) deltaURL(f migrate.Folder) string {
-	return s.c.cfg.Graph + "/me/mailFolders/" + url.PathEscape(f.ID) + "/messages/delta?$select=" + messageFields
+	return s.c.cfg.mailbox() + "/mailFolders/" + url.PathEscape(f.ID) + "/messages/delta?$select=" + messageFields
 }
 
 // Messages lists a folder's messages by its delta query: cursor is the address of the next page, or the delta link
@@ -223,7 +232,7 @@ func (s *Source) Open(ctx context.Context, f migrate.Folder, m migrate.Message) 
 	if f.Part == ArchivePart {
 		resp, err = s.archiveOpen(ctx, m)
 	} else {
-		resp, err = s.c.get(ctx, s.c.cfg.Graph+"/me/messages/"+url.PathEscape(m.ID)+"/$value", "a message")
+		resp, err = s.c.get(ctx, s.c.cfg.mailbox()+"/messages/"+url.PathEscape(m.ID)+"/$value", "a message")
 	}
 	if err != nil {
 		return nil, err

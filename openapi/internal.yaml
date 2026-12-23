@@ -714,6 +714,11 @@ paths:
         is a Microsoft 365 import that reads the Online Archive too (#1116, #1117; a Microsoft preview, its sign-in
         asked `User.Read.All`): the control plane adds it only for an import whose owner ticked it. An import of the
         mail alone is sent without `brings`.
+
+        `shared_mailbox` is the address of the shared mailbox a Microsoft 365 import reads instead of the account's own
+        (#1855; its sign-in asked `Mail.Read.Shared`), only with the mail alone; it is then the engine's origin in place
+        of the account. Null or left out: the account's own mailbox. An mk-mail from before it refuses the whole answer
+        while an import with it is listed, so mk-mail goes out first or together with the control plane.
       x-mailkern-access: service
       responses:
         '200':
@@ -1638,6 +1643,7 @@ components:
                 minItems: 1
                 uniqueItems: true
                 items: { type: string, enum: [mail, contacts, calendar, notes, archive] }
+              shared_mailbox: { type: [string, 'null'], maxLength: 254 }
     ImportProgressAnswer:
       type: object
       additionalProperties: false

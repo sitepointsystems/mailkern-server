@@ -63,6 +63,12 @@ final class FakeMailImportSource implements MailImportSource
     /** @var list<bool> whether each poll asked for the notes, as $polled */
     public array $polledNotes = [];
 
+    /** @var array<string, ?string> code => the shared mailbox its sign-in was for (#1855) */
+    public array $mailboxes = [];
+
+    /** @var list<?string> the shared mailbox of each poll, as $polled */
+    public array $polledMailboxes = [];
+
     public ?MailImportRefused $refuseToBegin = null;
 
     public int $expiresInSeconds = 900;
@@ -81,7 +87,7 @@ final class FakeMailImportSource implements MailImportSource
         return MailImportSources::MICROSOFT_365;
     }
 
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false): MailImportSignIn
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false, ?string $mailbox = null): MailImportSignIn
     {
         if ($this->refuseToBegin !== null) {
             throw $this->refuseToBegin;
@@ -92,11 +98,12 @@ final class FakeMailImportSource implements MailImportSource
         $this->contacts[$code] = $contacts;
         $this->calendars[$code] = $calendar;
         $this->notes[$code] = $notes;
+        $this->mailboxes[$code] = $mailbox;
         $this->handles[$code] = 'device-' . bin2hex(random_bytes(16));
         return new MailImportSignIn($code, self::URI, $this->clock->now()->modify("+{$this->expiresInSeconds} seconds"), $this->handles[$code]);
     }
 
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false): ?MailImportGrant
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false, ?string $mailbox = null): ?MailImportGrant
     {
         $code = array_search($handle, $this->handles, true);
         if ($code === false) {
@@ -108,6 +115,7 @@ final class FakeMailImportSource implements MailImportSource
         $this->polledContacts[] = $contacts;
         $this->polledCalendars[] = $calendar;
         $this->polledNotes[] = $notes;
+        $this->polledMailboxes[] = $mailbox;
         $answer = $this->answers[$code] ?? null;
         if ($answer instanceof \Throwable) {
             throw $answer;

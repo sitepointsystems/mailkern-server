@@ -62,6 +62,7 @@ final class MailboxImportPages
         'too_many_folders' => 'The source has more folders than one import takes.',
         'mailbox_deleted' => 'The mailbox was deleted.',
         'admin_consent_required' => MailServerMicrosoft365Source::CONSENT,
+        'mailbox_refused' => 'Microsoft did not open the shared mailbox for the person who signed in. Check its address, and that the person has full access to it (Read and manage) in the Exchange admin centre; new access can take an hour to work. Then start again.',
     ];
 
     /**
@@ -90,6 +91,13 @@ final class MailboxImportPages
 
     /** The notes' tick below them (#1697), on when the page opens too: ticked, brings has "notes" and the sign-in asks ShortNotes.Read. */
     public const string NOTES_FIELD = 'include_notes';
+
+    /**
+     * The shared mailbox's own form on the Microsoft 365 card (#1855): SHARED_FIELD says it is that form, so an address
+     * left empty is refused and never starts an import of the person's own mailbox; it has no ticks, as only mail comes.
+     */
+    public const string SHARED_FIELD = 'shared';
+    public const string SHARED_ADDRESS_FIELD = 'source_mailbox';
 
     /** Why events were not brought (progress.calendar.reasons), after "<n> left out: "; a name not here is OTHER_REASON. */
     public const array CALENDAR_REASONS = [
@@ -184,7 +192,7 @@ final class MailboxImportPages
             $current ??= in_array($i['state'], self::LIVE, true) ? $i : null;
         }
         $last = $current === null ? $imports[0] ?? null : null;
-        $form = ['source' => 'microsoft_365', 'host' => '', 'port' => '', 'username' => '', 'include_archive' => false, 'include_contacts' => true, 'include_calendar' => true, 'include_notes' => true];
+        $form = ['source' => 'microsoft_365', 'host' => '', 'port' => '', 'username' => '', 'source_mailbox' => '', 'include_archive' => false, 'include_contacts' => true, 'include_calendar' => true, 'include_notes' => true];
         $catchUp = null;
         $wanted = (string) ($r->query['catch_up'] ?? '');
         foreach ($current === null && $wanted !== '' ? $imports : [] as $i) {
@@ -238,9 +246,15 @@ final class MailboxImportPages
             // #1147 S4, #1697 S4: only what is ticked; the mail alone is sent as before
             $body['brings'] = ['mail', ...($contacts ? ['contacts'] : []), ...($calendar ? ['calendar'] : []), ...($notes ? ['notes'] : [])];
         }
+        $shared = $source === 'microsoft_365' && $r->formString(self::SHARED_FIELD) === '1';
+        if ($shared) {
+            $body['source_mailbox'] = trim($r->formString(self::SHARED_ADDRESS_FIELD)); // #1855: empty is refused by the API
+        }
+        $ticks = $source === 'microsoft_365' && !$shared; // the form that has them; after any other they are as the page opens
         $form = ['source' => $source, 'host' => trim($r->formString('host')), 'port' => trim($r->formString('port')), 'username' => trim($r->formString('username')),
-            'include_archive' => isset($body['include_archive']), 'include_contacts' => $source !== 'microsoft_365' || $contacts, 'include_calendar' => $source !== 'microsoft_365' || $calendar,
-            'include_notes' => $source !== 'microsoft_365' || $notes];
+            'source_mailbox' => $body['source_mailbox'] ?? '',
+            'include_archive' => isset($body['include_archive']), 'include_contacts' => !$ticks || $contacts, 'include_calendar' => !$ticks || $calendar,
+            'include_notes' => !$ticks || $notes];
         if ($source === 'imap') {
             $imap = ['host' => $form['host'], 'username' => $form['username'], 'password' => $r->formString('password')];
             if ($form['port'] !== '') {
@@ -313,7 +327,7 @@ final class MailboxImportPages
     }
 
     /**
-     * The API's refusal by form field: host, port, username, password, or '' for the whole form (a source not
+     * The API's refusal by form field: host, port, username, password, source_mailbox, or '' for the whole form (a source not
      * available here, an import already under way).
      *
      * @return array<string, string>
@@ -324,7 +338,7 @@ final class MailboxImportPages
         $errors = [];
         foreach ($all as $field => $message) {
             // /imap/host comes as both "imap" and "host": the field's own is the one shown
-            if (in_array($field, ['host', 'port', 'username', 'password', 'source'], true)) {
+            if (in_array($field, ['host', 'port', 'username', 'password', 'source', 'source_mailbox'], true)) {
                 $errors[$field] = $message;
             }
         }

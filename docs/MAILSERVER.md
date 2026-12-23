@@ -1675,6 +1675,21 @@ Outlook's sticky notes (its Notes folder; not OneNote, not To Do) into the mailb
 - **Also fixed:** `applenote.Text` could panic on a note with a letter whose lower case has another length in UTF-8 (such as the Kelvin sign), which the JMAP notes view calls for any note.
 - **Not run against a tenant:** the tests use the fake Graph. Not verified: that a note's id stays the same when it is moved or its mailbox is, and how Outlook's own HTML looks in every version. The plan's S5 is the run with every tick on the test tenant.
 
+#### A shared mailbox in the Microsoft 365 import (2026-12-23, work item #1855, slice 3 of #1852)
+
+A Microsoft 365 import reads the own mailbox of the person who signs in, or, with `source_mailbox`, a shared mailbox that person has full access to.
+
+- **The reader:** the same folders, delta queries and messages, at `/users/{address}` instead of `/me` (graph `Config.Mailbox`). The address goes into the path as one escaped part.
+- **The permission:** `"mailbox": "<address>"` on the sign-in and its poll, and `shared_mailbox` in the queue, ask `Mail.Read.Shared` besides (graph `SharedMailPermission`), at the sign-in and at every refresh. It is delegated and needs no administrator's consent. Any other import asks what it always did.
+- **The mail only** (the owner's answer, question 2947): `source_mailbox` with `include_archive` or with more than `mail` in `brings` is 422 `mail_only`.
+- **Without access:** Graph answers 403, or 404 for an address that is no mailbox. The import then ends at once as failed with `mailbox_refused`, which the page explains. It shows only when the engine opens the mailbox, not at the sign-in.
+- **A second run:** the engine's origin is the shared mailbox (`microsoft365:shared:<address>`), not the person, so somebody else with access can catch up. An import by the mailbox's own sign-in has another origin, because its saved links are `/me` links and would read the mailbox of whoever signs in. The same mailbox imported both ways, or by two of its addresses, therefore comes over twice: use its main address each time.
+- **API, MCP and page:** `source_mailbox` on the create and on the import (null for any other), in the audit of `mailbox.import_created` and `.import_signed_in`. The Microsoft 365 card has a form of its own for it, and Catch up repeats it. The guide under Import sources names the permission.
+- **Migration 0070** adds `mailbox_imports.source_mailbox` (the owner's yes: question 2947). Before its rollback, cancel the shared mailbox imports that have not ended: the rollback file says how.
+- **For the owner:** the Entra app needs the delegated permission `Mail.Read.Shared` added.
+- **Release order:** mk-mail first or together with the control plane: one from before this refuses the whole queue answer while an import with `shared_mailbox` is in it, so no import runs.
+- **Not run against a tenant:** the tests use the fake Graph. Not verified: that Microsoft answers 403 or 404 for a mailbox without access, as the fake does, and that a delta link goes on working when another person catches up.
+
 ### Live linked accounts (Gmail and any IMAP server) and All inboxes
 
 The owner's go (2026-12-12, the plan "Webmail: live linked accounts (Gmail and any IMAP) and an All inboxes view" in the vault): a linked account is another provider's mailbox that a mailbox reads and answers from in the webmail, as it happens there. It is an import that never finishes, kept as its own JMAP account, with two things the import does not do: changes written back, and mail sent through the account's own SMTP server. Slices: U1 All inboxes in mkclient (done), L1 the model (this one), L2 the continuous pull, L3 write back and send, L4 the add-account screen in mkclient, L5 All inboxes with the linked accounts, L6 Google OAuth with the user's own Google app.

@@ -43,6 +43,9 @@ type Queued struct {
 	Notes bool
 	// Archive is a Microsoft 365 import that reads the Online Archive too (#1116), a Microsoft preview.
 	Archive bool
+	// SharedMailbox is the address of the shared mailbox a Microsoft 365 import reads (#1855), with the sign-in of
+	// Account; "" is Account's own mailbox. Such an import brings the mail only.
+	SharedMailbox string
 }
 
 // App is an app registered in Microsoft Entra. It is not checked here: the source's opener refuses a bad one, which
@@ -161,9 +164,15 @@ func (r *Runner) Tick(ctx context.Context) {
 }
 
 // Origin is the ledger's origin of a queued import: its source and account, so an import repeated for the same
-// account stores nothing twice; without an account, the import itself.
+// account stores nothing twice; without an account, the import itself. A shared mailbox's (#1855) is the mailbox and
+// not who signed in, so another person can catch up. It is never the origin of an account of the same address: a
+// ledger keeps the source's links to go on from, and those of a person's own mailbox (Graph's /me) would read the
+// mailbox of whoever signed in.
 func Origin(q Queued) string {
 	kind := strings.ReplaceAll(q.Source, "_", "")
+	if m := strings.ToLower(strings.TrimSpace(q.SharedMailbox)); m != "" {
+		return kind + ":shared:" + m
+	}
 	if a := strings.ToLower(strings.TrimSpace(q.Account)); a != "" {
 		return kind + ":" + a
 	}
@@ -251,6 +260,8 @@ func fatalWhy(reason string) string {
 	switch reason {
 	case "sign_in_refused":
 		return "the source refused the login: start a new import with the right user name and password"
+	case "mailbox_refused":
+		return "the shared mailbox does not open for the person who signed in: they need full access to it, and its address must be right"
 	case "certificate_refused":
 		return "the source's certificate is not valid for its name; the import does not connect without one"
 	case "tls_unavailable":
