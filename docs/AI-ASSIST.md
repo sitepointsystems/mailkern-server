@@ -10,10 +10,11 @@ Work items #1465 to #1469, the plan "Mailkern: AI assist in the mail clients" (#
   - summarise a thread;
   - draft a reply from a one-line instruction;
   - suggest a subject.
-- **The tenant's own OpenRouter key is the opt-in.** With a key set and a model picked by the tenant (there is no default model), AI assist is on for the tenant's mailboxes. Without one, there is no AI for anyone in the tenant, and the webmail shows no button. The tenant pays OpenRouter for each use through that key; SitePoint pays nothing and sees no text.
+- **A tenant's own OpenRouter key always wins.** With a key set and a model picked by the tenant (there is no default model), AI assist is on for the tenant's mailboxes, and the tenant pays OpenRouter for each use through that key.
+- **A tenant without a key runs on the platform's**, when the platform operator set one (#1880, see [The platform's key](#the-platforms-key)). The operator then pays. With neither, there is no AI for anyone in the tenant, and the webmail shows no button.
 - **Each user can turn it off for themselves**, on the server, so it holds on every device. The first press of any AI button shows a plain statement of what is sent where, and nothing is sent until the user chooses Continue.
 - **Mailkern stores no text.** It keeps one audit line per action (who, which action, which door, the model, the characters in and out, the cost and the outcome) and a monthly counter per tenant.
-- **One place calls OpenRouter:** `Ai\AssistService` in the control plane (PHP). It is also the only place that opens the tenant's key. mk-mail never sees the key.
+- **One place calls OpenRouter:** `Ai\AssistService` in the control plane (PHP). It is also the only place that opens a key, the tenant's or the platform's. mk-mail never sees one.
 
 ## What is sent where
 
@@ -49,7 +50,7 @@ The page **AI assist** is in the tenant's settings (`/tenants/{tenant}/ai-assist
    - `global` (openrouter.ai) is the default;
    - `eu` (eu.openrouter.ai) needs OpenRouter's Business plan.
 
-**Remove key** turns AI assist off for every mailbox at their next session refresh. The model, the cap and the rest stay. The key stays valid at OpenRouter until it is deleted there.
+**Remove key** takes effect for every mailbox at their next session refresh: AI assist is then off, or runs on [the platform's key](#the-platforms-key) when there is one. The model, the cap and the rest stay. The key stays valid at OpenRouter until it is deleted there.
 
 **The status line** on the page shows the month's spend against the cap, the number of actions, and the last error that needs an admin:
 
@@ -59,11 +60,33 @@ The page **AI assist** is in the tenant's settings (`/tenants/{tenant}/ai-assist
 
 A new key clears the first two, and a new model clears the third.
 
+## The platform's key
+
+Work item #1880: one OpenRouter key of the platform operator that serves every tenant without a key of its own. **Slice S1 is built: the table, the sealing, which key a call runs on, and the caps.** The operator's page and API, and the tenant's off switch on its page, are slice S2: until then nothing outside the code can switch the platform's key on.
+
+**Which key a tenant runs on** (`Ai\AiSource`, used by the calls, the JMAP capability and the mailbox's page):
+
+1. A tenant that switched AI assist off (`tenant_ai_settings.enabled` 0) has none, on any key.
+2. A tenant with a key of its own runs on it, with its own model, cap, region and privacy choice. It is never moved onto the platform's key: not without a model, not over its cap, not with a key OpenRouter refuses.
+3. Any other tenant runs on the platform's key, with the operator's model, region and privacy choice, while the setting is switched on and has a key, a model and a shared cap.
+4. Otherwise there is no AI.
+
+**The operator's setting** (`platform_ai_settings`, one row; platform operators only):
+
+- **The key** is checked with OpenRouter before it is kept, and sealed for the area `tenant_ai` with `platform` in the place of a tenant and the purpose `openrouter_operator_key`, so it never opens as a tenant's key.
+- **Two caps**, per calendar month in UTC. The **shared cap** is the most all tenants on the key spend together. It has no default, and until it is set the key serves no one. The **ceiling per tenant** is $10 to start. Over either, a call is refused with `cap_reached` before it is sent.
+- **Each cap counts its own key's spend:** what a tenant spent on the platform's key does not count against the cap of a key of its own, nor the other way round.
+- **Calls at the same moment** are each checked before any of them is counted, so a cap can be passed by at most what those calls cost. A credit limit on the key at OpenRouter is a good second guard.
+- **An error** that needs an admin (the key refused, the credits used up, the model gone) marks the platform's status, and its sentence names the operator of the mail service.
+- **The audit:** `platform_ai.enabled`, `.disabled`, `.key_set`, `.key_replaced`, `.key_removed`, `.model_changed`, `.cap_changed`, `.tenant_cap_changed`, `.zero_retention_changed` and `.region_changed`, in the platform's log, never with the key. A call's own audit line has `key: "platform"`.
+
+The user's statement and off switch stay as they are. On the platform's key the statement says that the operator of the mail service chose the model and pays.
+
 ## The user's own switch and the statement
 
 Each mailbox has its own setting (`mailbox_ai_settings`, migration 0054):
 
-- **`enabled`**: on by default, because the tenant's key is the opt-in. Off means no AI for that mailbox over JMAP, and every action answers `aiNotAvailable`.
+- **`enabled`**: on by default. Off means no AI for that mailbox over JMAP, and every action answers `aiNotAvailable`.
 - **`noticeSeenAt`**: when the user read the statement and chose Continue. Until then every action answers `noticeRequired` and nothing is sent or counted. It is kept once and never taken back.
 - **`language`**: the target language of Translate the user last chose (a BCP 47 tag), or null for the browser's.
 
@@ -81,7 +104,7 @@ These are code constants, not settings, each with a test:
 - **Rate limit:** 30 actions an hour and 200 a day, per mailbox over JMAP and per API key over `/v1` and MCP. Over it, the answer is `rateLimit` with the seconds to wait.
 - **The cap:** before each call, this month's spend plus the call's worst case must stay within the cap. The worst case is the input at characters ÷ 3 tokens plus `max_tokens`, at the model's prices; otherwise the answer is `capReached`. After the call, the real cost is added to the month's counter, in the same transaction as the audit line. That cost is OpenRouter's `usage.cost`, or else the tokens at the model's prices.
 - **The order of the checks:**
-  1. the tenant has a key and has picked a model;
+  1. the tenant has AI: not switched off, and a key and a model of its own or the platform's;
   2. the user's switch and the statement (JMAP);
   3. the rate limit;
   4. the size;
@@ -96,7 +119,7 @@ Each comes with a short sentence the client shows as it is.
 
 | Case | `/v1` and MCP (problem `code`, status) | JMAP (method error `type`) |
 |---|---|---|
-| No key for the tenant | `ai_not_available`, 409 | no capability; `aiNotAvailable` |
+| No key for the tenant (its own or the platform's), or AI assist switched off for it | `ai_not_available`, 409 | no capability; `aiNotAvailable` |
 | The user turned AI off | (not on `/v1`: see below) | `aiNotAvailable` |
 | The statement not read yet | (not on `/v1`) | `noticeRequired` |
 | Over the rate limit | `rate_limit`, 429 with `Retry-After` | `rateLimit` with `retryAfter` |
@@ -162,7 +185,7 @@ It hands each call on to the control plane's internal API with the mailbox that 
 
 It is in `capabilities` (an empty object), in the own account's `accountCapabilities`, and in `primaryAccounts`.
 
-- **When it is there:** only while the mailbox's tenant has a key and has picked a model. It is never there for a shared account.
+- **When it is there:** only while the mailbox's tenant has AI, on its own key or [the platform's](#the-platforms-key). It is never there for a shared account.
 - **How fresh it is:** mk-mail asks at most once a minute per mailbox, and again at once after `AiSettings/set`. While the control plane cannot be asked, the one known is kept for an hour, and none is offered before one is known.
 - **A request without it:** one that names the capability without having it is refused with `unknownCapability`.
 
@@ -275,6 +298,7 @@ A fuzz target (`FuzzAIThread`) checks that the text is valid UTF-8, within the l
 | 0052 | `tenant_ai_settings`: the sealed key, when and by whom it was set, the model, `cap_micro_usd`, `zero_retention`, `region`, the last error | `database/rollbacks/0052_tenant_ai_settings.sql` |
 | 0053 | `tenant_ai_usage`: tenant, month (`YYYY-MM`), `spent_micro_usd`, `actions` | `database/rollbacks/0053_tenant_ai_usage.sql` |
 | 0054 | `mailbox_ai_settings`: mailbox, tenant, `enabled` (default on), `notice_seen_at`, `language` | `database/rollbacks/0054_mailbox_ai_settings.sql` |
+| 0071 | `platform_ai_settings`: the operator's one row; `tenant_ai_settings.enabled`: the tenant's switch, on for every tenant; `tenant_ai_usage.platform_spent_micro_usd` and `.platform_actions`: the part of the totals on the platform's key | `database/rollbacks/0071_platform_ai_settings.sql` |
 
 Each is additive. A rollback is run by hand, and only together with going back to an image from before it.
 
@@ -282,5 +306,5 @@ Each is additive. A rollback is run by hand, and only together with going back t
 
 No test calls the real OpenRouter.
 
-- **PHP:** the PHP tests use a fake (`tests/Fakes/FakeOpenRouter.php`), and in the test environment the live client is replaced by one that refuses (`NoLiveOpenRouter`). The PHP suites are `TenantAiApiTest`, `AiAssistApiTest`, `AiJmapTest`, `TenantSecretTest`, and the migration tests with their rollbacks.
+- **PHP:** the PHP tests use a fake (`tests/Fakes/FakeOpenRouter.php`), and in the test environment the live client is replaced by one that refuses (`NoLiveOpenRouter`). The PHP suites are `TenantAiApiTest`, `AiAssistApiTest`, `PlatformAiKeyTest`, `AiJmapTest`, `TenantSecretTest`, and the migration tests with their rollbacks.
 - **Go:** the Go tests use `httptest` and a fake control plane: `internal/controlplane/ai_test.go`, `internal/jmapd/ai_test.go` and `FuzzAIThread`.

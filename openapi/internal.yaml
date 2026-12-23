@@ -872,8 +872,9 @@ paths:
         must name the same live mailbox of kind user, not paused, in an active tenant, with JMAP on; anything else is
         403 `may_not_use_ai`), what its session's `urn:mailkern:params:jmap:ai` capability holds: the model, its
         provider, the statement the user reads before the first use, the sizes, the styles, a short list of languages
-        and the user's own setting. `capability` is null when the mailbox's tenant has no OpenRouter key: then the
-        session has no such capability. Only the mailbox's own tenant's setting is read.
+        and the user's own setting. `capability` is null when the mailbox's tenant has no AI: no OpenRouter key of its
+        own nor of the platform (#1880), no model picked, or switched off. Then the session has no such capability. No
+        other tenant's setting is read.
       x-mailkern-access: service
       requestBody:
         required: true

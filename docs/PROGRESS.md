@@ -4,6 +4,12 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-23
 
+**AI assist on one key of the platform, the first half** (this pull request, work item #1880, slice S1 of its plan; [AI-ASSIST.md](AI-ASSIST.md), "The platform's key").
+- **What it will do:** a tenant without an OpenRouter key of its own gets AI assist on the platform operator's key. A tenant's own key always wins, and a tenant can switch AI assist off.
+- **Built:** the setting and its sealed key, which key a call runs on, the shared monthly cap and the ceiling per tenant ($10 to start). The shared cap has no default: until the operator sets it, the key serves no one.
+- **Nothing changes yet for anyone:** the operator's page and API and the tenant's switch on its page are slice S2.
+- **Migration 0071** adds one table and three columns, with a rollback. **No new setting. Deploy in either order.**
+
 **A linked account on this installation's own mail server can be tested and used** (this pull request, work item #1875; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
 - **The fault:** in production `mk-mail` could not reach its own public address from inside its container, so adding a Mailkern mailbox as a linked account ended with "The mail server could not be asked to test the account".
 - **Now:** for its own host and public ports it connects to its own listeners, for the test, the pull and sending. The certificate is still checked against the public name; every other host is reached as before.
