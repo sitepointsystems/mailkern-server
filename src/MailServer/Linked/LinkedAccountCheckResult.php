@@ -41,7 +41,19 @@ final readonly class LinkedAccountCheckResult
         );
     }
 
-    public function __construct(public string $imap, public string $smtp)
+    /**
+     * The same outcome, naming the servers of a preset whose servers are looked up (#1840): where they came from and
+     * what they are, or null for this installation's own.
+     *
+     * @param array<string, mixed>|null $servers
+     */
+    public function withServers(?array $servers): self
+    {
+        return new self($this->imap, $this->smtp, ['servers' => $servers]);
+    }
+
+    /** @param array{servers?: array<string, mixed>|null} $lookedUp */
+    public function __construct(public string $imap, public string $smtp, private array $lookedUp = [])
     {
         foreach ([$imap, $smtp] as $outcome) {
             if (!self::known($outcome)) {
@@ -70,6 +82,6 @@ final readonly class LinkedAccountCheckResult
     /** @return array<string, mixed> */
     public function toApi(): array
     {
-        return ['object' => 'linked_account_check', 'ok' => $this->ok(), 'imap' => self::part($this->imap, 'IMAP'), 'smtp' => self::part($this->smtp, 'SMTP')];
+        return ['object' => 'linked_account_check', 'ok' => $this->ok(), 'imap' => self::part($this->imap, 'IMAP'), 'smtp' => self::part($this->smtp, 'SMTP')] + $this->lookedUp;
     }
 }

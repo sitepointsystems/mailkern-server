@@ -335,6 +335,56 @@ func TestAPausedOrChangedAccountStopsItsWorker(t *testing.T) {
 	p.Wait()
 }
 
+// #1840: the host and ports of this installation's own servers come with each list, not with a new version. A change
+// of them starts the worker again on the new ones, and the ledger is the same, so nothing is pulled anew. Another
+// provider's changed server starts a new ledger, as before.
+func TestAChangeOfThisInstallationsPortIsFollowedWithTheSameLedger(t *testing.T) {
+	t.Parallel()
+	other := newOtherServer(t)
+	target, err := store.New(t.TempDir(), quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := linkedAccount()
+	before.OwnServers, before.IMAP.Port = true, 1993
+	after := before
+	after.IMAP.Port = imap.DefaultPort
+	if Origin(before) != Origin(after) {
+		t.Errorf("another ledger after a change of the port: %q, %q", Origin(before), Origin(after))
+	}
+	typed := after
+	typed.OwnServers = false
+	moved := typed
+	moved.IMAP.Port = 1993
+	if Origin(typed) == Origin(after) || Origin(typed) == Origin(moved) {
+		t.Errorf("one ledger for two servers: %q, %q, %q", Origin(after), Origin(typed), Origin(moved))
+	}
+
+	ctl := &fakeControl{accounts: []Account{before}, secret: pass}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := newPuller(t, ctl, target, other.opts)
+	running := func() *worker {
+		p.Tick(ctx)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.workers[linkedID]
+	}
+	first := running()
+	if first == nil || running() != first {
+		t.Fatal("the worker of an account that did not change does not go on")
+	}
+	ctl.mu.Lock()
+	ctl.accounts[0] = after // the version is the same
+	ctl.mu.Unlock()
+	second := running()
+	if second == nil || second == first {
+		t.Error("the worker did not start again on the new port")
+	}
+	cancel()
+	p.Wait()
+}
+
 func TestQuotasAreTheLinkedAccounts(t *testing.T) {
 	t.Parallel()
 	target, err := store.New(t.TempDir(), quiet())

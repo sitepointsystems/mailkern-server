@@ -88,6 +88,8 @@ final class LinkedAccountService
         private readonly Encryptor $encryptor,
         private readonly AuditLog $audit,
         private readonly OutboundProbes $probes,
+        /** Finds the servers of the preset `mailkern` from the address (#1840). */
+        private readonly LinkedAccountServers $servers,
         /** The OAuth tokens of the accounts that sign in with Google (#1036); null where Google sign-in is not offered. */
         private readonly ?LinkedAccountTokens $tokens = null,
         /** Removes the mail server's copy of an account's mail (#1033); null without a mail server, where there is none. */
@@ -266,10 +268,10 @@ final class LinkedAccountService
     /** @param array<string, mixed> $input */
     private function checkIn(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $input): LinkedAccountCheckResult
     {
-        $clean = self::clean($input, null);
-        $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password']);
+        $clean = $this->located($actor, $tenant, $mailbox, self::clean($input, null));
+        $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password'], counted: $clean['looked_up'] !== null);
         $this->auditTest($actor, $tenant, $mailbox, $clean['address'], $clean['imap'], $clean['smtp'], $result);
-        return $result;
+        return $clean['preset'] === LinkedAccountPresets::MAILKERN ? $result->withServers($clean['looked_up']) : $result;
     }
 
     /** @param array<string, mixed> $input */
@@ -280,8 +282,9 @@ final class LinkedAccountService
             throw Failure::conflict('parent_deleted', 'The tenant is deleted. Restore it before linking accounts.');
         }
         $this->refuseIfNotLinkable($found, $clean['address']);
-        // The servers are asked outside the transaction: it logs in over the network.
-        $result = $this->test($actor, $tenant, $found, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password']);
+        // The servers are found and asked outside the transaction: it logs in over the network.
+        $clean = $this->located($actor, $tenant, $found, $clean);
+        $result = $this->test($actor, $tenant, $found, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password'], counted: $clean['looked_up'] !== null);
         if (!$result->ok()) {
             $this->auditTest($actor, $tenant, $found, $clean['address'], $clean['imap'], $clean['smtp'], $result);
         }
@@ -353,11 +356,12 @@ final class LinkedAccountService
         if ($found->version !== $version) {
             throw Failure::preconditionFailed("The linked account changed since version $version; it is at version {$found->version}. Load it again.");
         }
+        $clean = $this->located($actor, $tenant, $mailbox, $clean);
         $connection = $clean['password'] !== null || $clean['username'] !== $found->username || $clean['imap'] !== $found->imap() || $clean['smtp'] !== $found->smtp();
         if ($connection) {
             $password = $clean['password'] ?? $this->password($found)
                 ?? throw Failure::field('/password', 'required', 'This linked account keeps no password (its mailbox was deleted): give the password with the change.');
-            $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], $password);
+            $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], $password, counted: $clean['looked_up'] !== null);
             if (!$result->ok()) {
                 $this->auditTest($actor, $tenant, $mailbox, $found->address, $clean['imap'], $clean['smtp'], $result, $found->publicId);
             }
@@ -384,6 +388,10 @@ final class LinkedAccountService
                 if ($was !== $now) {
                     $set[$column] = $now;
                     $detail[$column] = ['from' => $was, 'to' => $now];
+                } elseif ($current->preset !== $clean['preset'] && preg_match('/^(imap|smtp)_/', $column) === 1) {
+                    // #1840: this installation's own servers are read at each use, so the row may hold older ones, and
+                    // without the preset the row counts
+                    $set[$column] = $now;
                 }
             }
             if ($clean['password'] !== null) {
@@ -534,25 +542,92 @@ final class LinkedAccountService
      * are not counted), and answered with another port's failures as the one reason check_failed. A mailbox's own call
      * (#1060, $actor a mailbox) is counted for the mailbox before those, presets included.
      *
-     * Also for LinkedAccountOAuth (#1036), with $auth oauth and an access token as $secret.
+     * Also for LinkedAccountOAuth (#1036), with $auth oauth and an access token as $secret. $counted: the lookup that
+     * found the servers has counted this try already (#1840). At this installation's own servers a wrong login is
+     * answered without a connection (LinkedAccountServers::mayTry), and on the ports it names itself nothing is hidden.
      *
      * @param array{host: string, port: int} $imap
      * @param array{host: string, port: int, security: string} $smtp
      */
-    public function test(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $imap, array $smtp, string $username, #[\SensitiveParameter] string $secret, string $auth = LinkedAccount::AUTH_PASSWORD): LinkedAccountCheckResult
+    public function test(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $imap, array $smtp, string $username, #[\SensitiveParameter] string $secret, string $auth = LinkedAccount::AUTH_PASSWORD, bool $counted = false): LinkedAccountCheckResult
     {
-        $check = $this->check
-            ?? throw Failure::unavailable('check_unavailable', 'Linked accounts are not available on this installation: it has no mail server.');
-        $this->probes->admit($tenant->id, [
-            ['protocol' => OutboundProbes::IMAP, 'host' => $imap['host'], 'port' => $imap['port']],
-            ['protocol' => OutboundProbes::SMTP, 'host' => $smtp['host'], 'port' => $smtp['port']],
-        ], $actor->isMailbox() ? $mailbox->id : null);
+        $check = $this->mailServer();
+        if (!$counted) {
+            $this->probes->admit($tenant->id, [
+                ['protocol' => OutboundProbes::IMAP, 'host' => $imap['host'], 'port' => $imap['port']],
+                ['protocol' => OutboundProbes::SMTP, 'host' => $smtp['host'], 'port' => $smtp['port']],
+            ], $actor->isMailbox() ? $mailbox->id : null);
+        }
+        if ($auth === LinkedAccount::AUTH_PASSWORD && !$this->servers->mayTry($imap, $smtp, $username, $secret)) {
+            return new LinkedAccountCheckResult('sign_in_refused', 'sign_in_refused');
+        }
         try {
             $result = $check->check($imap, $smtp, $username, $secret, $auth);
         } catch (\RuntimeException) {
             throw Failure::unavailable('mail_server_unavailable', 'The mail server could not be asked to test the account. Try again in a minute.');
         }
-        return $result->told($imap['port'], $smtp['port']);
+        return $this->servers->areOwn($imap, $smtp) ? $result : $result->told($imap['port'], $smtp['port']);
+    }
+
+    private function mailServer(): LinkedAccountCheck
+    {
+        return $this->check
+            ?? throw Failure::unavailable('check_unavailable', 'Linked accounts are not available on this installation: it has no mail server.');
+    }
+
+    /**
+     * The servers behind an address of the preset `mailkern` (#1840), before a password is sent anywhere: null for this
+     * installation's own, else where the domain named them and what they are.
+     *
+     * @return array{source: string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}}|null
+     */
+    public function lookUpAsOwner(Actor $owner, mixed $address): ?array
+    {
+        [$tenant, $mailbox] = $this->owned($owner);
+        $fields = (new Fields(['address' => $address]))->email('address', 'The address', true);
+        $fields->done();
+        $address = (string) $fields->value('address');
+        return $this->servers->own($address) !== null ? null : $this->lookedUp($owner, $tenant, $mailbox, $address);
+    }
+
+    /**
+     * A cleaned body with its servers: as they were given, or for the preset `mailkern` found from the address, with
+     * `looked_up` what the network lookup found (null when none was made).
+     *
+     * @param array<string, mixed> $clean clean()'s answer
+     * @return array{address: string, display_name: ?string, preset: ?string, username: string, password: ?string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}, history_months: ?int, looked_up: array<string, mixed>|null}
+     */
+    private function located(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $clean): array
+    {
+        $lookedUp = null;
+        if ($clean['imap'] === null) {
+            $servers = $this->servers->own($clean['address']) ?? $lookedUp = $this->lookedUp($actor, $tenant, $mailbox, $clean['address']);
+            $clean = ['imap' => $servers['imap'], 'smtp' => $servers['smtp']] + $clean;
+        }
+        return $clean + ['looked_up' => $lookedUp];
+    }
+
+    /**
+     * The lookup over the network, counted as a test is, before anything is asked, and audited with what it found.
+     *
+     * @return array{source: string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}}
+     */
+    private function lookedUp(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, string $address): array
+    {
+        $this->mailServer();
+        $this->probes->admit($tenant->id, [], $actor->isMailbox() ? $mailbox->id : null);
+        try {
+            $found = $this->servers->lookUp($address);
+            $detail = ['outcome' => LinkedAccountCheckResult::OK, 'source' => $found['source'], 'imap' => self::serverName($found['imap']), 'smtp' => self::serverName($found['smtp'])];
+        } catch (Failure $f) {
+            $detail = ['outcome' => $f->extra['errors'][0]['code'] ?? $f->errorCode];
+            throw $f;
+        } finally {
+            if (isset($detail)) {
+                $this->audit->record($actor, $tenant->id, 'mailbox.linked_account_looked_up', 'mailbox', $mailbox->publicId, ['address' => $address] + $detail);
+            }
+        }
+        return $found;
     }
 
     /**
@@ -601,10 +676,11 @@ final class LinkedAccountService
 
     /**
      * The body of a create or a test ($current null), or of an update: every field that is wrong is named at once. An
-     * update answers the account as it is to be, with password null when it is not changed.
+     * update answers the account as it is to be, with password null when it is not changed. imap and smtp are null when
+     * they are still to be found from the address (#1840, located()).
      *
      * @param array<string, mixed> $input
-     * @return array{address: string, display_name: ?string, preset: ?string, username: string, password: ?string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}, history_months: ?int}
+     * @return array{address: string, display_name: ?string, preset: ?string, username: string, password: ?string, imap: array{host: string, port: int}|null, smtp: array{host: string, port: int, security: string}|null, history_months: ?int}
      */
     private static function clean(array $input, ?LinkedAccount $current): array
     {
@@ -639,8 +715,8 @@ final class LinkedAccountService
             }
         }
         if ($presetGiven && is_string($preset)) {
-            $imap = LinkedAccountPresets::ALL[$preset]['imap'];
-            $smtp = LinkedAccountPresets::ALL[$preset]['smtp'];
+            $imap = LinkedAccountPresets::ALL[$preset]['imap'] ?? null;
+            $smtp = LinkedAccountPresets::ALL[$preset]['smtp'] ?? null;
         } elseif (!$presetGiven) {
             if (array_key_exists('imap', $input)) {
                 $imap = self::server($fields, 'imap', $input['imap']);
@@ -693,8 +769,8 @@ final class LinkedAccountService
             }
         }
         $fields->done();
-        /** @var array{host: string, port: int} $imap */
-        /** @var array{host: string, port: int, security: string} $smtp */
+        /** @var array{host: string, port: int}|null $imap */
+        /** @var array{host: string, port: int, security: string}|null $smtp */
         return [
             'address' => (string) $address,
             'display_name' => $displayName,

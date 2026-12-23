@@ -61,6 +61,7 @@ final class LinkedAccountPull
         private readonly Logger $log,
         private readonly RateLimiter $limiter,
         private readonly Clock $clock,
+        private readonly LinkedAccountServers $servers,
     ) {
     }
 
@@ -68,12 +69,13 @@ final class LinkedAccountPull
     public function listed(): array
     {
         $rows = $this->db->rows(
-            'SELECT l.public_id, t.mail_store_id, m.store_id AS mailbox_store_id, l.store_id, l.address, l.display_name, l.imap_host, l.imap_port, l.smtp_host, l.smtp_port, l.smtp_security, l.username,'
+            'SELECT l.public_id, t.mail_store_id, m.store_id AS mailbox_store_id, l.store_id, l.address, l.preset, l.display_name, l.imap_host, l.imap_port, l.smtp_host, l.smtp_port, l.smtp_security, l.username,'
             . ' l.auth, l.history_months, l.state, m.state AS mailbox_state, l.version, m.quota_bytes, m.quota_messages'
             . ' FROM linked_accounts l JOIN mailboxes m ON m.id = l.mailbox_id JOIN tenants t ON t.id = l.tenant_id'
             . " WHERE m.deleted_at IS NULL AND t.deleted_at IS NULL AND m.kind = 'user' AND t.mail_store_id IS NOT NULL AND m.store_id IS NOT NULL"
             . ' ORDER BY l.id LIMIT ' . self::MAX_LISTED,
         );
+        $rows = $this->servers->current($rows);
         return array_map(static fn (array $r): array => [
             'id' => (string) $r['public_id'],
             'tenant_store_id' => (string) $r['mail_store_id'],
@@ -89,7 +91,8 @@ final class LinkedAccountPull
             'state' => $r['state'] === LinkedAccount::ACTIVE && $r['mailbox_state'] === 'active' ? LinkedAccount::ACTIVE : LinkedAccount::PAUSED,
             'version' => (int) $r['version'],
             'quota' => self::allowance($r['quota_bytes'] === null ? 0 : (int) $r['quota_bytes'], $r['quota_messages'] === null ? 0 : (int) $r['quota_messages']),
-        ], $rows);
+            // #1840: the same mailbox on whatever host and port, so the pull goes on where it was after a change of them
+        ] + (isset($r['own_servers']) ? ['own_servers' => true] : []), $rows);
     }
 
     /**
@@ -135,6 +138,11 @@ final class LinkedAccountPull
         }
         $password = $this->service->password($account);
         if ($password === null) {
+            return null;
+        }
+        if (!$this->servers->mayTry($account->imap(), $account->smtp(), $account->username, $password)) {
+            // #1840: a password that no longer works at this installation's own servers is not tried there
+            $this->pause($publicId, 'sign_in_refused');
             return null;
         }
         $this->handedOver($publicId, 'password');

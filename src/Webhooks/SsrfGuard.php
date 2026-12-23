@@ -136,6 +136,10 @@ final class SsrfGuard
             if ($bin === str_repeat("\0", 16)) {
                 return true;
             }
+            // NAT64 (64:ff9b::/96, 64:ff9b:1::/48) and 6to4 (2002::/16) can lead to a private IPv4 address (#1840)
+            if (str_starts_with($bin, "\x00\x64\xff\x9b" . str_repeat("\0", 8)) || str_starts_with($bin, "\x00\x64\xff\x9b\x00\x01") || str_starts_with($bin, "\x20\x02")) {
+                return true;
+            }
             $first = ord($bin[0]);
             if (($first & 0xfe) === 0xfc) {
                 return true; // fc00::/7 unique local
@@ -164,6 +168,9 @@ final class SsrfGuard
         }
         if ($a === 100 && $b >= 64 && $b <= 127) {
             return true; // carrier-grade NAT
+        }
+        if (($a === 198 && ($b === 18 || $b === 19)) || ($a === 192 && $b === 0 && ord($bin[2]) === 0)) {
+            return true; // benchmarking and protocol assignments
         }
         if ($a >= 224) {
             return true; // multicast and reserved

@@ -77,6 +77,7 @@ final class LinkedAccountJmap
     /** L1's refusal codes that are SetError types of their own, in the order they are told when several are. */
     private const array REASON_TYPES = [
         'own_address' => 'ownAddress',
+        LinkedAccountServers::NOT_FOUND => 'serversNotFound',
         'address_refused' => 'addressRefused',
         'certificate_refused' => 'certificateRefused',
         'tls_unavailable' => 'tlsUnavailable',
@@ -113,7 +114,7 @@ final class LinkedAccountJmap
     {
         $presets = [];
         foreach (LinkedAccountPresets::ALL as $id => $p) {
-            $presets[] = ['id' => $id, 'name' => $p['name'], 'password' => $p['password'], 'imap' => $p['imap'], 'smtp' => $p['smtp']];
+            $presets[] = ['id' => $id, 'name' => $p['name'], 'password' => $p['password']] + LinkedAccountPresets::servers($id);
         }
         $out = ['maxLinkedAccounts' => LinkedAccountService::MAX_PER_MAILBOX, 'authMethods' => [LinkedAccount::AUTH_PASSWORD], 'presets' => $presets];
         if ($redirectUri !== null) {
@@ -316,7 +317,10 @@ final class LinkedAccountJmap
      */
     private function check(Actor $owner, array $args): array
     {
-        $accountId = self::arguments($args, ['accountId', 'account', 'id']);
+        $accountId = self::arguments($args, ['accountId', 'account', 'id', 'lookup']);
+        if (array_key_exists('lookup', $args)) {
+            return $this->lookUp($owner, $accountId, $args);
+        }
         $account = $args['account'] ?? null;
         $id = $args['id'] ?? null;
         if (($account === null) === ($id === null) || ($account !== null && !is_array($account)) || ($id !== null && !is_string($id))) {
@@ -337,10 +341,14 @@ final class LinkedAccountJmap
                 throw new LinkedAccountJmapError('invalidArguments', $e->description, $e->properties);
             }
             $result = $this->service->checkAsOwner($owner, $input)->toApi();
-            return ['accountId' => $accountId, 'check' => ['ok' => $result['ok'], 'imap' => $result['imap'], 'smtp' => $result['smtp']]];
+            unset($result['object']);
+            return ['accountId' => $accountId, 'check' => $result];
         } catch (Failure $f) {
             if ($f->status === 422) {
                 $e = self::setError($f);
+                if (self::isLookup($e)) {
+                    throw $e;
+                }
                 throw new LinkedAccountJmapError('invalidArguments', $e->description, $e->properties);
             }
             throw self::methodError($f);
@@ -523,6 +531,35 @@ final class LinkedAccountJmap
     {
         $parts = array_map(static fn (LinkedAccount $a): string => $a->publicId . ':' . $a->version, $all);
         return substr(hash('sha256', 'mailkern linked accounts v1' . "\x00" . implode(',', $parts)), 0, 16);
+    }
+
+    /**
+     * LinkedAccount/check with `lookup` (#1840): the servers behind an address of the preset `mailkern`, so the person
+     * sees them before the password is sent there. `servers` is null for this installation's own.
+     *
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function lookUp(Actor $owner, string $accountId, array $args): array
+    {
+        if (isset($args['account']) || isset($args['id'])) {
+            throw new LinkedAccountJmapError('invalidArguments', 'Give one of account, id and lookup.');
+        }
+        try {
+            return ['accountId' => $accountId, 'lookup' => ['servers' => $this->service->lookUpAsOwner($owner, $args['lookup'])]];
+        } catch (Failure $f) {
+            if ($f->status !== 422) {
+                throw self::methodError($f);
+            }
+            $e = self::setError($f);
+            throw self::isLookup($e) ? $e : new LinkedAccountJmapError('invalidArguments', $e->description, ['lookup']);
+        }
+    }
+
+    /** A lookup that found nothing to connect to: told as itself in every method, so a client can offer the manual form. */
+    private static function isLookup(LinkedAccountJmapError $e): bool
+    {
+        return $e->type === 'serversNotFound' || ($e->type === 'addressRefused' && $e->properties === ['address']);
     }
 
     /**

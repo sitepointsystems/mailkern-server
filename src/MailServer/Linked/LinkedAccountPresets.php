@@ -11,20 +11,33 @@ namespace Mailkern\MailServer\Linked;
  * The providers whose servers a linked account can take by name (work item #1031, slice L1), so a person types only
  * the address and an app password. Each is reached over TLS only. Any other server is typed by hand.
  *
+ * Mailkern itself has no fixed servers (work item #1840): they depend on the address, and LinkedAccountServers finds
+ * them. Its entry has `servers: lookup` in their place, so a client knows it needs no more than the address and the
+ * password.
+ *
  * Outlook.com is not one yet: Microsoft has been ending password logins (basic authentication) to IMAP and SMTP for
  * personal accounts, so it waits for a sign-in of its own; Microsoft 365 work accounts move over with the import's
  * Microsoft 365 source.
  */
 final class LinkedAccountPresets
 {
+    public const string MAILKERN = 'mailkern';
     public const string GMAIL = 'gmail';
     public const string ICLOUD = 'icloud';
     public const string FASTMAIL = 'fastmail';
 
+    /** The mark of a preset whose servers are found from the address. */
+    public const string LOOKUP = 'lookup';
+
     /**
-     * @var array<string, array{name: string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}, password: string}>
+     * @var array<string, array{name: string, servers?: string, imap?: array{host: string, port: int}, smtp?: array{host: string, port: int, security: string}, password: string}>
      */
     public const array ALL = [
+        self::MAILKERN => [
+            'name' => 'Mailkern',
+            'servers' => self::LOOKUP,
+            'password' => 'The mailbox\'s own password, or an app password made for it.',
+        ],
         self::GMAIL => [
             'name' => 'Gmail',
             'imap' => ['host' => 'imap.gmail.com', 'port' => 993],
@@ -51,12 +64,18 @@ final class LinkedAccountPresets
         return array_keys(self::ALL);
     }
 
+    /** @return array<string, mixed> a preset's servers as a client is told them: imap and smtp, or servers: lookup */
+    public static function servers(string $id): array
+    {
+        return array_intersect_key(self::ALL[$id], ['servers' => true, 'imap' => true, 'smtp' => true]);
+    }
+
     /** @return list<array<string, mixed>> the presets as the API shows them */
     public static function toApi(): array
     {
         $out = [];
         foreach (self::ALL as $id => $preset) {
-            $out[] = ['id' => $id, 'object' => 'linked_account_preset', 'name' => $preset['name'], 'imap' => $preset['imap'], 'smtp' => $preset['smtp'], 'auth' => 'password', 'password_help' => $preset['password']];
+            $out[] = ['id' => $id, 'object' => 'linked_account_preset', 'name' => $preset['name']] + self::servers($id) + ['auth' => 'password', 'password_help' => $preset['password']];
         }
         return $out;
     }

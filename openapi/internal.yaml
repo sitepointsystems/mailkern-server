@@ -807,7 +807,10 @@ paths:
         mailbox that signed in (its address and store ids, which must name the same live mailbox of kind user, not
         paused, in an active tenant, with JMAP on; anything else is 403 `may_not_link`). The answer is the method's
         response arguments (`response`) or its method error (`error`), with SetErrors inside the response as the
-        contract names them. The arguments may hold a password; it is in no answer, log line or audit entry, and a
+        contract names them. `/check` takes one of `account`, `id` and `lookup` (#1840: an address, answered with
+        `lookup: {servers}`, the servers its domain names, or null for this installation's own, before a password is
+        sent there). For the preset `mailkern` the answer of `account` has `check.servers`, the same. A lookup that finds
+        nothing is the error `serversNotFound` with `properties: [address]`. The arguments may hold a password; it is in no answer, log line or audit entry, and a
         refusal of the body names only pointers and codes.
       x-mailkern-access: service
       requestBody:
@@ -1138,6 +1141,12 @@ paths:
                         history_months: { type: [integer, 'null'], minimum: 1, maximum: 600 }
                         state: { type: string, enum: [active, paused] }
                         version: { type: integer, minimum: 1 }
+                        own_servers:
+                          const: true
+                          description: |
+                            #1840: there only for an account on this installation's own servers (preset `mailkern`, a
+                            mail domain served here). Their host and ports are read at each list, so they can change
+                            without a new version, and stay the same mailbox: the pull goes on where it was.
                         quota:
                           type: object
                           additionalProperties: false
@@ -1484,11 +1493,18 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, name, password, imap, smtp]
+            description: |
+              A provider with fixed servers has imap and smtp. One whose servers are found from the address (#1840,
+              `mailkern`) has `servers: lookup` in their place: a client asks for the address and the password only.
+            required: [id, name, password]
+            oneOf:
+              - { required: [imap, smtp] }
+              - { required: [servers] }
             properties:
               id: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
               name: { type: string, minLength: 1, maxLength: 100 }
               password: { type: string, maxLength: 1000 }
+              servers: { const: lookup }
               imap:
                 type: object
                 additionalProperties: false

@@ -109,6 +109,8 @@ use Mailkern\MailServer\Import\MailboxImportRepository;
 use Mailkern\MailServer\Import\MailboxImportService;
 use Mailkern\MailServer\Import\MailImportSources;
 use Mailkern\MailServer\Import\MailServerImapCheck;
+use Mailkern\MailServer\Linked\AutoconfigHttp;
+use Mailkern\MailServer\Linked\CurlAutoconfigHttp;
 use Mailkern\MailServer\Linked\CurlGoogleOAuthHttp;
 use Mailkern\MailServer\Linked\GoogleOAuthCallback;
 use Mailkern\MailServer\Linked\GoogleOAuthHttp;
@@ -119,9 +121,11 @@ use Mailkern\MailServer\Linked\LinkedAccountProgress;
 use Mailkern\MailServer\Linked\LinkedAccountRemoval;
 use Mailkern\MailServer\Linked\LinkedAccountOAuth;
 use Mailkern\MailServer\Linked\LinkedAccountRepository;
+use Mailkern\MailServer\Linked\LinkedAccountServers;
 use Mailkern\MailServer\Linked\LinkedAccountService;
 use Mailkern\MailServer\Linked\LinkedAccountSignInRepository;
 use Mailkern\MailServer\Linked\LinkedAccountTokens;
+use Mailkern\MailServer\Linked\NoLiveAutoconfigHttp;
 use Mailkern\MailServer\Linked\NoLiveGoogleOAuthHttp;
 use Mailkern\MailServer\OutboundProbes;
 use Mailkern\MailServer\Linked\MailServerLinkedAccountCheck;
@@ -263,6 +267,7 @@ final class Services
     private ?SnsHttp $snsHttp = null;
     private ?WebhookHttp $webhookHttp = null;
     private ?DomainConnectHttp $domainConnectHttp = null;
+    private ?AutoconfigHttp $autoconfigHttp = null;
     private ?HeldMail $heldMail = null;
     private ?\Mailkern\MailServer\MailServerHealth $mailServerHealth = null;
     private ?MailboxData $mailboxData = null;
@@ -755,16 +760,41 @@ final class Services
         return $this->linkedAccountProgress;
     }
 
+    /** The linked accounts' rows, with the servers of those on this installation as they are now (#1840). */
+    private function linkedAccountRepository(): LinkedAccountRepository
+    {
+        return new LinkedAccountRepository($this->db(), $this->linkedAccountServers());
+    }
+
+    /** How the servers of a Mailkern address are found (#1840): this installation's own, or its domain's autoconfig and SRV records. */
+    private function linkedAccountServers(): LinkedAccountServers
+    {
+        return new LinkedAccountServers($this->mailDirectory(), $this->clientServers(), $this->dnsResolver(), $this->autoconfigHttp(), fn (DnsResolver $dns): SsrfGuard => new SsrfGuard($dns, $this->webhookHttp()));
+    }
+
+    /** How the server lookup reaches a domain's autoconfig: curl, except in the test environment, where nothing goes out. */
+    private function autoconfigHttp(): AutoconfigHttp
+    {
+        return $this->autoconfigHttp ??= $this->isTest() ? new NoLiveAutoconfigHttp() : new CurlAutoconfigHttp();
+    }
+
+    /** For tests: fake autoconfig answers. */
+    public function useAutoconfigHttp(AutoconfigHttp $http): void
+    {
+        $this->autoconfigHttp = $http;
+        $this->api = null;
+    }
+
     /** The linked accounts of the mailboxes at other providers (#1031). */
     public function linkedAccountService(): LinkedAccountService
     {
-        return new LinkedAccountService($this->db(), $this->clock, new LinkedAccountRepository($this->db()), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountTokens(), $this->linkedAccountRemoval());
+        return new LinkedAccountService($this->db(), $this->clock, $this->linkedAccountRepository(), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountServers(), $this->linkedAccountTokens(), $this->linkedAccountRemoval());
     }
 
     /** The OAuth tokens of the linked accounts that sign in with Google (#1036). */
     public function linkedAccountTokens(): LinkedAccountTokens
     {
-        return new LinkedAccountTokens($this->db(), $this->clock, new LinkedAccountRepository($this->db()), $this->encryptor(), $this->audit(), $this->googleOAuthHttp());
+        return new LinkedAccountTokens($this->db(), $this->clock, $this->linkedAccountRepository(), $this->encryptor(), $this->audit(), $this->googleOAuthHttp());
     }
 
     /**
@@ -774,7 +804,7 @@ final class Services
      */
     public function linkedAccountOAuth(): LinkedAccountOAuth
     {
-        return new LinkedAccountOAuth($this->db(), $this->clock, $this->linkedAccountService(), new LinkedAccountRepository($this->db()), new LinkedAccountSignInRepository($this->db()), $this->linkedAccountTokens(), $this->encryptor(), $this->audit(), $this->oauthBaseUrl() ?? $this->feedbackBaseUrl(), $this->rateLimiter());
+        return new LinkedAccountOAuth($this->db(), $this->clock, $this->linkedAccountService(), $this->linkedAccountRepository(), new LinkedAccountSignInRepository($this->db()), $this->linkedAccountTokens(), $this->encryptor(), $this->audit(), $this->oauthBaseUrl() ?? $this->feedbackBaseUrl(), $this->rateLimiter());
     }
 
     /**
@@ -1114,7 +1144,7 @@ final class Services
             $this->linkedAccountCheck() === null ? null : new LinkedAccountJmap($this->linkedAccountService(), $this->linkedAccountOAuth(), $this->linkedAccountProgress()),
             $token,
             $this->config->int('MAILSERVER_INTERNAL_PORT', InternalApi::DEFAULT_PORT),
-            new LinkedAccountPull($this->db(), new LinkedAccountRepository($this->db()), $this->linkedAccountService(), $this->audit(), $this->linkedAccountTokens(), $this->logger(), $this->rateLimiter(), $this->clock),
+            new LinkedAccountPull($this->db(), $this->linkedAccountRepository(), $this->linkedAccountService(), $this->audit(), $this->linkedAccountTokens(), $this->logger(), $this->rateLimiter(), $this->clock, $this->linkedAccountServers()),
             $this->domainIconService(),
             new AiJmap($this->db(), $this->assistService(), $this->mailboxAiService()),
             $this->mailChanges(),

@@ -80,6 +80,7 @@ final class MailChangeRecorder
         'mailbox.import_signed_in' => 'imports are asked for at each run, not cached',
         'mailbox.linked_account_checked' => 'linked accounts are asked for at each pull, not cached',
         'mailbox.linked_account_created' => 'linked accounts are asked for at each pull, not cached',
+        'mailbox.linked_account_looked_up' => 'linked accounts are asked for at each pull, not cached',
         'mailbox.linked_account_paused' => 'linked accounts are asked for at each pull, not cached',
         'mailbox.linked_account_removed' => 'linked accounts are asked for at each pull, not cached',
         'mailbox.linked_account_sign_in_failed' => 'linked accounts are asked for at each pull, not cached',

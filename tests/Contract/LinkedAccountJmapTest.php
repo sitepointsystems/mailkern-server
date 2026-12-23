@@ -158,10 +158,12 @@ final class LinkedAccountJmapTest extends AppTestCase
         $this->assertMatches('internalLinkedAccountsCapability', 200, $r->body);
         self::assertSame(10, $r->data()['maxLinkedAccounts']);
         self::assertSame(['password'], $r->data()['authMethods']);
-        self::assertSame(['gmail', 'icloud', 'fastmail'], array_column($r->data()['presets'], 'id'));
-        self::assertSame(['id' => 'gmail', 'name' => 'Gmail'], array_intersect_key($r->data()['presets'][0], ['id' => 1, 'name' => 1]));
-        self::assertSame(['host' => 'smtp.gmail.com', 'port' => 465, 'security' => 'tls'], $r->data()['presets'][0]['smtp']);
-        self::assertNotSame('', $r->data()['presets'][0]['password']);
+        self::assertSame(['mailkern', 'gmail', 'icloud', 'fastmail'], array_column($r->data()['presets'], 'id'));
+        // #1840: Mailkern's servers are found from the address, so it has the mark in their place
+        self::assertSame(['id' => 'mailkern', 'name' => 'Mailkern', 'password' => $r->data()['presets'][0]['password'], 'servers' => 'lookup'], $r->data()['presets'][0]);
+        self::assertSame(['id' => 'gmail', 'name' => 'Gmail'], array_intersect_key($r->data()['presets'][1], ['id' => 1, 'name' => 1]));
+        self::assertSame(['host' => 'smtp.gmail.com', 'port' => 465, 'security' => 'tls'], $r->data()['presets'][1]['smtp']);
+        self::assertNotSame('', $r->data()['presets'][1]['password']);
         self::assertSame(LinkedAccountJmap::capability(), $r->data());
 
         // without a mail server to test with, there is nothing to offer, and no call is taken

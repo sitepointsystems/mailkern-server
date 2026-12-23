@@ -51,7 +51,7 @@ func TestTheLinkedPullListIsReadAndChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("%d accounts", len(got))
 	}
 	a, b := got[0], got[1]
@@ -62,6 +62,10 @@ func TestTheLinkedPullListIsReadAndChecked(t *testing.T) {
 	}
 	if b.Active || b.HistoryMonths != 0 || b.Quota.Bytes != 0 {
 		t.Errorf("the second: %+v", b)
+	}
+	// #1840: an account on this installation's own servers says so, the others do not
+	if c := got[2]; !c.OwnServers || c.IMAP.Port != 1993 || c.SMTP.Port != 1465 || a.OwnServers || b.OwnServers {
+		t.Errorf("the third: %+v", c)
 	}
 
 	text := string(data)

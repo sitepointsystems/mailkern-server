@@ -4,6 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-23
 
+**A Mailkern address can be linked with only the address and the password** (this pull request, work item #1840; [MAILSERVER.md](MAILSERVER.md) section 7, "Mailkern as a provider").
+- **Before:** Add account offered Gmail, iCloud Mail and Fastmail; a Mailkern address needed two servers typed by hand.
+- **Now:** `mailkern` is the first provider. Its servers are this installation's own for a domain served here, and otherwise what the domain's autoconfig or SRV records name. Accounts on this installation follow a later change of its host or ports without pulling their mail again.
+- **Closed on the way:** a wrong password tried at this installation's own servers through a linked account no longer counts against the mail server's own address.
+- **Not in it:** the web client's form (work item #1841). The client of today shows the entry and can use it.
+- **No migration. Deploy `mk-mail` and the control plane together:** an older `mk-mail` refuses the list of linked accounts once it holds one on this installation.
+
 **The release to `main` is merged and answers in production** (PR 43, work item #1815, migrations 0060 to 0069).
 - **Tests on its commit, `91a6b67`:** PHP 1909, Go 2074 and the image check pass. `TestCrashDuringDelivery` failed in one of the full Go runs because the machine was done before the test's kill came; the test's timing is work item #1823.
 - **Seen from outside after the deploy:** `/healthz` and `/sign-in` 200, `/v1/tenants` 401 without a key, and this release's new API paths are there. The containers, their ports and the proxy's labels are checked on the host.

@@ -32,7 +32,8 @@ import (
 //     pull of every folder), or else PollEvery. New mail in the INBOX is pulled within moments, in other folders
 //     within IdleFor or PollEvery.
 //   - The password is asked of the control plane (Control.Secret) each time the worker signs in, kept in memory for
-//     that connection only, never logged. A change of the account (its version) starts the worker again. An account
+//     that connection only, never logged. A change of the account (its version, or its server) starts the worker
+//     again. An account
 //     that signs in with Google (#1036) is given an access token instead, for SASL XOAUTH2: Gmail ends the connection
 //     when the token does, and the worker signs in again with a new one. Once Google no longer takes the sign-in, the
 //     control plane pauses the account (sign_in_again) and has no secret for it.
@@ -72,6 +73,9 @@ type Account struct {
 	Active bool
 	// Version changes with every change of the account.
 	Version int
+	// OwnServers is an account on this installation's own servers (#1840): the control plane reads their host and
+	// ports at each list, so they can change without a new version, and they are the same mailbox all the same.
+	OwnServers bool
 	// Quota is the allowance that the copies of all the owner mailbox's linked accounts share (#1199): the control
 	// plane's limit, never more than the mailbox's own quota.
 	Quota store.Quota
@@ -183,6 +187,7 @@ type Puller struct {
 
 type worker struct {
 	version int
+	server  string // the IMAP server and login it pulls from
 	cancel  context.CancelFunc
 	wake    chan struct{} // something changed here
 	done    chan struct{} // closed once it has ended
@@ -319,7 +324,7 @@ func (p *Puller) take(list []Account) (changed []store.Mailbox) {
 		p.byStore[a.Store] = a
 	}
 	for id, w := range p.workers {
-		if a, ok := p.accounts[id]; !ok || !a.Active || a.Version != w.version {
+		if a, ok := p.accounts[id]; !ok || !a.Active || a.Version != w.version || a.IMAP.Name() != w.server {
 			w.cancel()
 			delete(p.workers, id)
 		}
@@ -332,7 +337,7 @@ func (p *Puller) take(list []Account) (changed []store.Mailbox) {
 			continue
 		}
 		wctx, cancel := context.WithCancel(p.base)
-		w := &worker{version: a.Version, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
+		w := &worker{version: a.Version, server: a.IMAP.Name(), cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
 		p.workers[a.ID] = w
 		p.wg.Add(1)
 		go func() {
@@ -384,8 +389,14 @@ func (p *Puller) active(id string) bool {
 }
 
 // Origin is the ledger's origin of an account's pull: its server and login, so a changed server starts a new ledger
-// (and the mail pulled before stays).
-func Origin(a Account) string { return "linked:" + a.IMAP.Name() }
+// (and the mail pulled before stays). An account on this installation's own servers keeps its ledger whatever their
+// host and ports are (#1840): they are the same mailbox. The name has a character no host name has.
+func Origin(a Account) string {
+	if a.OwnServers {
+		return "linked:this_installation/" + a.IMAP.Username
+	}
+	return "linked:" + a.IMAP.Name()
+}
 
 // window is the first day an account's pull takes, zero for all of the mail.
 func (p *Puller) window(a Account) time.Time {

@@ -23,8 +23,18 @@ final class LinkedAccountRepository
         . ' l.oauth_scopes, l.calendar_enabled, l.calendar_state, l.calendar_state_reason'
         . ' FROM linked_accounts l JOIN mailboxes m ON m.id = l.mailbox_id';
 
-    public function __construct(private readonly Connection $db)
+    /** @param ?LinkedAccountServers $servers reads the servers of the accounts on this installation at each use (#1840); null where no server is used */
+    public function __construct(private readonly Connection $db, private readonly ?LinkedAccountServers $servers = null)
     {
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return list<LinkedAccount>
+     */
+    private function records(array $rows): array
+    {
+        return array_map(LinkedAccount::fromRow(...), $this->servers?->current($rows) ?? $rows);
     }
 
     /** @param array<string, mixed> $row */
@@ -36,14 +46,14 @@ final class LinkedAccountRepository
     public function find(int $mailboxId, string $publicId): ?LinkedAccount
     {
         $row = $this->db->row('SELECT ' . self::COLUMNS . ' WHERE l.mailbox_id = ? AND l.public_id = ?', [$mailboxId, $publicId]);
-        return $row === null ? null : LinkedAccount::fromRow($row);
+        return $row === null ? null : $this->records([$row])[0];
     }
 
     /** The account by its public id, whatever its mailbox: for the mail server's pull (#1032). */
     public function findByPublicId(string $publicId): ?LinkedAccount
     {
         $row = $this->db->row('SELECT ' . self::COLUMNS . ' WHERE l.public_id = ?', [$publicId]);
-        return $row === null ? null : LinkedAccount::fromRow($row);
+        return $row === null ? null : $this->records([$row])[0];
     }
 
     /** The account, its row locked for the rest of the transaction. */
@@ -51,7 +61,7 @@ final class LinkedAccountRepository
     {
         $this->db->row('SELECT id FROM linked_accounts WHERE id = ? FOR UPDATE', [$id]);
         $row = $this->db->row('SELECT ' . self::COLUMNS . ' WHERE l.id = ?', [$id]);
-        return $row === null ? null : LinkedAccount::fromRow($row);
+        return $row === null ? null : $this->records([$row])[0];
     }
 
     /**
@@ -73,7 +83,7 @@ final class LinkedAccountRepository
             array_pop($rows);
             $next = (string) $rows[count($rows) - 1]['public_id'];
         }
-        return new Page(array_map(static fn (array $r): LinkedAccount => LinkedAccount::fromRow($r), $rows), $next);
+        return new Page($this->records($rows), $next);
     }
 
     public function countFor(int $mailboxId): int

@@ -82,6 +82,7 @@ func DecodeLinkedPull(data []byte) ([]linked.Account, error) {
 			HistoryMonths *int    `json:"history_months"`
 			State         string  `json:"state"`
 			Version       int     `json:"version"`
+			OwnServers    bool    `json:"own_servers"`
 			Quota         struct {
 				Bytes    int64 `json:"bytes"`
 				Messages int   `json:"messages"`
@@ -100,7 +101,7 @@ func DecodeLinkedPull(data []byte) ([]linked.Account, error) {
 		acct := linked.Account{
 			ID: a.ID, Owner: store.Mailbox{Tenant: a.TenantStoreID, ID: a.MailboxStoreID}, Store: store.Mailbox{Tenant: a.TenantStoreID, ID: a.StoreID},
 			Address: a.Address, IMAP: imap.Account{Host: a.IMAP.Host, Port: a.IMAP.Port, Username: a.Username, Password: "-"},
-			Auth: a.Auth, Active: a.State == "active", Version: a.Version, Quota: store.Quota{Bytes: a.Quota.Bytes, Messages: a.Quota.Messages},
+			Auth: a.Auth, Active: a.State == "active", Version: a.Version, OwnServers: a.OwnServers, Quota: store.Quota{Bytes: a.Quota.Bytes, Messages: a.Quota.Messages},
 		}
 		if a.HistoryMonths != nil {
 			acct.HistoryMonths = *a.HistoryMonths
