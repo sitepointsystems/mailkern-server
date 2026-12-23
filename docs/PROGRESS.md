@@ -2,6 +2,14 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-23
+
+**The release to `main` is ready and waits** (PR 43, work item #1815). No other pull request opens before it is in.
+- **Tests on its commit, `91a6b67`:** PHP 1909, Go 2074 and the image check pass. `TestCrashDuringDelivery` failed once in three full Go runs because the machine was done before the test's kill came; the test's timing is work item #1823.
+- **Waiting for:** a dump of the production database, taken before the merge because a push to `main` deploys, and a look that production's `mk-mail` is idle, because one deploy starts the control plane before it.
+- **Open question for the owner:** a small change to `docker-compose.yml`, so that production can build `mk-mail` from another repository that adds an extension.
+- **Next:** the merge request, the checks after the deploy, the tag `mailserver/v0.3.0`, then #1823.
+
 ## Status, 2026-12-22
 
 **A browser session cannot become a device session** (this pull request, work item #1774; [MAILSERVER.md](MAILSERVER.md), "Only the password makes a device session").
