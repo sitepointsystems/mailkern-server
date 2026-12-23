@@ -22,7 +22,8 @@ use Mailkern\Tenants\TenantRepository;
  * - enabled, the user's off switch: on by default, on the tenant's own key and on the platform's (#1880). Off means
  *   no AI for the mailbox: AssistService refuses with ai_not_available.
  * - notice_seen_at, when the user read the plain statement and chose "Continue". Until then AssistService sends nothing
- *   (notice_required). It is set once and never taken back.
+ *   (notice_required). It is set once, and taken back only when the tenant moves from its own key
+ *   to the platform's (#1884, TenantAiService::showStatementAgain): the statement they read was of the tenant's.
  * - language, the target language of Translate the user last chose (a BCP 47 tag), or null for the browser's.
  *
  * Only the mailbox's own user changes it, over JMAP (AiSettings/set through the internal API). The tenant's people see
@@ -79,7 +80,7 @@ final class MailboxAiService
 
     /**
      * The mailbox's own user changes the setting (AiSettings/set over JMAP). $input may hold enabled (a boolean),
-     * notice_seen (true: the user chose "Continue" now; it is kept once and never taken back) and language (a BCP 47
+     * notice_seen (true: the user chose "Continue" now; it is kept once) and language (a BCP 47
      * tag, or null for the browser's). What is the same as before changes nothing.
      *
      * @param array<string, mixed> $input

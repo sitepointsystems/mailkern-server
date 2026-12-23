@@ -49,6 +49,8 @@ final class TenantAiService
     public const string OPERATOR = 'platform';
     public const string OPERATOR_PURPOSE = 'openrouter_operator_key';
     public const int KEY_CHECKS_PER_HOUR = 20;
+    /** The most tenants the operator's split of a month names. */
+    public const int SPLIT_TENANTS = 100;
     /** The cap in US dollars: a whole number of cents from one cent to $100,000 a month. */
     public const int MAX_CAP_USD = 100_000;
     /** The longest key taken; OpenRouter's are about 70 characters. */
@@ -66,7 +68,7 @@ final class TenantAiService
     ) {
     }
 
-    /** @return array{0: TenantAiSettings, 1: array{spent_micro_usd: int, actions: int}} the setting and this month's use */
+    /** @return array{0: TenantAiSettings, 1: array{spent_micro_usd: int, actions: int, platform_spent_micro_usd: int, platform_actions: int}} the setting and this month's use */
     public function get(Actor $actor, string $tenantPublicId): array
     {
         $tenant = $this->tenant($actor, $tenantPublicId, Scope::TENANT_AI_READ);
@@ -78,11 +80,20 @@ final class TenantAiService
         return TenantAiSettings::fromRow($this->db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$tenantId]));
     }
 
-    /** @return array{spent_micro_usd: int, actions: int} what the tenant's calls spent in this calendar month (UTC) */
+    /**
+     * What the tenant's calls spent in this calendar month (UTC): on its own key, and apart from it on the platform's
+     * (#1884), since each cap counts its own key's spend.
+     *
+     * @return array{spent_micro_usd: int, actions: int, platform_spent_micro_usd: int, platform_actions: int}
+     */
     public function usage(int $tenantId): array
     {
-        $row = $this->db->row('SELECT spent_micro_usd, actions FROM tenant_ai_usage WHERE tenant_id = ? AND month = ?', [$tenantId, $this->month()]);
-        return ['spent_micro_usd' => (int) ($row['spent_micro_usd'] ?? 0), 'actions' => (int) ($row['actions'] ?? 0)];
+        $row = $this->db->row('SELECT spent_micro_usd, actions, platform_spent_micro_usd, platform_actions FROM tenant_ai_usage WHERE tenant_id = ? AND month = ?', [$tenantId, $this->month()]);
+        $platform = ['platform_spent_micro_usd' => (int) ($row['platform_spent_micro_usd'] ?? 0), 'platform_actions' => (int) ($row['platform_actions'] ?? 0)];
+        return [
+            'spent_micro_usd' => (int) ($row['spent_micro_usd'] ?? 0) - $platform['platform_spent_micro_usd'],
+            'actions' => (int) ($row['actions'] ?? 0) - $platform['platform_actions'],
+        ] + $platform;
     }
 
     /**
@@ -93,6 +104,12 @@ final class TenantAiService
     public function models(Actor $actor, string $tenantPublicId): array
     {
         $this->tenant($actor, $tenantPublicId, Scope::TENANT_AI_READ);
+        return $this->modelList();
+    }
+
+    /** @return list<array{id: string, name: string, provider: string, prompt_usd_per_million: float, completion_usd_per_million: float, context_length: ?int}> */
+    private function modelList(): array
+    {
         try {
             return $this->models->all();
         } catch (\RuntimeException) {
@@ -101,14 +118,15 @@ final class TenantAiService
     }
 
     /**
-     * Changes the model, the cap, zero retention, the region and the key, each only when given, from the version the
+     * Changes the tenant's switch (#1884: off is no AI on any key), the model, the cap, zero retention, the region and
+     * the key, each only when given, from the version the
      * caller saw (If-Match; 0 for a tenant that never saved it). A key given is checked with OpenRouter first, and kept
      * only when OpenRouter takes it; it replaces the one kept, and clears a refusal or a credit error of the old one. A
      * model given is checked against OpenRouter's list, and a new one clears a "model no longer offered". What is the
      * same as before changes nothing and keeps the version. Each change is audited on its own, never with the key.
      *
-     * @param array<string, mixed> $input model, monthly_cap_usd, zero_retention, region, key
-     * @return array{0: TenantAiSettings, 1: array{spent_micro_usd: int, actions: int}, 2: array{limit_usd: ?float, limit_remaining_usd: ?float, limit_reset: ?string}|null}
+     * @param array<string, mixed> $input enabled, model, monthly_cap_usd, zero_retention, region, key
+     * @return array{0: TenantAiSettings, 1: array{spent_micro_usd: int, actions: int, platform_spent_micro_usd: int, platform_actions: int}, 2: array{limit_usd: ?float, limit_remaining_usd: ?float, limit_reset: ?string}|null}
      */
     public function update(Actor $actor, string $tenantPublicId, ?int $version, #[\SensitiveParameter] array $input): array
     {
@@ -134,6 +152,10 @@ final class TenantAiService
             }
             $set = [];
             $events = [];
+            if (array_key_exists('enabled', $given) && $given['enabled'] !== $current->enabled) {
+                $set['enabled'] = $given['enabled'] ? 1 : 0;
+                $events[] = [$given['enabled'] ? 'tenant_ai.enabled' : 'tenant_ai.disabled', ['enabled' => $given['enabled']]];
+            }
             if (array_key_exists('model', $given) && $given['model'] !== $current->model) {
                 $set['model'] = $given['model'];
                 $events[] = ['tenant_ai.model_changed', ['before' => $current->model, 'after' => $given['model']]];
@@ -180,7 +202,10 @@ final class TenantAiService
      * Removes the kept key: the sealed value is deleted, and from their next session refresh AI assist is off for every
      * mailbox of the tenant, or runs on the platform's key when the operator set one (#1880, AiSource). The model, the cap and the rest stay. No key kept is not an error and changes nothing.
      *
-     * @return array{0: TenantAiSettings, 1: array{spent_micro_usd: int, actions: int}}
+     * Its users accepted a statement that named the organisation's own key and model, so each is shown the statement
+     * again before the next use (#1884): what they accepted does not hold for the platform's key.
+     *
+     * @return array{0: TenantAiSettings, 1: array{spent_micro_usd: int, actions: int, platform_spent_micro_usd: int, platform_actions: int}}
      */
     public function deleteKey(Actor $actor, string $tenantPublicId): array
     {
@@ -196,10 +221,26 @@ final class TenantAiService
                 $set += ['last_error' => null, 'last_error_at' => null];
             }
             $this->write($tenant->id, $actor, $current->version, $set);
-            $this->audit->record($actor, $tenant->id, 'tenant_ai.key_removed', 'tenant', $tenant->publicId, ['model' => $current->model]);
+            $this->audit->record($actor, $tenant->id, 'tenant_ai.key_removed', 'tenant', $tenant->publicId, ['model' => $current->model, 'statements_to_show_again' => $this->showStatementAgain('tenant_id = ?', [$tenant->id])]);
             return $this->forTenant($tenant->id);
         });
         return [$settings, $this->usage($tenant->id)];
+    }
+
+    /**
+     * Takes back that the statement was read, for the mailboxes $where names (#1884); how many had read it.
+     *
+     * @param list<mixed> $params
+     */
+    private function showStatementAgain(string $where, array $params = []): int
+    {
+        return $this->db->execute("UPDATE mailbox_ai_settings SET notice_seen_at = NULL WHERE notice_seen_at IS NOT NULL AND $where", $params);
+    }
+
+    /** The platform's setting for a tenant's answer: TenantAiSettings::toApi() shows only what concerns the tenant. */
+    public function platform(): PlatformAiSettings
+    {
+        return $this->operatorSettings();
     }
 
     /** The platform's AI assist setting (#1880), for a platform operator. */
@@ -207,6 +248,45 @@ final class TenantAiService
     {
         Access::requireOperator($actor);
         return $this->operatorSettings();
+    }
+
+    /**
+     * Who runs on the platform's key, for a platform operator (#1884): how many live tenants have no key of their own
+     * and did not switch AI assist off, and what each tenant spent on the key this month, the SPLIT_TENANTS that spent
+     * most. An erased tenant's spend is in the month's total only.
+     *
+     * @return array{tenants_on_key: int, tenants: list<array{tenant_id: string, name: string, spent_micro_usd: int, actions: int}>}
+     */
+    public function operatorSplit(Actor $actor): array
+    {
+        Access::requireOperator($actor);
+        $onKey = (int) $this->db->value(
+            'SELECT COUNT(*) FROM tenants t LEFT JOIN tenant_ai_settings s ON s.tenant_id = t.id LEFT JOIN tenants p ON p.id = t.parent_tenant_id'
+            . " WHERE t.deleted_at IS NULL AND t.status = 'active' AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'active'))"
+            . ' AND (s.tenant_id IS NULL OR (s.enabled = 1 AND s.key_sealed IS NULL))',
+        );
+        $rows = $this->db->rows(
+            'SELECT t.public_id, t.name, u.platform_spent_micro_usd, u.platform_actions FROM tenant_ai_usage u JOIN tenants t ON t.id = u.tenant_id'
+            . ' WHERE u.month = ? AND u.platform_actions > 0 ORDER BY u.platform_spent_micro_usd DESC, t.name, t.id LIMIT ' . self::SPLIT_TENANTS,
+            [$this->month()],
+        );
+        return ['tenants_on_key' => $onKey, 'tenants' => array_map(static fn (array $r): array => [
+            'tenant_id' => (string) $r['public_id'],
+            'name' => (string) $r['name'],
+            'spent_micro_usd' => (int) $r['platform_spent_micro_usd'],
+            'actions' => (int) $r['platform_actions'],
+        ], $rows)];
+    }
+
+    /**
+     * The models the operator can pick: the list a tenant gets.
+     *
+     * @return list<array{id: string, name: string, provider: string, prompt_usd_per_million: float, completion_usd_per_million: float, context_length: ?int}>
+     */
+    public function operatorModels(Actor $actor): array
+    {
+        Access::requireOperator($actor);
+        return $this->modelList();
     }
 
     /**
@@ -249,7 +329,13 @@ final class TenantAiService
             }
             if (array_key_exists('cap_micro_usd', $given) && $given['cap_micro_usd'] !== $current->capMicroUsd) {
                 $set['cap_micro_usd'] = $given['cap_micro_usd'];
-                $events[] = ['platform_ai.cap_changed', ['before_usd' => $current->capMicroUsd === null ? null : TenantAiSettings::usd($current->capMicroUsd), 'after_usd' => TenantAiSettings::usd($given['cap_micro_usd'])]];
+                $detail = ['before_usd' => $current->capMicroUsd === null ? null : TenantAiSettings::usd($current->capMicroUsd), 'after_usd' => TenantAiSettings::usd($given['cap_micro_usd'])];
+                if ($current->capMicroUsd === null) {
+                    // #1884: the first shared cap, which is never unset, so this runs once and before the key ever served
+                    // anyone: a statement read in a tenant without a key was of a key the tenant had before
+                    $detail['statements_to_show_again'] = $this->showStatementAgain('tenant_id NOT IN (SELECT tenant_id FROM tenant_ai_settings WHERE key_sealed IS NOT NULL)');
+                }
+                $events[] = ['platform_ai.cap_changed', $detail];
             }
             if (array_key_exists('tenant_cap_micro_usd', $given) && $given['tenant_cap_micro_usd'] !== $current->tenantCapMicroUsd) {
                 $set['tenant_cap_micro_usd'] = $given['tenant_cap_micro_usd'];
@@ -389,14 +475,14 @@ final class TenantAiService
 
     /**
      * The fields of an update, checked; a 422 naming every field that is wrong. The key's own words are never in a
-     * refusal. The platform's setting ($operator, #1880) takes its switch and the ceiling per tenant too.
+     * refusal. The platform's setting ($operator, #1880) takes the ceiling per tenant too.
      *
      * @param array<string, mixed> $input
      * @return array{enabled?: bool, model?: string, cap_micro_usd?: int, tenant_cap_micro_usd?: int, zero_retention?: bool, region?: string, key?: string}
      */
     private static function parse(#[\SensitiveParameter] array $input, bool $operator = false): array
     {
-        $fields = (new Fields($input))->only(['model', 'monthly_cap_usd', 'zero_retention', 'region', 'key', ...($operator ? ['enabled', 'tenant_monthly_cap_usd'] : [])])
+        $fields = (new Fields($input))->only(['enabled', 'model', 'monthly_cap_usd', 'zero_retention', 'region', 'key', ...($operator ? ['tenant_monthly_cap_usd'] : [])])
             ->bool('enabled', 'The switch')->bool('zero_retention', '"Zero-retention providers only"');
         if (array_key_exists('model', $input)) {
             $model = is_string($input['model']) ? trim($input['model']) : null;

@@ -38,6 +38,19 @@ final readonly class AiSource
     ) {
     }
 
+    public const string BY_TENANT = 'tenant';
+    public const string BY_PLATFORM = 'platform';
+
+    /** Whose key a tenant's AI assist runs on, as its page and API say it: BY_TENANT, BY_PLATFORM, or null for no AI. */
+    public static function providedBy(TenantAiSettings $own, PlatformAiSettings $platform): ?string
+    {
+        return match (true) {
+            !$own->enabled => null,
+            $own->keySet => $own->model === null ? null : self::BY_TENANT,
+            default => $platform->active() ? self::BY_PLATFORM : null,
+        };
+    }
+
     public static function forTenant(Connection $db, int $tenantId): self
     {
         $row = $db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$tenantId]);
@@ -48,11 +61,11 @@ final readonly class AiSource
         if ($own->keySet) {
             return $own->model === null
                 ? new self('AI assist is not set up for your organisation: an owner must pick a model on the AI assist page.')
-                : new self(null, $own->model, $own->zeroRetention, $own->region, $own->capMicroUsd, (string) ($row['key_sealed'] ?? ''));
+                : new self(null, $own->model,$own->zeroRetention, $own->region, $own->capMicroUsd, (string) ($row['key_sealed'] ?? ''));
         }
         $row = $db->row('SELECT * FROM platform_ai_settings WHERE id = 1');
         $platform = PlatformAiSettings::fromRow($row);
-        if (!$platform->active()) {
+        if (self::providedBy($own, $platform) === null) {
             return new self('AI assist is not set up for your organisation: an owner can add an OpenRouter key on the AI assist page.');
         }
         return new self(null, (string) $platform->model, $platform->zeroRetention, $platform->region, $platform->tenantCapMicroUsd, (string) ($row['key_sealed'] ?? ''), $platform);
