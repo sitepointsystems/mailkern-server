@@ -128,8 +128,9 @@ final class LinkedAccountPull
      * What an active account signs in with, for the pull: its password, or for one that signs in with Google an access
      * token good for at least another minute. 404 not_found for an unknown account; null for one that is paused, whose
      * mailbox is not live, that keeps no password, whose sealed password does not open, or whose sign-in Google has
-     * just refused (it is paused with sign_in_again then). 503 google_unavailable when Google cannot be reached: the
-     * pull tries again later.
+     * just refused (it is paused with sign_in_again then); and for one whose password no longer works at this
+     * installation's own host (#1850: it is paused with sign_in_refused, and the mail server does not try it at
+     * itself). 503 google_unavailable when Google cannot be reached: the pull tries again later.
      *
      * @return array{password: string}|array{access_token: string}|null
      */
@@ -153,6 +154,10 @@ final class LinkedAccountPull
         }
         $password = $this->service->password($account);
         if ($password === null) {
+            return null;
+        }
+        if (!$this->service->mayTry($account->imap(), $account->smtp(), $account->username, $password)) {
+            $this->pause($publicId, 'sign_in_refused');
             return null;
         }
         $this->handedOver($publicId, 'password');

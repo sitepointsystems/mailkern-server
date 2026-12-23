@@ -50,6 +50,29 @@ final class LinkedServersLookup
         return $this->here === null || $this->directory->domain(Email::domain($address)) === null ? null : LinkedServers::ofHere($this->here);
     }
 
+    /**
+     * Whether the mail server may try this login (#1850). At this installation's own host, for either server and whoever
+     * named it, not a wrong one: the mail server connects there from its own address, and a few wrong logins from one
+     * address close it for all that come from there, the linked accounts of others among them. A mailbox that does not
+     * exist is not told from a wrong password. A right password that may not log in now (a paused mailbox, a protocol it
+     * may not use) closes nothing, so the mail server answers that one as it always did. The caller counts the try first.
+     *
+     * @param array{host: string, port: int} $imap
+     * @param array{host: string, port: int, security: string} $smtp
+     */
+    public function mayTry(array $imap, array $smtp, string $username, #[\SensitiveParameter] string $password): bool
+    {
+        if ($this->here === null || !in_array($this->here->host, [$imap['host'], $smtp['host']], true)) {
+            return true;
+        }
+        try {
+            $this->directory->authenticate($username, $password, 'imap');
+            return true;
+        } catch (Failure $f) {
+            return $f->status !== 401;
+        }
+    }
+
     /** What the address's domain says its servers are, or null when it says nothing usable. */
     public function elsewhere(string $address): ?LinkedServers
     {
