@@ -58,6 +58,10 @@ use Mailkern\Tenants\TenantRepository;
  * in brings) are the same in every way, with Calendars.Read and their own counts, and so are Outlook's sticky notes
  * ("notes"), with ShortNotes.Read.
  *
+ * A Microsoft 365 import can read a shared mailbox instead (#1855, source_mailbox, its address): a person with access to
+ * it signs in, the sign-in asks Mail.Read.Shared as well, and the mail alone comes over. Whether they have access shows
+ * only when the engine opens the mailbox: without it the import fails with mailbox_refused.
+ *
  * An import over IMAP (source imap, slice I5) has no sign-in: the create names the account and its password, mk-mail
  * checks the login first, and the import is queued at once with the password sealed in the refresh token's slot
  * (createImap). It ends and drops its password as any import does.
@@ -95,7 +99,7 @@ final class MailboxImportService
     {
         $tenant = $this->tenant($actor, $tenantPublicId, Scope::MAILBOX_IMPORTS_WRITE);
         $found = $this->mailbox($tenant, $mailboxPublicId);
-        $clean = (new Fields($input))->only(['source', 'imap', 'include_archive', 'brings'])->enum('source', 'Source', MailImportSources::KINDS, true)->done();
+        $clean = (new Fields($input))->only(['source', 'imap', 'include_archive', 'brings', 'source_mailbox'])->enum('source', 'Source', MailImportSources::KINDS, true)->done();
         $archive = $input['include_archive'] ?? false;
         if (!is_bool($archive)) {
             throw Failure::field('/include_archive', 'type', 'include_archive is true or false.');
@@ -107,6 +111,7 @@ final class MailboxImportService
         $contacts = in_array(ImportKinds::CONTACTS, $brings, true);
         $calendar = in_array(ImportKinds::CALENDAR, $brings, true);
         $notes = in_array(ImportKinds::NOTES, $brings, true);
+        $shared = self::sharedMailbox($input['source_mailbox'] ?? null, (string) $clean['source'], $archive, $brings);
         if ($clean['source'] === MailImportSources::IMAP) {
             $account = self::imapAccount($input['imap'] ?? null);
         } elseif (array_key_exists('imap', $input)) {
@@ -124,11 +129,11 @@ final class MailboxImportService
         $app = $this->settings->forTenant($tenant->id)->microsoft365;
         // The source is asked outside the transaction: it may be a call over the network (slice I3).
         try {
-            $signIn = $source->beginSignIn($app, $archive, $contacts, $calendar, $notes);
+            $signIn = $source->beginSignIn($app, $archive, $contacts, $calendar, $notes, $shared);
         } catch (MailImportRefused $e) {
             throw Failure::unavailable('source_refused', 'The source did not start a sign-in: ' . $e->getMessage());
         }
-        return $this->db->transaction(function () use ($actor, $tenant, $found, $clean, $signIn, $app, $archive, $brings): MailboxImport {
+        return $this->db->transaction(function () use ($actor, $tenant, $found, $clean, $signIn, $app, $archive, $brings, $shared): MailboxImport {
             $mailbox = $this->mailboxes->lock($found->id) ?? throw Failure::notFound('mailbox');
             $this->refuseIfNotImportable($mailbox);
             $publicId = Ids::make(self::PREFIX, $this->clock->now());
@@ -142,6 +147,7 @@ final class MailboxImportService
                 'm365_tenant' => $app?->tenant,
                 'include_archive' => $archive ? 1 : 0,
                 'brings' => ImportKinds::toColumn($brings),
+                'source_mailbox' => $shared,
                 'state' => MailboxImport::WAITING_FOR_SIGN_IN,
                 'sign_in_user_code' => $signIn->userCode,
                 'sign_in_uri' => $signIn->verificationUri,
@@ -151,9 +157,37 @@ final class MailboxImportService
                 'created_by_label' => $actor->labelIn($tenant->id),
                 'updated_at' => $now,
             ]);
-            $this->audit->record($actor, $tenant->id, 'mailbox.import_created', 'mailbox', $mailbox->publicId, ['import' => $publicId, 'source' => $clean['source']] + self::archived($archive) + self::kinds($brings));
+            $this->audit->record($actor, $tenant->id, 'mailbox.import_created', 'mailbox', $mailbox->publicId, ['import' => $publicId, 'source' => $clean['source']] + self::archived($archive) + self::kinds($brings) + self::shared($shared));
             return $this->imports->lock($id) ?? throw new \LogicException('The new import is not found.');
         });
+    }
+
+    /**
+     * The source_mailbox of a create, checked (#1855): the address of a shared mailbox in Microsoft 365, in lower case, of
+     * an import of the mail alone; null when left out, the own mailbox of the person who signs in. The form is the one
+     * mk-mail takes (graph accountForm), with a dot in the domain.
+     *
+     * @param list<string> $brings
+     */
+    private static function sharedMailbox(mixed $address, string $source, bool $archive, array $brings): ?string
+    {
+        if ($address === null) {
+            return null;
+        }
+        if ($source !== MailImportSources::MICROSOFT_365) {
+            throw Failure::field('/source_mailbox', 'not_allowed', 'Only an import from Microsoft 365 can read a shared mailbox.');
+        }
+        if (!is_string($address)) {
+            throw Failure::field('/source_mailbox', 'type', 'source_mailbox is the shared mailbox\'s address.');
+        }
+        $address = strtolower(trim($address));
+        if (preg_match('/\A[a-z0-9._%+\'!#$&*\/=?^{|}~-]{1,64}@(?=[a-z0-9.-]{1,189}\z)[a-z0-9-]+(\.[a-z0-9-]+)+\z/', $address) !== 1) {
+            throw Failure::field('/source_mailbox', 'format', 'Enter the shared mailbox\'s address, such as support@example.com.');
+        }
+        if ($archive || $brings !== [ImportKinds::MAIL]) {
+            throw Failure::field('/source_mailbox', 'mail_only', 'An import from a shared mailbox brings the mail only, without contacts, calendars, notes or the Online Archive.');
+        }
+        return $address;
     }
 
     /**
@@ -375,9 +409,9 @@ final class MailboxImportService
     /**
      * The imports the mail server's engine is to run (GET /internal/v1/mailbox-imports, M8.5 slice I3), without any
      * secret. app is there only for an import that signed in with the tenant's own (#1095); brings only for one that
-     * includes the Online Archive (#1117).
+     * includes the Online Archive (#1117); shared_mailbox only for one that reads a shared mailbox (#1855).
      *
-     * @return list<array{id: string, source: string, tenant_store_id: string, mailbox_store_id: string, account: ?string, app?: array{client_id: string, tenant: ?string}, brings?: list<string>}>
+     * @return list<array{id: string, source: string, tenant_store_id: string, mailbox_store_id: string, account: ?string, app?: array{client_id: string, tenant: ?string}, brings?: list<string>, shared_mailbox?: string}>
      */
     public function runnable(int $limit = self::RUNNABLE_BATCH): array
     {
@@ -520,13 +554,23 @@ final class MailboxImportService
         return $brings === [ImportKinds::MAIL] ? [] : ['brings' => $brings];
     }
 
+    /**
+     * What an audit entry adds for an import of a shared mailbox (#1855): its address. Nothing for any other.
+     *
+     * @return array<string, string>
+     */
+    private static function shared(?string $address): array
+    {
+        return $address === null ? [] : ['source_mailbox' => $address];
+    }
+
     private static function clamp(int $value, int $max): int
     {
         return max(0, min($value, $max));
     }
 
     /**
-     * @param array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool, notes: bool} $waiting
+     * @param array{id: int, public_id: string, sign_in_expires_at: ?string, sealed: ?string, app: ?Microsoft365App, archive: bool, contacts: bool, calendar: bool, notes: bool, mailbox: ?string} $waiting
      * @return 'signed_in'|'failed'|'waiting'
      */
     private function checkSignIn(array $waiting): string
@@ -551,7 +595,7 @@ final class MailboxImportService
             return $this->failSignIn($import, 'sign_in_refused');
         }
         try {
-            $grant = $source->pollSignIn($handle, $waiting['app'], $waiting['archive'], $waiting['contacts'], $waiting['calendar'], $waiting['notes']);
+            $grant = $source->pollSignIn($handle, $waiting['app'], $waiting['archive'], $waiting['contacts'], $waiting['calendar'], $waiting['notes'], $waiting['mailbox']);
         } catch (MailImportRefused $e) {
             return $this->failSignIn($import, $e->reason);
         } catch (\RuntimeException) {
@@ -580,7 +624,7 @@ final class MailboxImportService
             ]) || throw new \LogicException('The import changed under its lock.');
             $this->audit->record(Actor::system(), $current->tenantId, 'mailbox.import_signed_in', 'mailbox', $current->mailboxPublicId, [
                 'import' => $current->publicId, 'source' => $current->source, 'account' => $account === '' ? null : $account,
-            ] + self::archived($current->includeArchive));
+            ] + self::archived($current->includeArchive) + self::shared($current->sourceMailbox));
             return 'signed_in';
         });
     }

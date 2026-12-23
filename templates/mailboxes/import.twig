@@ -27,7 +27,7 @@
     {% set c = current %}
     <div class="card mb-4" data-current-import="{{ c.id }}" data-state="{{ c.state }}"><div class="card-body">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2>From {{ source_labels[c.source] ?? c.source }}{% if c.source_account %} <span class="muted font-normal break-all">· {{ c.source_account }}</span>{% endif %}</h2>
+        <h2>From {{ source_labels[c.source] ?? c.source }}{% if c.source_mailbox %} <span class="muted font-normal break-all" data-source-mailbox>· shared mailbox {{ c.source_mailbox }}{% if c.source_account %}, signed in as {{ c.source_account }}{% endif %}</span>{% elseif c.source_account %} <span class="muted font-normal break-all">· {{ c.source_account }}</span>{% endif %}</h2>
         {{ ui.badge(c.state, state_labels[c.state] ?? c.state) }}
       </div>
 
@@ -37,9 +37,9 @@
           <ol class="mt-2 list-decimal space-y-1 pl-5">
             <li>Open <a class="underline break-all" href="{{ c.sign_in.verification_uri }}" target="_blank" rel="noopener noreferrer" data-sign-in-uri>{{ c.sign_in.verification_uri }}</a>, on any computer or phone.</li>
             <li>Enter this code: <code id="import-code" class="text-lg font-semibold tracking-widest" data-user-code>{{ c.sign_in.user_code }}</code> <button type="button" class="btn-ghost btn-sm" data-copy="#import-code" aria-label="Copy the code">Copy</button></li>
-            <li>Sign in as the person whose mailbox it is, and approve reading the {{ ['mail']|merge('contacts' in (c.brings ?? []) ? ['the contacts'] : [])|merge('calendar' in (c.brings ?? []) ? ['the calendars'] : [])|merge('notes' in (c.brings ?? []) ? ['the notes'] : [])|join(', ', ' and ') }}.</li>
+            <li>Sign in as {% if c.source_mailbox %}a person with full access to <span class="font-medium break-all">{{ c.source_mailbox }}</span>{% else %}the person whose mailbox it is{% endif %}, and approve reading the {{ ['mail']|merge('contacts' in (c.brings ?? []) ? ['the contacts'] : [])|merge('calendar' in (c.brings ?? []) ? ['the calendars'] : [])|merge('notes' in (c.brings ?? []) ? ['the notes'] : [])|join(', ', ' and ') }}.</li>
           </ol>
-          <p class="mt-2 text-xs" data-sign-in-expires>The code works until {{ c.sign_in.expires_at|when }}. Mailkern only reads: it asks for {{ ['Mail.Read']|merge('contacts' in (c.brings ?? []) ? ['Contacts.Read'] : [])|merge('calendar' in (c.brings ?? []) ? ['Calendars.Read'] : [])|merge('notes' in (c.brings ?? []) ? ['ShortNotes.Read'] : [])|join(', ', ' and ') }}, and the sign-in is dropped when the import ends.</p>
+          <p class="mt-2 text-xs" data-sign-in-expires>The code works until {{ c.sign_in.expires_at|when }}. Mailkern only reads: it asks for {{ ['Mail.Read']|merge(c.source_mailbox ? ['Mail.Read.Shared'] : [])|merge('contacts' in (c.brings ?? []) ? ['Contacts.Read'] : [])|merge('calendar' in (c.brings ?? []) ? ['Calendars.Read'] : [])|merge('notes' in (c.brings ?? []) ? ['ShortNotes.Read'] : [])|join(', ', ' and ') }}, and the sign-in is dropped when the import ends.</p>
           {% if c.include_archive %}<p class="mt-2 text-xs" data-sign-in-archive>With the Online Archive it also asks for User.Read.All, which finds the archive. Only an administrator of the organisation can grant that one: if Microsoft says "Need admin approval", ask a Microsoft 365 administrator to grant admin consent for the app, or cancel and start again without the Online Archive.</p>{% endif %}
         </div>
       {% elseif c.state == 'waiting_for_sign_in' %}
@@ -83,7 +83,7 @@
     {% set l = last %}
     <div class="card mb-4" data-report="{{ l.id }}" data-state="{{ l.state }}"><div class="card-body">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2>Last import: from {{ source_labels[l.source] ?? l.source }}{% if l.source_account %} <span class="muted font-normal break-all">· {{ l.source_account }}</span>{% endif %}</h2>
+        <h2>Last import: from {{ source_labels[l.source] ?? l.source }}{% if l.source_mailbox %} <span class="muted font-normal break-all" data-source-mailbox>· shared mailbox {{ l.source_mailbox }}{% if l.source_account %}, signed in as {{ l.source_account }}{% endif %}</span>{% elseif l.source_account %} <span class="muted font-normal break-all">· {{ l.source_account }}</span>{% endif %}</h2>
         {{ ui.badge(l.state, state_labels[l.state] ?? l.state) }}
       </div>
       <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
@@ -117,9 +117,9 @@
           {% if l.source == 'imap' %}
             <a class="btn-primary" href="{{ at }}?catch_up={{ l.id }}#imap" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</a>
           {% else %}
-            <form method="post" action="{{ at }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><input type="hidden" name="source" value="{{ l.source }}">{% if l.include_archive %}<input type="hidden" name="include_archive" value="1">{% endif %}{% if 'contacts' in (l.brings ?? []) %}<input type="hidden" name="include_contacts" value="1">{% endif %}{% if 'calendar' in (l.brings ?? []) %}<input type="hidden" name="include_calendar" value="1">{% endif %}{% if 'notes' in (l.brings ?? []) %}<input type="hidden" name="include_notes" value="1">{% endif %}<button class="btn-primary" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</button></form>
+            <form method="post" action="{{ at }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}"><input type="hidden" name="source" value="{{ l.source }}">{% if l.source_mailbox %}<input type="hidden" name="shared" value="1"><input type="hidden" name="source_mailbox" value="{{ l.source_mailbox }}">{% endif %}{% if l.include_archive %}<input type="hidden" name="include_archive" value="1">{% endif %}{% if 'contacts' in (l.brings ?? []) %}<input type="hidden" name="include_contacts" value="1">{% endif %}{% if 'calendar' in (l.brings ?? []) %}<input type="hidden" name="include_calendar" value="1">{% endif %}{% if 'notes' in (l.brings ?? []) %}<input type="hidden" name="include_notes" value="1">{% endif %}<button class="btn-primary" data-action="catch-up">{{ l.state == 'finished' ? 'Catch up' : 'Start again' }}</button></form>
           {% endif %}
-          <p class="muted mt-1 text-xs">Brings over only what is new since{% if 'contacts' in (l.brings ?? []) %}, the contacts included{% endif %}{% if 'calendar' in (l.brings ?? []) %}, the calendars included{% endif %}{% if 'notes' in (l.brings ?? []) %}, the notes included{% endif %}{% if l.include_archive %}, the Online Archive included (to leave it out, start below without it){% endif %}{% if l.source == 'imap' %}: enter the password again, it was dropped when the import ended{% else %}: sign in again with a new code, as the same account{% endif %}.</p>
+          <p class="muted mt-1 text-xs">Brings over only what is new since{% if 'contacts' in (l.brings ?? []) %}, the contacts included{% endif %}{% if 'calendar' in (l.brings ?? []) %}, the calendars included{% endif %}{% if 'notes' in (l.brings ?? []) %}, the notes included{% endif %}{% if l.include_archive %}, the Online Archive included (to leave it out, start below without it){% endif %}{% if l.source == 'imap' %}: enter the password again, it was dropped when the import ended{% elseif l.source_mailbox %}: sign in again with a new code, as a person with full access to the shared mailbox{% else %}: sign in again with a new code, as the same account{% endif %}.</p>
         </div>
       {% endif %}
     </div></div>
@@ -148,6 +148,19 @@
             <p class="muted mt-1 text-xs">Exchange moves mail older than two years to the Online Archive by default. Microsoft offers the archive only as a preview, and it needs an administrator to grant one more permission (User.Read.All), so it is optional: the main mailbox comes over either way.</p>
           </div>
           <button class="btn-primary">Start with Microsoft 365</button>
+        </form>
+        <form method="post" action="{{ at }}" class="mt-6 border-t pt-4" data-validate data-shared-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <input type="hidden" name="source" value="microsoft_365"><input type="hidden" name="shared" value="1">
+          <h3 class="font-medium">Or a shared mailbox</h3>
+          <p class="muted mt-1 text-xs">A person with full access to it signs in instead. Only the mail comes over: no contacts, calendar, notes or Online Archive. The sign-in also asks for Mail.Read.Shared, which the Microsoft 365 app needs under Import sources.</p>
+          <div class="mt-3 mb-3" data-field>
+            <label for="f-source_mailbox">Address of the shared mailbox</label>
+            <input id="f-source_mailbox" name="source_mailbox" type="email" required maxlength="254" autocomplete="off" spellcheck="false" placeholder="support@example.com" value="{{ form.source_mailbox ?? '' }}" {% if errors.source_mailbox is defined %}aria-invalid="true" aria-describedby="e-source_mailbox"{% endif %}>
+            <p class="field-error" id="e-source_mailbox" data-error-for="source_mailbox" {% if errors.source_mailbox is not defined %}hidden{% endif %}>{{ errors.source_mailbox ?? '' }}</p>
+            <p class="muted mt-1 text-xs">Its main address in Microsoft 365, not an alias, and the same one each time you import.</p>
+          </div>
+          <button class="btn-secondary">Start with the shared mailbox</button>
         </form>
       </div></div>
 
@@ -203,7 +216,7 @@
         {% for i in imports %}
           <tr class="max-sm:block max-sm:border-b" data-row="{{ i.id }}">
             <td class="whitespace-nowrap max-sm:block">{{ i.created_at|when }}<br><span class="muted text-xs">by {{ i.created_by }}</span></td>
-            <td class="max-sm:block"><span class="sm:hidden muted">From </span>{{ source_labels[i.source] ?? i.source }}{% if i.source_account %}<br><span class="muted text-xs break-all">{{ i.source_account }}</span>{% endif %}</td>
+            <td class="max-sm:block"><span class="sm:hidden muted">From </span>{{ source_labels[i.source] ?? i.source }}{% if i.source_mailbox %}<br><span class="muted text-xs break-all" data-row-source-mailbox>shared mailbox {{ i.source_mailbox }}</span>{% endif %}{% if i.source_account %}<br><span class="muted text-xs break-all">{{ i.source_account }}</span>{% endif %}</td>
             <td class="max-sm:block">{{ ui.badge(i.state, state_labels[i.state] ?? i.state) }}{% if i.state_reason and i.state_reason != 'by_person' %}<br><span class="muted text-xs">{{ i.reason_text }}</span>{% endif %}</td>
             <td class="whitespace-nowrap max-sm:block"><span class="sm:hidden muted">Messages </span>{{ i.progress.messages|number_format }} <span class="muted text-xs">({{ i.progress.bytes|bytes }})</span>{% if i.include_archive %}<br><span class="muted text-xs" data-row-archive>{{ i.progress.archive_messages|number_format }} from the Online Archive</span>{% endif %}{% if i.progress.contacts ?? null %}<br><span class="muted text-xs" data-row-contacts>{{ i.progress.contacts.imported|number_format }} {{ i.progress.contacts.imported == 1 ? 'contact' : 'contacts' }}</span>{% endif %}{% if i.progress.calendar ?? null %}<br><span class="muted text-xs" data-row-calendar>{{ i.progress.calendar.imported|number_format }} {{ i.progress.calendar.imported == 1 ? 'event' : 'events' }}</span>{% endif %}{% if i.progress.notes ?? null %}<br><span class="muted text-xs" data-row-notes>{{ i.progress.notes.imported|number_format }} {{ i.progress.notes.imported == 1 ? 'note' : 'notes' }}</span>{% endif %}</td>
             <td class="max-sm:block"><span class="sm:hidden muted">Errors </span>{{ i.progress.errors|number_format }}</td>

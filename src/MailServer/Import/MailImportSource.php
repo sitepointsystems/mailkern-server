@@ -27,14 +27,16 @@ interface MailImportSource
      * import that reads the Online Archive too (#1117): it asks the permission that finds the archive as well.
      * $contacts is one for an import that brings the contacts too (#1147): it asks Contacts.Read as well. $calendar is
      * one for an import that brings the calendars too (#1697): it asks Calendars.Read as well. $notes is
-     * the same for Outlook's sticky notes and ShortNotes.Read. Throws MailImportRefused when the source refuses to start one.
+     * the same for Outlook's sticky notes and ShortNotes.Read. $mailbox is the address of the shared mailbox an import
+     * reads instead of the person's own (#1855): it asks Mail.Read.Shared as well. Throws MailImportRefused when the
+     * source refuses to start one.
      */
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false): MailImportSignIn;
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false, ?string $mailbox = null): MailImportSignIn;
 
     /**
-     * Whether the person approved the sign-in started with $handle, $app, $archive, $contacts, $calendar and $notes: null while
+     * Whether the person approved the sign-in started with $handle, $app, $archive, $contacts, $calendar, $notes and $mailbox: null while
      * they have not yet, the grant when they have. Throws MailImportRefused when they declined, the code expired, an administrator has to
      * consent first (admin_consent_required), or the source refuses it otherwise.
      */
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false): ?MailImportGrant;
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false, ?string $mailbox = null): ?MailImportGrant;
 }

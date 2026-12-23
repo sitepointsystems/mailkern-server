@@ -218,6 +218,28 @@ func TestImportQueueAndToken(t *testing.T) {
 			t.Errorf("brings %s: %+v %v", brings, got, err)
 		}
 	}
+	// a shared mailbox (#1855): from Microsoft 365 and with the mail alone; anything else is no queue
+	for _, c := range []struct{ rest, want string }{
+		{`"microsoft_365","account":null`, ""},
+		{`"microsoft_365","account":null,"shared_mailbox":null`, ""},
+		{`"microsoft_365","account":"person@example.com","shared_mailbox":"support@example.com"`, "support@example.com"},
+		{`"microsoft_365","account":null,"shared_mailbox":"support@example.com","brings":["mail"]`, "support@example.com"},
+		{`"microsoft_365","account":null,"shared_mailbox":""`, "refused"},
+		{`"microsoft_365","account":null,"shared_mailbox":"not an address"`, "refused"},
+		{`"microsoft_365","account":null,"shared_mailbox":"support@example.com","brings":["mail","contacts"]`, "refused"},
+		{`"microsoft_365","account":null,"shared_mailbox":"support@example.com","brings":["mail","archive"]`, "refused"},
+		{`"imap","account":"imap.example.com/person","shared_mailbox":"support@example.com"`, "refused"},
+	} {
+		queue = `{"imports":[{"id":"` + importID + `","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","source":` + c.rest + `}]}`
+		got, err := q.Runnable(ctx)
+		if c.want == "refused" {
+			if err == nil {
+				t.Errorf("%s was taken: %+v", c.rest, got)
+			}
+		} else if err != nil || len(got) != 1 || got[0].SharedMailbox != c.want {
+			t.Errorf("%s: %+v %v", c.rest, got, err)
+		}
+	}
 	// the Online Archive (#1116): only when asked, with the contacts or without
 	for brings, archive := range map[string]bool{`null`: false, `["mail","contacts"]`: false, `["mail","archive"]`: true, `["archive","mail","contacts"]`: true} {
 		queue = `{"imports":[{"id":"` + importID + `","source":"microsoft_365","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","account":null,"brings":` + brings + `}]}`

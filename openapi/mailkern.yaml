@@ -7722,7 +7722,7 @@ components:
     MailboxImport:
       type: object
       additionalProperties: false
-      required: [id, object, mailbox_id, source, state, state_reason, sign_in, source_account, include_archive, brings, token_held, progress, last_error, version, created_at, created_by, updated_at, signed_in_at, ended_at]
+      required: [id, object, mailbox_id, source, state, state_reason, sign_in, source_account, source_mailbox, include_archive, brings, token_held, progress, last_error, version, created_at, created_by, updated_at, signed_in_at, ended_at]
       properties:
         id: { type: string, pattern: "^mim_[0-9A-Z]{26}$" }
         object: { const: mailbox_import }
@@ -7745,7 +7745,8 @@ components:
             is not valid for its name), tls_unavailable (no TLS on the port) and address_refused (the host is not on
             the internet); from Microsoft 365 also admin_consent_required (Microsoft asks an administrator of the
             organisation to consent to the app's permissions first, which the Online Archive's User.Read.All always
-            needs, #1117). Null otherwise.
+            needs, #1117) and mailbox_refused (the shared mailbox does not open for the person who signed in: they
+            have no full access to it, or there is none with that address, #1855). Null otherwise.
         sign_in:
           type: [object, "null"]
           description: While it waits for its sign-in; null otherwise
@@ -7756,6 +7757,7 @@ components:
             verification_uri: { type: string, description: "Where they enter it" }
             expires_at: { $ref: "#/components/schemas/Timestamp" }
         source_account: { type: [string, "null"], description: "The source account it reads, as the source names it (over IMAP <host>[:<port>]/<user name>); null until signed in" }
+        source_mailbox: { type: [string, "null"], description: "#1855: the address of the shared mailbox a Microsoft 365 import reads, with source_account the person who signed in; null when it reads that person's own mailbox, and for every other source" }
         include_archive: { type: boolean, description: "#1117: a Microsoft 365 import that reads the Online Archive too (a Microsoft preview); false for every other" }
         brings:
           type: array
@@ -8181,6 +8183,16 @@ components:
             The kinds are fixed for the import: its token is refreshed with the permissions it was signed in with, so
             bringing another kind later is a new import with a new sign-in, and nothing comes twice. Left out: the
             mail only, as before.
+        source_mailbox:
+          type: string
+          maxLength: 254
+          description: |
+            #1855, only with source microsoft_365 (422 not_allowed otherwise): the address of a shared mailbox to read
+            instead of the own mailbox of the person who signs in. Use its main address (its user name in Microsoft
+            365), and the same one each time: what came over is remembered by it. A person with full access to it signs
+            in, and the sign-in asks Mail.Read.Shared as well (delegated, no administrator's consent), which the app
+            registration needs. It brings the mail only: 422 mail_only with include_archive or with more in brings.
+            Without access the import fails with mailbox_refused. Left out: the person's own mailbox, as before.
         imap:
           type: object
           additionalProperties: false

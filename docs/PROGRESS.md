@@ -4,6 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-23
 
+**Import from a Microsoft 365 shared mailbox** (this pull request, work item #1855, slice 3 of the plan #1852; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox in the Microsoft 365 import").
+- **On the import page:** type the shared mailbox's address, then a person with full access to it signs in. Folders and messages come over; contacts, calendars, notes and the Online Archive do not (the owner's choice).
+- **Catch up** brings only new mail. Without access the import ends and says so.
+- **Migration 0070** adds one column, `source_mailbox`, with a rollback. **Deploy `mk-mail` first or together with the control plane.**
+- **For the owner:** the app in Microsoft Entra needs the delegated permission `Mail.Read.Shared`.
+- **Tested with the fake Microsoft 365.** Not yet run against a real shared mailbox.
+
 **Mailkern as a provider in Add account: the server's side** (this pull request, work item #1840, slice S1 of its plan; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
 - **The preset `mailkern`,** first in the list and without servers: a linked account needs only the address and the password. The servers are this installation's own for a domain it serves, else the domain's autoconfig, then its SRV records.
 - **`LinkedAccount/lookup`** answers the servers before the password is sent, for the form of slice S2.
