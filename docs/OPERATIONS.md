@@ -493,6 +493,23 @@ All of them are optional: a missing one does not make the domain incomplete, and
 - **Automatic setup.** The SRV records the mail domain page suggests once `MAILSERVER_CLIENT_HOST` is set name the standard ports (465 and 993). Do not publish them for a host that uses the other ports.
 - **Sending** goes through the tenant's own sending (SES), as from the API: submission on 1587 or 1465 does not deliver directly to other servers.
 
+## Build the mail server with an extension
+
+An extension is compiled into `mk-mail` ([ARCHITECTURE.md](ARCHITECTURE.md), "How to add an extension"), so a deployment that wants one builds `mk-mail` from the extension's own repository (#1815). Two settings do it, and nothing else in the compose file changes: the same ports, volume, hardening and environment.
+
+| Variable | Secret | Value |
+|---|---|---|
+| `MK_MAIL_BUILD_CONTEXT` | | the extension's repository with a branch or tag, `https://github.com/<owner>/<repository>.git#main`. Empty: the core, from `./mailserver` |
+| `MK_MAIL_BUILD_TOKEN` | secret | only for a private repository: a token that can read the contents of that one repository. Empty: none |
+
+- **What the repository must have:** a `Dockerfile` at its top with a stage named `runtime`, made like `mailserver/Dockerfile`. It gets the core as the build context `core`: `COPY --from=core . /core/`.
+- **Which core is built in:** the `mailserver` folder of the commit being deployed, so `mk-mail` and the control plane are always from the same release, whatever tag the extension's `go.mod` names. Test the extension against a release before deploying it.
+- **The token** is a build secret under the name `GIT_AUTH_TOKEN`, which BuildKit uses to fetch the repository. It is not a build argument and is not in the image or its history. When it expires, the next deploy fails while building and the running containers are not replaced by that build.
+- **Docker Compose 2.17 or newer** on the host that builds.
+- **A new commit in the extension's repository does not deploy by itself.** Deploy the application again.
+- **Check:** ask a path the extension serves, on the JMAP listener's loopback port. The core answers 404 there.
+- **Undo:** empty `MK_MAIL_BUILD_CONTEXT` and deploy. The store is the same for both.
+
 ## Serve the web client
 
 The web client (the `sitepointsystems/mailkern-client` repository) is a set of static files. Mailkern serves them from the `webmail` service of `docker-compose.yml` (work item #688): nginx on plain HTTP port 8080, for the proxy that ends TLS for the mail host. The proxy sends the mail host's `/jmap/` and `/.well-known/jmap` to mk-mail, as in step 7 above, and **everything else of the mail host to `webmail`**. The client and JMAP then share one origin (`https://<mail host>`). That is what the browser sign-in (#687) needs: its cookie is `__Host-`, `SameSite=Strict`, and it is sent only to the origin that set it. There is no cross-origin traffic and no CORS.

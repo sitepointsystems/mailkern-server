@@ -7,8 +7,14 @@ Short and true. Updated by every pull request.
 **The release to `main` is ready and waits** (PR 43, work item #1815). No other pull request opens before it is in.
 - **Tests on its commit, `91a6b67`:** PHP 1909, Go 2074 and the image check pass. `TestCrashDuringDelivery` failed once in three full Go runs because the machine was done before the test's kill came; the test's timing is work item #1823.
 - **Waiting for:** a dump of the production database, taken before the merge because a push to `main` deploys, and a look that production's `mk-mail` is idle, because one deploy starts the control plane before it.
-- **Open question for the owner:** a small change to `docker-compose.yml`, so that production can build `mk-mail` from another repository that adds an extension.
+- **After it, in its own pull request:** the build setting below.
 - **Next:** the merge request, the checks after the deploy, the tag `mailserver/v0.3.0`, then #1823.
+
+**The mail server can be built from an extension's repository** (this pull request, work item #1815; [OPERATIONS.md](OPERATIONS.md), "Build the mail server with an extension").
+- **Two settings,** both empty by default: `MK_MAIL_BUILD_CONTEXT` names the repository, `MK_MAIL_BUILD_TOKEN` (a secret) reads a private one. Empty, `mk-mail` is built from the core as before.
+- **The core built in is the deployed commit's,** so `mk-mail` and the control plane are from the same release.
+- **Tried** with `docker compose build` against a local Git server that wants a token: the right token builds, a wrong one stops the build, and the token is not in the image, its history or the build log. Not yet tried in Coolify.
+- **No port, route, volume or migration changes.**
 
 ## Status, 2026-12-22
 
