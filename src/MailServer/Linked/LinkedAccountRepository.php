@@ -9,6 +9,7 @@ namespace Mailkern\MailServer\Linked;
 
 use Mailkern\Db\Connection;
 use Mailkern\Db\Page;
+use Mailkern\MailServer\ClientSetup\ClientServers;
 
 /**
  * The rows of linked_accounts (work item #1031). Reads never select the sealed password, only whether one is held;
@@ -23,7 +24,8 @@ final class LinkedAccountRepository
         . ' l.oauth_scopes, l.calendar_enabled, l.calendar_state, l.calendar_state_reason'
         . ' FROM linked_accounts l JOIN mailboxes m ON m.id = l.mailbox_id';
 
-    public function __construct(private readonly Connection $db)
+    /** @param ?ClientServers $servers this installation's own servers, which an account on it reads its mail from (#1840) */
+    public function __construct(private readonly Connection $db, private readonly ?ClientServers $servers = null)
     {
     }
 
@@ -36,14 +38,14 @@ final class LinkedAccountRepository
     public function find(int $mailboxId, string $publicId): ?LinkedAccount
     {
         $row = $this->db->row('SELECT ' . self::COLUMNS . ' WHERE l.mailbox_id = ? AND l.public_id = ?', [$mailboxId, $publicId]);
-        return $row === null ? null : LinkedAccount::fromRow($row);
+        return $row === null ? null : LinkedAccount::fromRow($row, $this->servers);
     }
 
     /** The account by its public id, whatever its mailbox: for the mail server's pull (#1032). */
     public function findByPublicId(string $publicId): ?LinkedAccount
     {
         $row = $this->db->row('SELECT ' . self::COLUMNS . ' WHERE l.public_id = ?', [$publicId]);
-        return $row === null ? null : LinkedAccount::fromRow($row);
+        return $row === null ? null : LinkedAccount::fromRow($row, $this->servers);
     }
 
     /** The account, its row locked for the rest of the transaction. */
@@ -51,7 +53,7 @@ final class LinkedAccountRepository
     {
         $this->db->row('SELECT id FROM linked_accounts WHERE id = ? FOR UPDATE', [$id]);
         $row = $this->db->row('SELECT ' . self::COLUMNS . ' WHERE l.id = ?', [$id]);
-        return $row === null ? null : LinkedAccount::fromRow($row);
+        return $row === null ? null : LinkedAccount::fromRow($row, $this->servers);
     }
 
     /**
@@ -73,7 +75,7 @@ final class LinkedAccountRepository
             array_pop($rows);
             $next = (string) $rows[count($rows) - 1]['public_id'];
         }
-        return new Page(array_map(static fn (array $r): LinkedAccount => LinkedAccount::fromRow($r), $rows), $next);
+        return new Page(array_map(fn (array $r): LinkedAccount => LinkedAccount::fromRow($r, $this->servers), $rows), $next);
     }
 
     public function countFor(int $mailboxId): int

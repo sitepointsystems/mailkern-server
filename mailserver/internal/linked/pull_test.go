@@ -320,6 +320,23 @@ func TestAPausedOrChangedAccountStopsItsWorker(t *testing.T) {
 	if second == nil || second == first {
 		t.Error("the worker of a changed account did not start again")
 	}
+	// #1840: an account on this installation follows a changed port without a new version, and keeps its ledger
+	ctl.mu.Lock()
+	ctl.accounts[0].Here = true
+	was := Origin(ctl.accounts[0])
+	ctl.accounts[0].IMAP.Port = 1993
+	now := Origin(ctl.accounts[0])
+	ctl.mu.Unlock()
+	if was != now {
+		t.Errorf("another port is another ledger: %q, %q", was, now)
+	}
+	p.Tick(ctx)
+	p.mu.Lock()
+	third := p.workers[linkedID]
+	p.mu.Unlock()
+	if third == nil || third == second {
+		t.Error("the worker did not follow the changed port")
+	}
 	// paused by a person: no worker
 	ctl.mu.Lock()
 	ctl.accounts[0].Active = false

@@ -12,6 +12,7 @@ use Mailkern\Db\Connection;
 use Mailkern\Kernel\Clock;
 use Mailkern\Kernel\Failure;
 use Mailkern\Kernel\Logger;
+use Mailkern\MailServer\ClientSetup\ClientServers;
 use Mailkern\Shared\RateLimit\RateLimiter;
 use Mailkern\Tenancy\Actor;
 
@@ -61,6 +62,8 @@ final class LinkedAccountPull
         private readonly Logger $log,
         private readonly RateLimiter $limiter,
         private readonly Clock $clock,
+        /** This installation's own servers, for the accounts on it (#1840); null while it names no client host. */
+        private readonly ?ClientServers $servers = null,
     ) {
     }
 
@@ -74,22 +77,37 @@ final class LinkedAccountPull
             . " WHERE m.deleted_at IS NULL AND t.deleted_at IS NULL AND m.kind = 'user' AND t.mail_store_id IS NOT NULL AND m.store_id IS NOT NULL"
             . ' ORDER BY l.id LIMIT ' . self::MAX_LISTED,
         );
-        return array_map(static fn (array $r): array => [
+        return array_map($this->entry(...), $rows);
+    }
+
+    /**
+     * An account on this installation (#1840) is listed with the servers of now and `here`, so mk-mail follows a
+     * changed host or port and keeps its ledger. `here` is left out for every other account. While the installation
+     * names no client host there is nothing to connect to: it is listed as paused, and its copy is still served.
+     *
+     * @param array<string, mixed> $r
+     * @return array<string, mixed>
+     */
+    private function entry(array $r): array
+    {
+        $here = LinkedServers::isHere($r) ? LinkedServers::ofHere($this->servers) : null;
+        $active = $r['state'] === LinkedAccount::ACTIVE && $r['mailbox_state'] === 'active' && ($here === null || $this->servers !== null);
+        return [
             'id' => (string) $r['public_id'],
             'tenant_store_id' => (string) $r['mail_store_id'],
             'mailbox_store_id' => (string) $r['mailbox_store_id'],
             'store_id' => (string) $r['store_id'],
             'address' => (string) $r['address'],
-            'imap' => ['host' => (string) $r['imap_host'], 'port' => (int) $r['imap_port']],
-            'smtp' => ['host' => (string) $r['smtp_host'], 'port' => (int) $r['smtp_port'], 'security' => (string) $r['smtp_security']],
+            'imap' => $here->imap ?? ['host' => (string) $r['imap_host'], 'port' => (int) $r['imap_port']],
+            'smtp' => $here->smtp ?? ['host' => (string) $r['smtp_host'], 'port' => (int) $r['smtp_port'], 'security' => (string) $r['smtp_security']],
             'display_name' => $r['display_name'] === null ? null : (string) $r['display_name'],
             'username' => (string) $r['username'],
             'auth' => (string) $r['auth'],
             'history_months' => $r['history_months'] === null ? null : (int) $r['history_months'],
-            'state' => $r['state'] === LinkedAccount::ACTIVE && $r['mailbox_state'] === 'active' ? LinkedAccount::ACTIVE : LinkedAccount::PAUSED,
+            'state' => $active ? LinkedAccount::ACTIVE : LinkedAccount::PAUSED,
             'version' => (int) $r['version'],
             'quota' => self::allowance($r['quota_bytes'] === null ? 0 : (int) $r['quota_bytes'], $r['quota_messages'] === null ? 0 : (int) $r['quota_messages']),
-        ], $rows);
+        ] + ($here === null ? [] : ['here' => true]);
     }
 
     /**

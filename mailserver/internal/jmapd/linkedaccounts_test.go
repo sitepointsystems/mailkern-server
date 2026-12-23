@@ -202,7 +202,7 @@ func TestLinkedAccountMethodsAreTheOwnAccountsOnly(t *testing.T) {
 		t.Fatalf("%v", r)
 	}
 	// #1036: the Google sign-in's methods are handed on the same way
-	for _, method := range []string{"LinkedAccount/signIn", "LinkedAccount/signInStatus"} {
+	for _, method := range []string{"LinkedAccount/lookup", "LinkedAccount/signIn", "LinkedAccount/signInStatus"} {
 		_, v = ts.api(t, linkedRequest(`["`+method+`",{"accountId":"`+own+`","signInId":"lsi_x"},"0"]`))
 		if r := responses(t, v); r[0][0] != method {
 			t.Fatalf("%s: %v", method, r)

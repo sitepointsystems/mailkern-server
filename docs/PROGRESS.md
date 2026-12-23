@@ -4,6 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-23
 
+**Mailkern as a provider in Add account: the server's side** (this pull request, work item #1840, slice S1 of its plan; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
+- **The preset `mailkern`,** first in the list and without servers: a linked account needs only the address and the password. The servers are this installation's own for a domain it serves, else the domain's autoconfig, then its SRV records.
+- **`LinkedAccount/lookup`** answers the servers before the password is sent, for the form of slice S2.
+- **An account on this installation follows it:** no copy of the servers is kept, and a changed host or port copies no mail a second time.
+- **Refused:** a lookup that points at a private address. A mailbox that does not exist is answered as a wrong password.
+- **Tested with fakes** for DNS, HTTPS and the login. Not yet tried against a real installation, and the add screen is S2 (mailkern-client).
+- **No migration, no new setting. Deploy `mk-mail` before the control plane:** an older one refuses the pull list once an account on this installation is in it.
+
 **The release to `main` is merged and answers in production** (PR 43, work item #1815, migrations 0060 to 0069).
 - **Tests on its commit, `91a6b67`:** PHP 1909, Go 2074 and the image check pass. `TestCrashDuringDelivery` failed in one of the full Go runs because the machine was done before the test's kill came; the test's timing is work item #1823.
 - **Seen from outside after the deploy:** `/healthz` and `/sign-in` 200, `/v1/tenants` 401 without a key, and this release's new API paths are there. The containers, their ports and the proxy's labels are checked on the host.

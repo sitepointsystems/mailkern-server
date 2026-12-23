@@ -78,12 +78,12 @@ func (c *Client) LinkedCapability(ctx context.Context) (json.RawMessage, error) 
 	return json.RawMessage(answer), nil
 }
 
-// LinkedCall hands one call (LinkedAccount/get, /set, /check, and #1036's /signIn and /signInStatus) of the mailbox
-// that signed in to the control plane: address and mb are the login's. A mailbox that may not link accounts is
+// LinkedCall hands one call (LinkedAccount/get, /set, /check, #1840's /lookup, and #1036's /signIn and
+// /signInStatus) of the mailbox that signed in to the control plane: address and mb are the login's. A mailbox that may not link accounts is
 // *Refused; anything not in the contract's form is ErrUnavailable.
 func (c *Client) LinkedCall(ctx context.Context, address string, mb store.Mailbox, method string, args json.RawMessage) (LinkedAnswer, error) {
 	switch method {
-	case "LinkedAccount/get", "LinkedAccount/set", "LinkedAccount/check", "LinkedAccount/signIn", "LinkedAccount/signInStatus":
+	case "LinkedAccount/get", "LinkedAccount/set", "LinkedAccount/check", "LinkedAccount/lookup", "LinkedAccount/signIn", "LinkedAccount/signInStatus":
 	default:
 		return LinkedAnswer{}, errors.New("controlplane: not a linked accounts method")
 	}
