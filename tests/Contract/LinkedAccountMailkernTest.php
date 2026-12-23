@@ -41,6 +41,7 @@ final class LinkedAccountMailkernTest extends AppTestCase
     private FakeDomainConnectHttp $http;
     private OpenApi $spec;
     private Mailbox $mailbox;
+    private Mailbox $two;
 
     protected function setUp(): void
     {
@@ -54,6 +55,7 @@ final class LinkedAccountMailkernTest extends AppTestCase
         $directory = $this->services->mailDirectory();
         $directory->addDomain($tenant, 'mail.example.com', Actor::system());
         $this->mailbox = $directory->addMailbox($tenant, 'one@mail.example.com', 'mailkern-mailbox-password', Actor::system(), 5_000_000, null, ['imap', 'smtp', 'jmap']);
+        $this->two = $directory->addMailbox($tenant, self::HERE, self::LINKED_PASSWORD, Actor::system(), 5_000_000, null, ['imap', 'smtp', 'jmap']);
     }
 
     /** The installation with these client servers, over the same database. */
@@ -192,6 +194,89 @@ final class LinkedAccountMailkernTest extends AppTestCase
         $lookup = fn (string $address): mixed => $this->jmap('LinkedAccount/lookup', ['address' => $address])['response']['servers'];
         self::assertSame($lookup(self::HERE), $lookup('nobody@mail.example.com'));
         self::assertSame([], $this->row());
+    }
+
+    /**
+     * #1850: the mail server connects to itself from one address, and closes it to everyone after a few wrong logins. So
+     * the control plane answers a wrong login at its own host, and the mail server is not asked.
+     */
+    public function testAWrongLoginHereNeverReachesTheMailServer(): void
+    {
+        $this->takes(self::HERE, 'mail.mailkern.example:1993', 'mail.mailkern.example:1465');
+        $check = fn (array $account): array => $this->jmap('LinkedAccount/check', ['account' => $account + ['password' => 'not-the-password']])['response']['check'];
+        $wrong = $check(['address' => self::HERE, 'preset' => 'mailkern']);
+        self::assertSame([false, 'sign_in_refused', 'sign_in_refused'], [$wrong['ok'], $wrong['imap']['reason'], $wrong['smtp']['reason']]);
+        self::assertSame($wrong, $check(['address' => 'nobody@mail.example.com', 'preset' => 'mailkern']), 'a mailbox that does not exist');
+        $this->link(self::HERE, 'not-the-password');
+
+        // its host typed by hand, for both servers or for one of them, and another user name
+        $own = ['host' => 'mail.mailkern.example', 'port' => 1993, 'allowAnyPort' => true];
+        $ownSmtp = ['host' => 'MAIL.mailkern.example'];
+        foreach ([[$own, $ownSmtp], [$own, ['host' => 'smtp.example.net']], [['host' => 'imap.example.net'], $ownSmtp]] as [$imap, $smtp]) {
+            foreach ([['address' => self::HERE], ['address' => 'person@example.net', 'username' => self::HERE]] as $who) {
+                $told = $check($who + ['imap' => $imap, 'smtp' => $smtp]);
+                self::assertFalse($told['ok']);
+                self::assertSame(isset($imap['port']) ? 'check_failed' : 'sign_in_refused', $told['imap']['reason'], 'a typed port that is not a usual one is told as little as before');
+            }
+        }
+        self::assertSame([], $this->check->asked, 'the mail server was asked to try a wrong login at itself');
+        self::assertSame(9, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'mailbox.linked_account_tested'"), 'each is audited as before');
+
+        // a right one is tested by the mail server as before, and so is any login elsewhere
+        $this->services->useOutboundProbeLimits(1000, 1000, 1000);
+        self::assertTrue($check(['address' => self::HERE, 'preset' => 'mailkern', 'password' => self::LINKED_PASSWORD])['ok']);
+        $check(['address' => 'person@example.net', 'imap' => ['host' => 'imap.example.net'], 'smtp' => ['host' => 'smtp.example.net']]);
+        self::assertCount(2, $this->check->asked);
+    }
+
+    /**
+     * #1850: whoever the mail server lets in still gets in: an app password too, and a right password that may not log
+     * in now is still the mail server's to answer, as it closes no address.
+     */
+    public function testARightLoginHereIsStillTheMailServersToAnswer(): void
+    {
+        $this->services->useOutboundProbeLimits(1000, 1000, 1000);
+        $check = fn (string $password): array => $this->jmap('LinkedAccount/check', ['account' => ['address' => self::HERE, 'preset' => 'mailkern', 'password' => $password]])['response']['check'];
+        $app = $this->services->mailboxAppPasswordService()->create(Actor::system(), $this->two->tenantPublicId, $this->two->publicId, ['name' => 'Phone'])['password'];
+        $this->takes(self::HERE, 'mail.mailkern.example:1993', 'mail.mailkern.example:1465');
+        $check($app);
+        self::assertCount(1, $this->check->asked, 'an app password');
+
+        // with an app password in place a wrong one is answered as for any other mailbox
+        $wrong = $check(substr($app, 0, 4) . strrev(substr($app, 4)));
+        self::assertSame($wrong, $check('not-the-password'));
+        self::assertSame('sign_in_refused', $wrong['imap']['reason']);
+        self::assertCount(1, $this->check->asked);
+
+        $this->db->execute("UPDATE mailboxes SET protocols = 'imap' WHERE id = ?", [$this->two->id]);
+        $check(self::LINKED_PASSWORD);
+        $this->db->execute("UPDATE mailboxes SET protocols = 'smtp' WHERE id = ?", [$this->two->id]);
+        $check(self::LINKED_PASSWORD);
+        self::assertCount(3, $this->check->asked, 'a mailbox that may use only one of the two');
+    }
+
+    /** #1850: a wrong login of a mailbox's own person still counts as one of its tries, before its password is looked at. */
+    public function testAWrongLoginHereIsStillLimited(): void
+    {
+        $this->services->useOutboundProbeLimits(100, 100, 2);
+        $type = fn (): string => $this->link(self::HERE, 'not-the-password')['notCreated']['new']['type'];
+        self::assertSame(['signInRefused', 'signInRefused', 'rateLimit'], [$type(), $type(), $type()]);
+        self::assertSame('rateLimit', $this->link(self::HERE)['notCreated']['new']['type'], 'over the limit a right password is not told from a wrong one');
+    }
+
+    /** #1850: the pull too: a kept password that no longer works here pauses the account, without a login. */
+    public function testAChangedPasswordHerePausesTheAccountBeforeTheMailServerTriesIt(): void
+    {
+        $this->takes(self::HERE, 'mail.mailkern.example:1993', 'mail.mailkern.example:1465');
+        $id = $this->link(self::HERE)['created']['new']['id'];
+        $secret = fn (): Response => $this->internal('POST', "/internal/v1/linked-accounts/$id/secret", '{}');
+        self::assertSame(['password' => self::LINKED_PASSWORD], $secret()->data());
+
+        $this->db->execute('UPDATE mailboxes SET password_hash = ? WHERE id = ?', [password_hash('another-password-now', PASSWORD_ARGON2ID), $this->two->id]);
+        self::assertSame([404, 'no_secret'], [$secret()->status, $secret()->data()['code'] ?? null]);
+        $account = $this->jmap('LinkedAccount/get', ['ids' => [$id]])['response']['list'][0];
+        self::assertSame(['paused', 'sign_in_refused'], [$account['state'], $account['stateReason']]);
+        self::assertSame(1, (int) $this->db->value("SELECT COUNT(*) FROM audit_events WHERE action = 'mailbox.linked_account_paused'"));
     }
 
     public function testAnotherInstallationIsFoundByAutoconfig(): void

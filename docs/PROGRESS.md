@@ -11,6 +11,14 @@ Short and true. Updated by every pull request.
 - **For the owner:** the app in Microsoft Entra needs the delegated permission `Mail.Read.Shared`.
 - **Tested with the fake Microsoft 365.** Not yet run against a real shared mailbox.
 
+**One person's wrong passwords no longer pause other people's linked accounts** (this pull request, work item #1850; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
+- **The fault:** `mk-mail` signs in to a linked account on this installation from its own address, and its servers close an address after a few wrong logins (5 on SMTP, 10 on IMAP). A person who typed wrong passwords in Add account closed it for everyone's linked accounts here, and each was paused as if its own password was wrong.
+- **Now:** the control plane answers a wrong login at our own host itself, for the preset and for a host typed by hand, and `mk-mail` never tries it. A kept password that no longer works here pauses its own account the same way.
+- **Also:** an IMAP server that says it takes no login now is tried again later. It used to pause the account, at any provider, and to end an import.
+- **As before:** each try is counted before its password is looked at, within the same limits; app passwords still work; a mailbox that does not exist is answered as a wrong password.
+- **For the release notes:** this goes out in the same production release as #1840, never after it, because Mailkern as the first provider makes the fault easier to reach.
+- **No migration, no new setting. Deploy in either order.**
+
 **Mailkern as a provider in Add account: the server's side** (this pull request, work item #1840, slice S1 of its plan; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
 - **The preset `mailkern`,** first in the list and without servers: a linked account needs only the address and the password. The servers are this installation's own for a domain it serves, else the domain's autoconfig, then its SRV records.
 - **`LinkedAccount/lookup`** answers the servers before the password is sent, for the form of slice S2.

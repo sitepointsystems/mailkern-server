@@ -6,6 +6,7 @@ package linked
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -286,6 +287,45 @@ func TestARefusedSignInPausesTheAccountNeverASilentStop(t *testing.T) {
 	}
 	if got := p.Of(ownerMB); len(got) != 1 || got[0].Active {
 		t.Errorf("the paused account: %v", got)
+	}
+	cancel()
+	p.Wait()
+}
+
+// #1850: a server that takes no logins for now (ours, after too many wrong ones from one address: NO [UNAVAILABLE])
+// has not refused this one. The linked accounts at it wait and go on by themselves; before, whoever typed a few wrong
+// passwords in Add account paused everyone's.
+func TestWrongPasswordsOfAnotherDoNotPauseTheAccount(t *testing.T) {
+	t.Parallel()
+	other := newOtherServer(t)
+	target, err := store.New(t.TempDir(), quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed := linkedAccount().IMAP
+	typed.Password = wrongPwd
+	for i := range imapd.DefaultConfig(host).AuthFailuresPerSource {
+		if err := imap.Check(context.Background(), typed, other.opts); imap.Reason(err) != imap.ReasonSignInRefused {
+			t.Fatalf("wrong password %d: %v", i+1, err)
+		}
+	}
+	typed.Password = pass
+	if err := imap.Check(context.Background(), typed, other.opts); !errors.Is(err, imap.ErrUnavailable) {
+		t.Errorf("the right password at a server that takes no logins now: %v, want ErrUnavailable", err)
+	}
+
+	ctl := &fakeControl{accounts: []Account{linkedAccount()}, secret: pass}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := newPuller(t, ctl, target, other.opts)
+	p.Tick(ctx)
+	eventually(t, "a second try, or a pause", func() bool {
+		ctl.mu.Lock()
+		defer ctl.mu.Unlock()
+		return ctl.asked > 1 || len(ctl.reports) > 0
+	})
+	if r := ctl.reported(); len(r) != 0 {
+		t.Errorf("the account was paused: %v", r)
 	}
 	cancel()
 	p.Wait()
