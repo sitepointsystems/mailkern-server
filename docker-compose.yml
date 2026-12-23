@@ -138,7 +138,15 @@ services:
   # routed. docs/OPERATIONS.md, "Run the mail server where the standard ports are taken", is the runbook.
   mk-mail:
     build:
-      context: ./mailserver
+      # What mk-mail is built from (#1815): the core here, unless MK_MAIL_BUILD_CONTEXT names a repository that builds it
+      # with an extension. That build gets the core of this checkout as the context "core", and MK_MAIL_BUILD_TOKEN
+      # reads a private repository: a build secret, never in the image. docs/OPERATIONS.md, "Build the mail server with
+      # an extension".
+      context: ${MK_MAIL_BUILD_CONTEXT:-./mailserver}
+      additional_contexts:
+        core: ./mailserver
+      secrets:
+        - GIT_AUTH_TOKEN
       target: runtime
     read_only: true
     cap_drop: ["ALL"]
@@ -319,3 +327,8 @@ volumes:
   redis-data:
   mk-mail-data:
   clamav-db:
+
+# Only for mk-mail's build, under the name BuildKit reads for a Git build context. Empty unless set.
+secrets:
+  GIT_AUTH_TOKEN:
+    environment: MK_MAIL_BUILD_TOKEN

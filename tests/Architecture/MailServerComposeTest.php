@@ -118,7 +118,7 @@ final class MailServerComposeTest extends TestCase
     {
         $compose = self::compose();
         $mk = (array) $compose['services']['mk-mail'];
-        self::assertSame(['context' => './mailserver', 'target' => 'runtime'], $mk['build']);
+        self::assertSame('runtime', $mk['build']['target']);
         self::assertTrue($mk['read_only']);
         self::assertSame(['ALL'], $mk['cap_drop']);
         self::assertSame(['no-new-privileges:true'], $mk['security_opt']);
@@ -127,6 +127,29 @@ final class MailServerComposeTest extends TestCase
         self::assertSame(['web' => ['condition' => 'service_healthy']], $mk['depends_on']);
         self::assertSame('unless-stopped', $mk['restart']);
         self::assertArrayNotHasKey('labels', $mk, 'no proxy route to mk-mail from this file');
+    }
+
+    /**
+     * mk-mail is built from this repository unless a setting names another one, which then gets this checkout's core
+     * (#1815). The token that reads a private one is a build secret: no build argument, no container has it.
+     */
+    public function testTheMailServerIsBuiltFromTheCoreUnlessASettingNamesARepository(): void
+    {
+        $compose = self::compose();
+        $build = (array) $compose['services']['mk-mail']['build'];
+        self::assertSame([
+            'context' => '${MK_MAIL_BUILD_CONTEXT:-./mailserver}',
+            'additional_contexts' => ['core' => './mailserver'],
+            'secrets' => ['GIT_AUTH_TOKEN'],
+            'target' => 'runtime',
+        ], $build);
+        self::assertSame('./mailserver', self::interpolate((string) $build['context'], []), 'unset: the core');
+        self::assertSame(['GIT_AUTH_TOKEN' => ['environment' => 'MK_MAIL_BUILD_TOKEN']], $compose['secrets'], 'the only secret, from its setting');
+        $text = (string) preg_replace('/^\s*#.*$/m', '', (string) file_get_contents(dirname(__DIR__, 2) . self::FILE));
+        self::assertSame(1, substr_count($text, 'MK_MAIL_BUILD_TOKEN'), 'the token is named once, as the secret\'s source');
+        foreach ((array) $compose['services'] as $name => $service) {
+            self::assertArrayNotHasKey('secrets', (array) $service, "$name: no running container has the token");
+        }
     }
 
     public function testWithTodaysSettingsOnlyItStaysIdle(): void
