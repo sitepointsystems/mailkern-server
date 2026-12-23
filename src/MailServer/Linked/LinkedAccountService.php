@@ -564,7 +564,8 @@ final class LinkedAccountService
      *
      * Also for LinkedAccountOAuth (#1036), with $auth oauth and an access token as $secret. $here says that the servers
      * are this installation's own (#1840): nobody typed them, so a failure is told as it is on any port. $admitted says
-     * that the call is counted already, with the lookup of its servers.
+     * that the call is counted already, with the lookup of its servers. A wrong login at this installation's own host is
+     * answered here, without the mail server (#1850, mayTry).
      *
      * @param array{host: string, port: int} $imap
      * @param array{host: string, port: int, security: string} $smtp
@@ -579,11 +580,25 @@ final class LinkedAccountService
             ], $actor->isMailbox() ? $mailbox->id : null);
         }
         try {
-            $result = $check->check($imap, $smtp, $username, $secret, $auth);
+            $result = $auth === LinkedAccount::AUTH_PASSWORD && !$this->mayTry($imap, $smtp, $username, $secret)
+                ? new LinkedAccountCheckResult('sign_in_refused', 'sign_in_refused')
+                : $check->check($imap, $smtp, $username, $secret, $auth);
         } catch (\RuntimeException) {
             throw Failure::unavailable('mail_server_unavailable', 'The mail server could not be asked to test the account. Try again in a minute.');
         }
         return $here ? $result : $result->told($imap['port'], $smtp['port']);
+    }
+
+    /**
+     * Whether the mail server may try this login: not a wrong one at itself (#1850, LinkedServersLookup::mayTry). Also
+     * for the pull, before it is handed a kept password.
+     *
+     * @param array{host: string, port: int} $imap
+     * @param array{host: string, port: int, security: string} $smtp
+     */
+    public function mayTry(array $imap, array $smtp, string $username, #[\SensitiveParameter] string $password): bool
+    {
+        return $this->lookup === null || $this->lookup->mayTry($imap, $smtp, $username, $password);
     }
 
     private static function noCheck(): Failure
