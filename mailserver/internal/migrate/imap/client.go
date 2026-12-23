@@ -48,7 +48,7 @@ type Account struct {
 // MaxAccessToken is the longest access token taken: Google's limit is 2048 bytes, with room.
 const MaxAccessToken = 4096
 
-// Options are what tests change; the daemon uses the zero value.
+// Options are what tests change, and for a linked account Local, Since and Token; an import has the zero value.
 type Options struct {
 	// RootCAs are the certificates a server's chain must end in; nil is the system's.
 	RootCAs *x509.CertPool
@@ -57,6 +57,10 @@ type Options struct {
 	AllowPrivate bool
 	// Dial replaces the dialler (tests); it gets the address the guard let through.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// Local gives the listener of this mail server behind one of its own public addresses ("host:port"), "" for every
+	// other address (#1875, linked accounts). The connection is made to the listener, without the guard; the
+	// certificate is still checked against the public name. Nil: no address is its own.
+	Local func(addr string) string
 	// Since is a linked account's window (package linked): only the messages the server received on or after its day
 	// are listed. Zero, as an import has it, lists every message.
 	Since time.Time
@@ -273,9 +277,14 @@ func DialPublic(ctx context.Context, addr string, o Options) (net.Conn, error) {
 
 // dialGuarded dials addr, refusing every address that is not a public one (unless o.AllowPrivate): the check is on
 // the address the connection is made to, after the name is resolved, so a name that resolves to the mail server's
-// own network is refused too.
+// own network is refused too. An address of this server itself (o.Local) goes to its listener instead.
 func dialGuarded(ctx context.Context, addr string, o Options) (net.Conn, error) {
 	d := &net.Dialer{Timeout: dialTimeout}
+	if o.Local != nil {
+		if own := o.Local(addr); own != "" {
+			return d.DialContext(ctx, "tcp", own)
+		}
+	}
 	if !o.AllowPrivate {
 		d.Control = func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)

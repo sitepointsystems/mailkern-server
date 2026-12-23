@@ -28,10 +28,16 @@ const (
 	CheckPath    = "/internal/v1/imports/imap/check"
 	maxCheckBody = 4 << 10
 	checkTimeout = 25 * time.Second // within the control plane's 30 s for a call
+	answerTime   = 5 * time.Second  // on top of it, to write the answer
 )
 
 // Handler serves the check call.
 func Handler(token string, o Options, log *slog.Logger) http.Handler {
+	return handlerWithin(checkTimeout, token, o, log)
+}
+
+// handlerWithin is Handler with the time a check may take (tests).
+func handlerWithin(timeout time.Duration, token string, o Options, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		given, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -71,7 +77,12 @@ func Handler(token string, o Options, log *slog.Logger) http.Handler {
 			problem(w, http.StatusUnprocessableEntity, "invalid")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), checkTimeout)
+		// The internal port allows a call less time than a check takes (#1876): past its write timeout the answer is
+		// lost, and past its read timeout the request may be given up. A writer without deadlines (tests) has none to move.
+		rc, until := http.NewResponseController(w), time.Now().Add(timeout+answerTime)
+		_ = rc.SetReadDeadline(until)
+		_ = rc.SetWriteDeadline(until)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		err = Check(ctx, acct, o)
 		if reason := Reason(err); reason != "" {

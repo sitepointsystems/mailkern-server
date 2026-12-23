@@ -4,12 +4,23 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-23
 
+**A linked account on this installation's own mail server can be tested and used** (this pull request, work item #1875; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
+- **The fault:** in production `mk-mail` could not reach its own public address from inside its container, so adding a Mailkern mailbox as a linked account ended with "The mail server could not be asked to test the account".
+- **Now:** for its own host and public ports it connects to its own listeners, for the test, the pull and sending. The certificate is still checked against the public name; every other host is reached as before.
+- **Also:** a test that runs out of time says the server is unreachable. It used to get no answer at all.
+- **No migration, no new setting:** `docker-compose.yml` passes the existing `MAILSERVER_CLIENT_*_PORT` settings to `mk-mail` too. Not yet run in production.
+
 **Import from a Microsoft 365 shared mailbox** (this pull request, work item #1855, slice 3 of the plan #1852; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox in the Microsoft 365 import").
 - **On the import page:** type the shared mailbox's address, then a person with full access to it signs in. Folders and messages come over; contacts, calendars, notes and the Online Archive do not (the owner's choice).
 - **Catch up** brings only new mail. Without access the import ends and says so.
 - **Migration 0070** adds one column, `source_mailbox`, with a rollback. **Deploy `mk-mail` first or together with the control plane.**
 - **For the owner:** the app in Microsoft Entra needs the delegated permission `Mail.Read.Shared`.
 - **Tested with the fake Microsoft 365.** Not yet run against a real shared mailbox.
+
+**The check before an import over IMAP always gets its answer** (this pull request, work item #1876).
+- **The fault:** the check may take 25 seconds, but `mk-mail`'s internal port cut its answer off after 10. A slow or silent mail server gave an empty reply.
+- **Now:** the check has its own read and write deadlines, and a server that does not answer in time is `source_unavailable`. The port's limits stay for the other calls.
+- **No migration, no new setting.**
 
 **One person's wrong passwords no longer pause other people's linked accounts** (this pull request, work item #1850; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
 - **The fault:** `mk-mail` signs in to a linked account on this installation from its own address, and its servers close an address after a few wrong logins (5 on SMTP, 10 on IMAP). A person who typed wrong passwords in Add account closed it for everyone's linked accounts here, and each was paused as if its own password was wrong.

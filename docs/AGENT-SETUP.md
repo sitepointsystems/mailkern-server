@@ -272,6 +272,8 @@ server {
     proxy_set_header Connection "";
     location = /.well-known/jmap { proxy_pass http://127.0.0.1:18443; }
     location /jmap/ { proxy_pass http://127.0.0.1:18443; proxy_buffering off; proxy_read_timeout 1h; }
+    location /push/apns/ { proxy_pass http://127.0.0.1:18443; }
+    location /push/fcm/  { proxy_pass http://127.0.0.1:18443; }
     location = /.well-known/caldav  { proxy_pass http://127.0.0.1:18444; }
     location /dav/                  { proxy_pass http://127.0.0.1:18444; }
     location = /.well-known/carddav { proxy_pass http://127.0.0.1:18445; }
@@ -295,6 +297,8 @@ server {
     }
 }
 ```
+
+The two `/push/` routes are where the phone apps register for notifications. They answer 404 until push is set up, which is optional and needs a push key from the app's publisher: `docs/OPERATIONS.md`, "Push to the iPhone app". Unless I give you a key, leave `MK_MAIL_PUSH_APNS_KEY_SOURCE`, `MK_MAIL_PUSH_APNS_KEY_FILE`, `MK_MAIL_PUSH_APNS_KEY_ID`, `MK_MAIL_PUSH_APNS_TEAM_ID` and `MK_MAIL_PUSH_APNS_TOPIC` out of `.env`: with only some of them set, `mk-mail` does not start.
 
 Never route `/healthz` or anything else of port 8025 on these names.
 

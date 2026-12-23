@@ -105,6 +105,28 @@ final class MailServerComposeTest extends TestCase
     }
 
     /**
+     * Push to the iPhone app (#1870) is off unless set. Its key is mounted read only from a host path that is never
+     * created, /dev/null when unset, and stays off the store's volume, which backups copy.
+     */
+    public function testThePushKeyIsMountedReadOnlyAndPushIsOffByDefault(): void
+    {
+        $mk = (array) self::compose()['services']['mk-mail'];
+        foreach (['KEY_FILE', 'KEY_ID', 'TEAM_ID', 'TOPIC'] as $name) {
+            self::assertSame('${MK_MAIL_PUSH_APNS_' . $name . ':-}', $mk['environment']['MK_MAIL_PUSH_APNS_' . $name] ?? null, "$name, empty unless set");
+        }
+        self::assertArrayNotHasKey('MK_MAIL_PUSH_APNS_SANDBOX', $mk['environment'], 'production only');
+        self::assertSame([
+            'type' => 'bind',
+            'source' => '${MK_MAIL_PUSH_APNS_KEY_SOURCE:-/dev/null}',
+            'target' => '/run/mailkern-push/apns.p8',
+            'read_only' => true,
+            'bind' => ['create_host_path' => false],
+        ], $mk['volumes'][1]);
+        self::assertSame('/dev/null', self::interpolate((string) $mk['volumes'][1]['source'], []));
+        self::assertStringContainsString('/run/mailkern-push/apns.p8', (string) file_get_contents(dirname(__DIR__, 2) . '/docs/OPERATIONS.md'), 'the guide names the path in the container');
+    }
+
+    /**
      * The value Compose makes of an entry, for the ${NAME:-default} form this file uses.
      *
      * @param array<string, string> $settings
@@ -122,7 +144,8 @@ final class MailServerComposeTest extends TestCase
         self::assertTrue($mk['read_only']);
         self::assertSame(['ALL'], $mk['cap_drop']);
         self::assertSame(['no-new-privileges:true'], $mk['security_opt']);
-        self::assertSame(['mk-mail-data:/var/lib/mailkern-mail'], $mk['volumes']);
+        self::assertCount(2, $mk['volumes'], 'the store and the push key, nothing else');
+        self::assertSame('mk-mail-data:/var/lib/mailkern-mail', $mk['volumes'][0]);
         self::assertArrayHasKey('mk-mail-data', (array) $compose['volumes']);
         self::assertSame(['web' => ['condition' => 'service_healthy']], $mk['depends_on']);
         self::assertSame('unless-stopped', $mk['restart']);

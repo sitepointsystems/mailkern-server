@@ -59,7 +59,7 @@ func startDaemon(t *testing.T, env map[string]string) listening {
 			t.Error("serve did not stop")
 		}
 		listeners := 1
-		for _, k := range []string{envSubmissionAddr, envSubmissionsAddr, envJMAPAddr, envCalDAVAddr, envCardDAVAddr} {
+		for _, k := range []string{envIMAPSAddr, envSubmissionAddr, envSubmissionsAddr, envJMAPAddr, envCalDAVAddr, envCardDAVAddr} {
 			if env[k] != "" {
 				listeners++
 			}

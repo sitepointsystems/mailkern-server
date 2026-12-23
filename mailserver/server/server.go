@@ -426,6 +426,7 @@ type mailSetup struct {
 	signIn     http.Handler         // the import calls on the internal port (M8.5: Microsoft 365 sign-in, IMAP check); only with the control plane
 	imports    *migrate.Runner      // the imports from Microsoft 365 and over IMAP (M8.5); nil without a store
 	pull       *linked.Puller       // the linked accounts' pull (#1032); only with the control plane and a store
+	own        *ownHost             // the own listeners linked accounts on this installation use (#1875); only with the control plane
 	icons      *domainicons.Runner  // the domain icon lookups at logo.dev (#1480); only with the control plane and a store
 	client     *controlplane.Client // the control plane, for the extensions' logins and directory (#1427 S2); nil without it
 }
@@ -503,11 +504,14 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 		return ms, err
 	}
 	// Imports (M8.5): the sign-in and check calls for the control plane, and the runner that writes into the store.
-	if ms.signIn, ms.imports, err = openImports(getenv, client, ms.store, log); err != nil {
+	// The linked accounts connect to this installation's own listeners for its own host (#1875); serve fills them in.
+	ms.own = &ownHost{}
+	linkedOpts := imap.Options{Local: ms.own.local}
+	if ms.signIn, ms.imports, err = openImports(getenv, client, ms.store, linkedOpts, log); err != nil {
 		return ms, err
 	}
 	// The linked accounts' pull (#1032): their mail into their own store mailboxes, served over the owner's JMAP.
-	if ms.pull, err = openLinkedPull(client, ms.store, dir, imap.Options{}, log); err != nil {
+	if ms.pull, err = openLinkedPull(client, ms.store, dir, linkedOpts, log); err != nil {
 		return ms, err
 	}
 	if ms.pull != nil {
@@ -854,6 +858,14 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		log.Error("the submission settings are not valid", "error", err.Error())
 		closeMail()
 		return 1
+	}
+	if mail.own != nil {
+		for _, l := range imaps {
+			mail.own.add(getenv, l.name, l.ln.Addr(), log)
+		}
+		for _, l := range submits {
+			mail.own.add(getenv, l.name, l.ln.Addr(), log)
+		}
 	}
 	// sending as or on behalf of another mailbox (M8.2d): the submission path asks the sharing service
 	var delegation *sendAsDelegation
