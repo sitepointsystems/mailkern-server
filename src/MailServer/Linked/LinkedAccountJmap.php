@@ -35,6 +35,10 @@ use Mailkern\Tenancy\Actor;
  * - An account that waits for a new sign-in is paused with stateReason sign_in_again; resuming it is the SetError
  *   `signInAgain`.
  *
+ * Mailkern as a provider (#1840): the preset mailkern has no servers but `lookup: true`; they are found from the
+ * address (LinkedServersLookup). LinkedAccount/lookup answers them before a password is typed, and a create that finds
+ * none is the SetError `serversNotFound` on address.
+ *
  * The calendar of a linked Gmail account (#1418, slice S1):
  * - `oauth.google.calendarScopes` lists the scopes a sign-in adds for it. `scope` stays Gmail's, which every sign-in
  *   asks for.
@@ -77,6 +81,7 @@ final class LinkedAccountJmap
     /** L1's refusal codes that are SetError types of their own, in the order they are told when several are. */
     private const array REASON_TYPES = [
         'own_address' => 'ownAddress',
+        'servers_not_found' => 'serversNotFound',
         'address_refused' => 'addressRefused',
         'certificate_refused' => 'certificateRefused',
         'tls_unavailable' => 'tlsUnavailable',
@@ -111,7 +116,8 @@ final class LinkedAccountJmap
      */
     public static function capability(?string $redirectUri = null): array
     {
-        $presets = [];
+        // #1840: Mailkern has no servers in the list; `lookup` says that they are found from the address
+        $presets = [['id' => LinkedAccountPresets::MAILKERN, 'name' => LinkedAccountPresets::MAILKERN_NAME, 'password' => LinkedAccountPresets::MAILKERN_PASSWORD, 'lookup' => true]];
         foreach (LinkedAccountPresets::ALL as $id => $p) {
             $presets[] = ['id' => $id, 'name' => $p['name'], 'password' => $p['password'], 'imap' => $p['imap'], 'smtp' => $p['smtp']];
         }
@@ -144,6 +150,7 @@ final class LinkedAccountJmap
                 'LinkedAccount/get' => $this->get($owner, $args),
                 'LinkedAccount/set' => $this->set($owner, $args),
                 'LinkedAccount/check' => $this->check($owner, $args),
+                'LinkedAccount/lookup' => $this->lookup($owner, $args),
                 'LinkedAccount/signIn' => $this->signIn($owner, $args),
                 'LinkedAccount/signInStatus' => $this->signInStatus($owner, $args),
                 default => throw new LinkedAccountJmapError('unknownMethod'),
@@ -345,6 +352,33 @@ final class LinkedAccountJmap
             }
             throw self::methodError($f);
         }
+    }
+
+    /**
+     * LinkedAccount/lookup (#1840): the servers the preset mailkern would use for an address, so the form can show the
+     * ones that are not this installation's before the password is sent. `servers` is null when none were found; its
+     * `source` is here, autoconfig or srv. It says nothing of whether the mailbox exists.
+     *
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function lookup(Actor $owner, array $args): array
+    {
+        $accountId = self::arguments($args, ['accountId', 'address']);
+        $address = $args['address'] ?? null;
+        if (!is_string($address)) {
+            throw new LinkedAccountJmapError('invalidArguments', 'address is the address to look the servers up for.', ['address']);
+        }
+        try {
+            $found = $this->service->lookupAsOwner($owner, $address);
+        } catch (Failure $f) {
+            if ($f->status !== 422) {
+                throw $f;
+            }
+            $e = self::setError($f);
+            throw new LinkedAccountJmapError($e->type === 'invalidProperties' ? 'invalidArguments' : $e->type, $e->description, $e->properties);
+        }
+        return ['accountId' => $accountId, 'servers' => $found === null ? null : ['source' => $found->source, 'imap' => $found->imap, 'smtp' => $found->smtp]];
     }
 
     /**

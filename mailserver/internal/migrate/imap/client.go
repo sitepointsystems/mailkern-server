@@ -436,6 +436,12 @@ func (c *conn) login(ctx context.Context, a Account) error {
 	}
 	var no *errNo
 	if errors.As(err, &no) {
+		// #1850: a server that takes no login now (too many wrong ones from this address, too many sessions, out of
+		// order) says nothing about this one. RFC 5530's codes for what passes by itself; any other NO is a refusal.
+		switch no.code {
+		case "UNAVAILABLE", "INUSE", "LIMIT", "SERVERBUG":
+			return fmt.Errorf("%w: the server takes no login now", ErrUnavailable)
+		}
 		return &fatal{ReasonSignInRefused, "the server refused the login"}
 	}
 	if err != nil {

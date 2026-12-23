@@ -1,0 +1,13 @@
+-- SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+-- SPDX-License-Identifier: AGPL-3.0-only
+--
+-- Work item #1855 (docs/MAILSERVER.md section 7, M8.5): a Microsoft 365 import can read a shared mailbox that the person
+-- who signs in has access to, instead of their own. The owner's yes to this migration and its column: question 2947,
+-- 2026-12-23.
+--
+-- source_mailbox is that shared mailbox's address, in lower case. Its sign-in and its token's refreshes ask
+-- Mail.Read.Shared as well, and it brings the mail only. source_account stays who signed in. NULL is the person's own
+-- mailbox, which every import from before this migration is.
+--
+-- Additive only. Undo: database/rollbacks/0070_mailbox_import_source_mailbox.sql.
+ALTER TABLE mailbox_imports ADD COLUMN IF NOT EXISTS source_mailbox VARCHAR(254) NULL AFTER source_account;

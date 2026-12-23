@@ -25,7 +25,8 @@ use Mailkern\MailServer\MailServerUnavailable;
  * mk-mail then asks User.Read.All as well, which delegated always needs an administrator's consent. An import that
  * brings the contacts too (#1147 S4) adds "contacts": true, and mk-mail asks Contacts.Read as well (no administrator);
  * one that brings the calendars too (#1697 S4) adds "calendar": true, for Calendars.Read, and one that
- * brings the notes "notes": true, for ShortNotes.Read (no administrator either).
+ * brings the notes "notes": true, for ShortNotes.Read (no administrator either). An import that reads a shared mailbox
+ * (#1855) adds "mailbox", its address, for Mail.Read.Shared (no administrator either).
  *
  * 503 not_configured is a call without an app to a mail server that has none: the sign-in is refused, and says so. A mail server or a
  * Microsoft that does not answer is a refusal at the start (the person tries again) and "ask again later" while
@@ -47,10 +48,10 @@ final class MailServerMicrosoft365Source implements MailImportSource
         return MailImportSources::MICROSOFT_365;
     }
 
-    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false): MailImportSignIn
+    public function beginSignIn(?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false, ?string $mailbox = null): MailImportSignIn
     {
         try {
-            $answer = $this->mailServer->post(self::SIGN_IN, self::body($app, $archive, $contacts, $calendar, $notes));
+            $answer = $this->mailServer->post(self::SIGN_IN, self::body($app, $archive, $contacts, $calendar, $notes, $mailbox));
         } catch (MailServerUnavailable) {
             throw new MailImportRefused('sign_in_refused', 'The mail server did not answer. Try again in a minute.');
         }
@@ -79,10 +80,10 @@ final class MailServerMicrosoft365Source implements MailImportSource
         }
     }
 
-    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false): ?MailImportGrant
+    public function pollSignIn(#[\SensitiveParameter] string $handle, ?Microsoft365App $app, bool $archive = false, bool $contacts = false, bool $calendar = false, bool $notes = false, ?string $mailbox = null): ?MailImportGrant
     {
         try {
-            $answer = $this->mailServer->post(self::POLL, ['handle' => $handle] + self::body($app, $archive, $contacts, $calendar, $notes));
+            $answer = $this->mailServer->post(self::POLL, ['handle' => $handle] + self::body($app, $archive, $contacts, $calendar, $notes, $mailbox));
         } catch (MailServerUnavailable $e) {
             throw new \RuntimeException('The mail server did not answer.', 0, $e);
         }
@@ -123,14 +124,15 @@ final class MailServerMicrosoft365Source implements MailImportSource
     /**
      * The body of both calls besides the handle: the app when the tenant has its own, "archive": true only for an
      * import that reads the Online Archive (#1117), "contacts": true only for one that brings the contacts (#1147) and
-     * "calendar": true or "notes": true only for one that brings those (#1697), so every other call is as it was.
+     * "calendar": true or "notes": true only for one that brings those (#1697), "mailbox" only for one
+     * that reads that shared mailbox (#1855), so every other call is as it was.
      *
      * @return array<string, mixed>
      */
-    private static function body(?Microsoft365App $app, bool $archive, bool $contacts, bool $calendar, bool $notes): array
+    private static function body(?Microsoft365App $app, bool $archive, bool $contacts, bool $calendar, bool $notes, ?string $mailbox): array
     {
         return ($app === null ? [] : ['app' => $app->toArray()]) + ($archive ? ['archive' => true] : [])
             + ($contacts ? ['contacts' => true] : []) + ($calendar ? ['calendar' => true] : [])
-            + ($notes ? ['notes' => true] : []);
+            + ($notes ? ['notes' => true] : []) + ($mailbox !== null ? ['mailbox' => $mailbox] : []);
     }
 }

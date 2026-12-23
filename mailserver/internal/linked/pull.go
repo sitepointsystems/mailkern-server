@@ -64,6 +64,9 @@ type Account struct {
 	// IMAP is where its mail is read, and SMTP where mail is sent through, both without the password.
 	IMAP imap.Account
 	SMTP SMTPAccount
+	// Here is an account on this installation itself (#1840): its servers are this installation's own as they are now,
+	// so its host or port may change without a new Version.
+	Here bool
 	// Auth is how it signs in: AuthPassword (an app password) or AuthOAuth (Google, #1036).
 	Auth string
 	// HistoryMonths is how far back the pull goes; 0 for all of the mail.
@@ -183,6 +186,7 @@ type Puller struct {
 
 type worker struct {
 	version int
+	server  imap.Account // where it reads: an account on this installation follows its host and port (#1840)
 	cancel  context.CancelFunc
 	wake    chan struct{} // something changed here
 	done    chan struct{} // closed once it has ended
@@ -319,7 +323,7 @@ func (p *Puller) take(list []Account) (changed []store.Mailbox) {
 		p.byStore[a.Store] = a
 	}
 	for id, w := range p.workers {
-		if a, ok := p.accounts[id]; !ok || !a.Active || a.Version != w.version {
+		if a, ok := p.accounts[id]; !ok || !a.Active || a.Version != w.version || a.IMAP.Host != w.server.Host || a.IMAP.Port != w.server.Port {
 			w.cancel()
 			delete(p.workers, id)
 		}
@@ -332,7 +336,7 @@ func (p *Puller) take(list []Account) (changed []store.Mailbox) {
 			continue
 		}
 		wctx, cancel := context.WithCancel(p.base)
-		w := &worker{version: a.Version, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
+		w := &worker{version: a.Version, server: a.IMAP, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
 		p.workers[a.ID] = w
 		p.wg.Add(1)
 		go func() {
@@ -384,8 +388,15 @@ func (p *Puller) active(id string) bool {
 }
 
 // Origin is the ledger's origin of an account's pull: its server and login, so a changed server starts a new ledger
-// (and the mail pulled before stays).
-func Origin(a Account) string { return "linked:" + a.IMAP.Name() }
+// (and the mail pulled before stays). An account on this installation keeps its ledger when the host or the port changes
+// (#1840): it is the same mailbox, and a new ledger would store all of its mail a second time. "here" has no dot, so it
+// is no other server's name.
+func Origin(a Account) string {
+	if a.Here {
+		return "linked:here/" + a.IMAP.Username
+	}
+	return "linked:" + a.IMAP.Name()
+}
 
 // window is the first day an account's pull takes, zero for all of the mail.
 func (p *Puller) window(a Account) time.Time {

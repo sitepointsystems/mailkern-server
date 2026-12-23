@@ -155,6 +155,7 @@ var methods = map[string]method{
 	"LinkedAccount/get":                      {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/get")},
 	"LinkedAccount/set":                      {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/set")},
 	"LinkedAccount/check":                    {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/check")},
+	"LinkedAccount/lookup":                   {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/lookup")},
 	"LinkedAccount/signIn":                   {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/signIn")},
 	"LinkedAccount/signInStatus":             {capability: CapLinkedAccounts, run: linkedMethod("LinkedAccount/signInStatus")},
 	"Ai/translate":                           {capability: CapAI, run: aiTextMethod("Ai/translate")},

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Mailkern\MailServer\Linked;
 
 use Mailkern\Kernel\Time;
+use Mailkern\MailServer\ClientSetup\ClientServers;
 
 /**
  * A linked account as the resource shows it (work item #1031): another provider's mailbox a mailbox reads and answers
@@ -67,6 +68,8 @@ final readonly class LinkedAccount
         public bool $calendarEnabled = false,
         public ?string $calendarState = null,
         public ?string $calendarStateReason = null,
+        /** An account on this installation itself (#1840): its servers are the installation's of now, not kept in the row. */
+        public bool $here = false,
     ) {
     }
 
@@ -79,9 +82,17 @@ final readonly class LinkedAccount
         return preg_match('/^[0-9a-f-]{36}$/', $this->storeId) === 1 ? 'm' . str_replace('-', '', $this->storeId) : null;
     }
 
-    /** @param array<string, mixed> $row */
-    public static function fromRow(array $row): self
+    /**
+     * @param array<string, mixed> $row
+     * @param ?ClientServers $servers this installation's own servers, for an account on it (#1840)
+     */
+    public static function fromRow(array $row, ?ClientServers $servers = null): self
     {
+        $here = LinkedServers::isHere($row);
+        if ($here) {
+            $now = LinkedServers::ofHere($servers);
+            $row = ['imap_host' => $now->imap['host'], 'imap_port' => $now->imap['port'], 'smtp_host' => $now->smtp['host'], 'smtp_port' => $now->smtp['port'], 'smtp_security' => $now->smtp['security']] + $row;
+        }
         $optional = static fn (string $k): ?string => $row[$k] === null ? null : (string) $row[$k];
         return new self(
             (int) $row['id'],
@@ -116,6 +127,7 @@ final readonly class LinkedAccount
             (bool) ($row['calendar_enabled'] ?? false),
             array_key_exists('calendar_state', $row) ? $optional('calendar_state') : null,
             array_key_exists('calendar_state_reason', $row) ? $optional('calendar_state_reason') : null,
+            $here,
         );
     }
 

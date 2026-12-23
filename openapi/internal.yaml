@@ -714,6 +714,11 @@ paths:
         is a Microsoft 365 import that reads the Online Archive too (#1116, #1117; a Microsoft preview, its sign-in
         asked `User.Read.All`): the control plane adds it only for an import whose owner ticked it. An import of the
         mail alone is sent without `brings`.
+
+        `shared_mailbox` is the address of the shared mailbox a Microsoft 365 import reads instead of the account's own
+        (#1855; its sign-in asked `Mail.Read.Shared`), only with the mail alone; it is then the engine's origin in place
+        of the account. Null or left out: the account's own mailbox. An mk-mail from before it refuses the whole answer
+        while an import with it is listed, so mk-mail goes out first or together with the control plane.
       x-mailkern-access: service
       responses:
         '200':
@@ -803,7 +808,7 @@ paths:
       description: |
         Work item #1060 (and #1036 for `/signIn` and `/signInStatus`, Google sign-in with the person's own OAuth
         client, whose client secret is write only like the password). mk-mail's JMAP server hands on one call of
-        `LinkedAccount/get`, `/set`, `/check`, `/signIn` or `/signInStatus` by the
+        `LinkedAccount/get`, `/set`, `/check`, `/lookup` (#1840), `/signIn` or `/signInStatus` by the
         mailbox that signed in (its address and store ids, which must name the same live mailbox of kind user, not
         paused, in an active tenant, with JMAP on; anything else is 403 `may_not_link`). The answer is the method's
         response arguments (`response`) or its method error (`error`), with SetErrors inside the response as the
@@ -832,7 +837,7 @@ paths:
                       properties:
                         tenant: { type: string, minLength: 36, maxLength: 36 }
                         mailbox: { type: string, minLength: 36, maxLength: 36 }
-                method: { type: string, enum: [LinkedAccount/get, LinkedAccount/set, LinkedAccount/check, LinkedAccount/signIn, LinkedAccount/signInStatus] }
+                method: { type: string, enum: [LinkedAccount/get, LinkedAccount/set, LinkedAccount/check, LinkedAccount/lookup, LinkedAccount/signIn, LinkedAccount/signInStatus] }
                 arguments: { type: object, writeOnly: true }
       responses:
         '200':
@@ -1132,6 +1137,12 @@ paths:
                             host: { type: string, maxLength: 253 }
                             port: { type: integer, minimum: 1, maximum: 65535 }
                             security: { type: string, enum: [tls, starttls] }
+                        here:
+                          type: boolean
+                          description: |
+                            #1840: true for an account on this installation itself, left out for any other. Its imap and
+                            smtp are the installation's own servers as they are now: they may change without a new
+                            version, and mk-mail keeps the account's ledger when they do.
                         display_name: { type: [string, "null"], maxLength: 256 }
                         username: { type: string, maxLength: 254 }
                         auth: { type: string, enum: [password, oauth] }
@@ -1484,11 +1495,12 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, name, password, imap, smtp]
+            required: [id, name, password]
             properties:
               id: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
               name: { type: string, minLength: 1, maxLength: 100 }
               password: { type: string, maxLength: 1000 }
+              lookup: { type: boolean, description: "#1840: true for mailkern, which has no imap and smtp here: they are looked up from the address (LinkedAccount/lookup). Every other preset has both, and no lookup" }
               imap:
                 type: object
                 additionalProperties: false
@@ -1631,6 +1643,7 @@ components:
                 minItems: 1
                 uniqueItems: true
                 items: { type: string, enum: [mail, contacts, calendar, notes, archive] }
+              shared_mailbox: { type: [string, 'null'], maxLength: 254 }
     ImportProgressAnswer:
       type: object
       additionalProperties: false

@@ -24,7 +24,9 @@ import (
 // is a sign-in for an import that reads the Online Archive too (#1116): it asks ArchiveScope, User.Read.All besides.
 // "contacts": true is one for an import that brings the contacts too (#1147): it asks Contacts.Read besides.
 // "calendar": true is one for an import that brings the calendars too (#1697): it asks Calendars.Read besides.
-// "notes": true is one for an import that brings the notes too (#1697): it asks ShortNotes.Read besides. An app without
+// "notes": true is one for an import that brings the notes too (#1697): it asks ShortNotes.Read besides.
+// "mailbox" is the address of the shared mailbox an import reads instead of the person's own (#1855): it asks
+// Mail.Read.Shared besides, and is 422 mailbox_invalid when it is not an address. An app without
 // a tenant signs in at DefaultTenant, never at the tenant of the settings. 422 client_id_invalid or tenant_invalid
 // when one of them is not one, before anything is sent to Microsoft; 422 invalid when the body does not read.
 //
@@ -49,7 +51,9 @@ type signInRequest struct {
 	Calendar bool `json:"calendar"`
 	// Notes is a sign-in for an import that brings the notes too: it asks NotesPermission besides.
 	Notes bool `json:"notes"`
-	App   *struct {
+	// Mailbox is a sign-in for an import of that shared mailbox: it asks SharedMailPermission besides.
+	Mailbox string `json:"mailbox"`
+	App     *struct {
 		ClientID string `json:"client_id"`
 		Tenant   string `json:"tenant"`
 	} `json:"app"`
@@ -113,6 +117,11 @@ func Handler(cfg Config, token string, log *slog.Logger) http.Handler {
 			return
 		}
 		cfg.Archive, cfg.Contacts, cfg.Calendar, cfg.Notes = req.Archive, req.Contacts, req.Calendar, req.Notes
+		cfg.Mailbox = req.Mailbox
+		if _, err := cfg.Check(); errors.Is(err, ErrMailbox) {
+			problem(w, http.StatusUnprocessableEntity, "mailbox_invalid")
+			return
+		}
 		if r.URL.Path == SignInPath {
 			in, err := BeginSignIn(r.Context(), cfg)
 			if err != nil {

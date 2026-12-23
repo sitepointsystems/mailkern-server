@@ -258,6 +258,13 @@ final class MigratorTest extends TestCase
         self::assertSame(['one@example.com', null, 0], $forward());
     }
 
+    /** #1855: 0070 adds the shared mailbox an import reads, NULL (the person's own) for one from before; its rollback undoes it. */
+    public function testTheImportSourceMailboxMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0070_mailbox_import_source_mailbox');
+        self::assertSame('YES', (string) $this->db->value("SELECT is_nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_imports' AND column_name = 'source_mailbox'", [self::DATABASE]));
+    }
+
     /**
      * #1774: 0069 signs out exactly the sessions the audit log says were converted. A device that signed in with the
      * password, a browser session and another mailbox's sessions stay. Its rollback brings nothing back.

@@ -28,6 +28,7 @@ var knownScopes = func() map[string]bool {
 			scopes = append(scopes, s+" "+p)
 		}
 	}
+	scopes = append(scopes, Scope+" "+SharedMailPermission) // a shared mailbox: the mail only
 	known := map[string]bool{}
 	for _, s := range scopes {
 		known[s] = true
@@ -112,12 +113,28 @@ type fakeGraph struct {
 	notes     []map[string]any
 	notesRead map[string]bool
 	noteAsks  int
+
+	// a shared mailbox (shared_test.go): with an address the folders are its, reached at /users/{address} by a token
+	// issued for Mail.Read.Shared; sharedAnswer, when set, is the status every request for it gets; ownAsks are the
+	// requests for any other mailbox
+	shared       string
+	sharedAnswer int
+	sharedRead   map[string]bool
+	ownAsks      []string
+}
+
+// root is where the mailbox is in Graph.
+func (g *fakeGraph) root() string {
+	if g.shared != "" {
+		return "/users/" + g.shared
+	}
+	return "/me"
 }
 
 func newFakeGraph(t *testing.T) *fakeGraph {
 	g := &fakeGraph{t: t, deleted: map[string]bool{}, pageSize: 2, deviceState: "pending", refresh: testRefresh,
 		valid: map[string]bool{}, uses: map[string]int{}, retryAfter: "3", archiveRead: map[string]bool{},
-		contactsRead: map[string]bool{}, calendarsRead: map[string]bool{}, notesRead: map[string]bool{}}
+		contactsRead: map[string]bool{}, calendarsRead: map[string]bool{}, notesRead: map[string]bool{}, sharedRead: map[string]bool{}}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
 	return g
@@ -216,6 +233,22 @@ func (g *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	p := strings.TrimPrefix(r.URL.Path, "/v1.0")
 	q := r.URL.Query()
+	if g.shared != "" {
+		rest, ok := strings.CutPrefix(p, g.root()+"/")
+		switch {
+		case !ok:
+			g.ownAsks = append(g.ownAsks, p)
+			writeJSON(w, 404, map[string]any{"error": map[string]any{"code": "ErrorInvalidUser"}})
+			return
+		case g.sharedAnswer != 0:
+			writeJSON(w, g.sharedAnswer, map[string]any{"error": map[string]any{"code": "ErrorAccessDenied"}})
+			return
+		case !g.sharedRead[token]:
+			writeJSON(w, 403, map[string]any{"error": map[string]any{"code": "ErrorAccessDenied"}})
+			return
+		}
+		p = "/me/" + rest
+	}
 	switch {
 	case p == "/me/mailFolders":
 		g.listFolders(w, "", q)
@@ -322,6 +355,7 @@ func (g *fakeGraph) login(w http.ResponseWriter, r *http.Request) {
 			g.contactsRead[at] = strings.Contains(r.Form.Get("scope"), ContactsPermission)
 			g.calendarsRead[at] = strings.Contains(r.Form.Get("scope"), CalendarsPermission)
 			g.notesRead[at] = strings.Contains(r.Form.Get("scope"), NotesPermission)
+			g.sharedRead[at] = strings.Contains(r.Form.Get("scope"), SharedMailPermission)
 			g.refresh = "rt-rotated-" + strconv.Itoa(g.issued)
 			writeJSON(w, 200, map[string]any{"access_token": at, "refresh_token": g.refresh, "expires_in": 3600, "token_type": "Bearer"})
 		default:
@@ -357,7 +391,7 @@ func (g *fakeGraph) listFolders(w http.ResponseWriter, parent string, q url.Valu
 		out["value"] = []any{map[string]any{"id": f.id, "displayName": f.name, "parentFolderId": "root", "childFolderCount": n}}
 	}
 	if at+1 < len(kids) {
-		base := g.srv.URL + "/v1.0/me/mailFolders"
+		base := g.srv.URL + "/v1.0" + g.root() + "/mailFolders"
 		if parent != "" {
 			base += "/" + parent + "/childFolders"
 		}
@@ -369,7 +403,7 @@ func (g *fakeGraph) listFolders(w http.ResponseWriter, parent string, q url.Valu
 // delta answers a folder's delta: pages of pageSize by skip, then a delta link that remembers how many messages
 // were listed, so a later call gives only the newer ones.
 func (g *fakeGraph) delta(w http.ResponseWriter, id string, q url.Values) {
-	g.deltaOf(w, g.folder(id), q, g.srv.URL+"/v1.0/me/mailFolders/"+id+"/messages/delta")
+	g.deltaOf(w, g.folder(id), q, g.srv.URL+"/v1.0"+g.root()+"/mailFolders/"+id+"/messages/delta")
 }
 
 // deltaOf is delta for folder f, whose delta query is at base.

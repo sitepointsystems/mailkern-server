@@ -122,6 +122,7 @@ use Mailkern\MailServer\Linked\LinkedAccountRepository;
 use Mailkern\MailServer\Linked\LinkedAccountService;
 use Mailkern\MailServer\Linked\LinkedAccountSignInRepository;
 use Mailkern\MailServer\Linked\LinkedAccountTokens;
+use Mailkern\MailServer\Linked\LinkedServersLookup;
 use Mailkern\MailServer\Linked\NoLiveGoogleOAuthHttp;
 use Mailkern\MailServer\OutboundProbes;
 use Mailkern\MailServer\Linked\MailServerLinkedAccountCheck;
@@ -755,16 +756,27 @@ final class Services
         return $this->linkedAccountProgress;
     }
 
+    private function linkedAccountRepository(): LinkedAccountRepository
+    {
+        return new LinkedAccountRepository($this->db(), $this->clientServers());
+    }
+
+    /** The servers of a Mailkern address, from the address alone (#1840). */
+    public function linkedServersLookup(): LinkedServersLookup
+    {
+        return new LinkedServersLookup($this->mailDirectory(), $this->clientServers(), $this->dnsResolver(), $this->ssrfGuard(), $this->domainConnectHttp());
+    }
+
     /** The linked accounts of the mailboxes at other providers (#1031). */
     public function linkedAccountService(): LinkedAccountService
     {
-        return new LinkedAccountService($this->db(), $this->clock, new LinkedAccountRepository($this->db()), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountTokens(), $this->linkedAccountRemoval());
+        return new LinkedAccountService($this->db(), $this->clock, $this->linkedAccountRepository(), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountTokens(), $this->linkedAccountRemoval(), $this->linkedServersLookup());
     }
 
     /** The OAuth tokens of the linked accounts that sign in with Google (#1036). */
     public function linkedAccountTokens(): LinkedAccountTokens
     {
-        return new LinkedAccountTokens($this->db(), $this->clock, new LinkedAccountRepository($this->db()), $this->encryptor(), $this->audit(), $this->googleOAuthHttp());
+        return new LinkedAccountTokens($this->db(), $this->clock, $this->linkedAccountRepository(), $this->encryptor(), $this->audit(), $this->googleOAuthHttp());
     }
 
     /**
@@ -774,7 +786,7 @@ final class Services
      */
     public function linkedAccountOAuth(): LinkedAccountOAuth
     {
-        return new LinkedAccountOAuth($this->db(), $this->clock, $this->linkedAccountService(), new LinkedAccountRepository($this->db()), new LinkedAccountSignInRepository($this->db()), $this->linkedAccountTokens(), $this->encryptor(), $this->audit(), $this->oauthBaseUrl() ?? $this->feedbackBaseUrl(), $this->rateLimiter());
+        return new LinkedAccountOAuth($this->db(), $this->clock, $this->linkedAccountService(), $this->linkedAccountRepository(), new LinkedAccountSignInRepository($this->db()), $this->linkedAccountTokens(), $this->encryptor(), $this->audit(), $this->oauthBaseUrl() ?? $this->feedbackBaseUrl(), $this->rateLimiter());
     }
 
     /**
@@ -1114,7 +1126,7 @@ final class Services
             $this->linkedAccountCheck() === null ? null : new LinkedAccountJmap($this->linkedAccountService(), $this->linkedAccountOAuth(), $this->linkedAccountProgress()),
             $token,
             $this->config->int('MAILSERVER_INTERNAL_PORT', InternalApi::DEFAULT_PORT),
-            new LinkedAccountPull($this->db(), new LinkedAccountRepository($this->db()), $this->linkedAccountService(), $this->audit(), $this->linkedAccountTokens(), $this->logger(), $this->rateLimiter(), $this->clock),
+            new LinkedAccountPull($this->db(), $this->linkedAccountRepository(), $this->linkedAccountService(), $this->audit(), $this->linkedAccountTokens(), $this->logger(), $this->rateLimiter(), $this->clock, $this->clientServers()),
             $this->domainIconService(),
             new AiJmap($this->db(), $this->assistService(), $this->mailboxAiService()),
             $this->mailChanges(),

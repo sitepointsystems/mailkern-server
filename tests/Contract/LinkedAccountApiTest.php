@@ -61,8 +61,8 @@ final class LinkedAccountApiTest extends AppTestCase
         $presets = $this->http('GET', "/v1/tenants/{$tenant->publicId}/linked-account-presets", $secret);
         self::assertSame(200, $presets->status, $presets->body);
         $this->assertMatchesResponseSchema('linked_accounts.presets', 200, $presets->data());
-        self::assertSame(['gmail', 'icloud', 'fastmail'], array_column($presets->data()['data'], 'id'));
-        self::assertSame(['host' => 'smtp.gmail.com', 'port' => 465, 'security' => 'tls'], $presets->data()['data'][0]['smtp']);
+        self::assertSame(['mailkern', 'gmail', 'icloud', 'fastmail'], array_column($presets->data()['data'], 'id'));
+        self::assertSame(['host' => 'smtp.gmail.com', 'port' => 465, 'security' => 'tls'], $presets->data()['data'][1]['smtp']);
 
         // a test before saving: a refusal is an answer, and nothing is kept either way
         $tested = $this->http('POST', "$base/check", $secret, self::gmail(['password' => 'not-the-password']));

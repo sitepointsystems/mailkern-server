@@ -2,6 +2,42 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-23
+
+**Import from a Microsoft 365 shared mailbox** (this pull request, work item #1855, slice 3 of the plan #1852; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox in the Microsoft 365 import").
+- **On the import page:** type the shared mailbox's address, then a person with full access to it signs in. Folders and messages come over; contacts, calendars, notes and the Online Archive do not (the owner's choice).
+- **Catch up** brings only new mail. Without access the import ends and says so.
+- **Migration 0070** adds one column, `source_mailbox`, with a rollback. **Deploy `mk-mail` first or together with the control plane.**
+- **For the owner:** the app in Microsoft Entra needs the delegated permission `Mail.Read.Shared`.
+- **Tested with the fake Microsoft 365.** Not yet run against a real shared mailbox.
+
+**One person's wrong passwords no longer pause other people's linked accounts** (this pull request, work item #1850; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
+- **The fault:** `mk-mail` signs in to a linked account on this installation from its own address, and its servers close an address after a few wrong logins (5 on SMTP, 10 on IMAP). A person who typed wrong passwords in Add account closed it for everyone's linked accounts here, and each was paused as if its own password was wrong.
+- **Now:** the control plane answers a wrong login at our own host itself, for the preset and for a host typed by hand, and `mk-mail` never tries it. A kept password that no longer works here pauses its own account the same way.
+- **Also:** an IMAP server that says it takes no login now is tried again later. It used to pause the account, at any provider, and to end an import.
+- **As before:** each try is counted before its password is looked at, within the same limits; app passwords still work; a mailbox that does not exist is answered as a wrong password.
+- **For the release notes:** this goes out in the same production release as #1840, never after it, because Mailkern as the first provider makes the fault easier to reach.
+- **No migration, no new setting. Deploy in either order.**
+
+**Mailkern as a provider in Add account: the server's side** (this pull request, work item #1840, slice S1 of its plan; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
+- **The preset `mailkern`,** first in the list and without servers: a linked account needs only the address and the password. The servers are this installation's own for a domain it serves, else the domain's autoconfig, then its SRV records.
+- **`LinkedAccount/lookup`** answers the servers before the password is sent, for the form of slice S2.
+- **An account on this installation follows it:** no copy of the servers is kept, and a changed host or port copies no mail a second time.
+- **Refused:** a lookup that points at a private address. A mailbox that does not exist is answered as a wrong password.
+- **Tested with fakes** for DNS, HTTPS and the login. Not yet tried against a real installation, and the add screen is S2 (mailkern-client).
+- **No migration, no new setting. Deploy `mk-mail` before the control plane:** an older one refuses the pull list once an account on this installation is in it.
+
+**The release to `main` is merged and answers in production** (PR 43, work item #1815, migrations 0060 to 0069).
+- **Tests on its commit, `91a6b67`:** PHP 1909, Go 2074 and the image check pass. `TestCrashDuringDelivery` failed in one of the full Go runs because the machine was done before the test's kill came; the test's timing is work item #1823.
+- **Seen from outside after the deploy:** `/healthz` and `/sign-in` 200, `/v1/tenants` 401 without a key, and this release's new API paths are there. The containers, their ports and the proxy's labels are checked on the host.
+- **Next:** the tag `mailserver/v0.3.0`, the build setting below, then #1823.
+
+**The mail server can be built from an extension's repository** (this pull request, work item #1815; [OPERATIONS.md](OPERATIONS.md), "Build the mail server with an extension").
+- **Two settings,** both empty by default: `MK_MAIL_BUILD_CONTEXT` names the repository, `MK_MAIL_BUILD_TOKEN` (a secret) reads a private one. Empty, `mk-mail` is built from the core as before.
+- **The core built in is the deployed commit's,** so `mk-mail` and the control plane are from the same release.
+- **Tried** with `docker compose build` against a local Git server that wants a token: the right token builds, a wrong one stops the build, and the token is not in the image, its history or the build log. Not yet tried in Coolify.
+- **No port, route, volume or migration changes.**
+
 ## Status, 2026-12-22
 
 **A browser session cannot become a device session** (this pull request, work item #1774; [MAILSERVER.md](MAILSERVER.md), "Only the password makes a device session").

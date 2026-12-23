@@ -17,14 +17,16 @@ namespace Mailkern\Testing;
  *  - only when every container of the project was created more than 30 minutes ago;
  *  - never while the project's "tests" container is still running, so a running run's project is never
  *    removed.
+ * A volume or network whose project has no containers left goes by its own age, also after 30 minutes, a
+ * network only when no container at all uses it, running or stopped.
  *
  * The browser proofs (bin/proof) follow the same rules under mailkern-proof-, with one difference: their
  * "tests" container is a web server that never ends by itself, so a crashed proof's server would run for
  * ever. A proof's leftovers therefore go by age alone, and bin/proof stops its own run after
  * PROOF_LIMIT_SECONDS, well inside the 30 minutes, so a live proof is never taken for a leftover.
  *
- * Pure functions, no Docker calls: bin/test and bin/proof feed them what `docker ps` and `docker volume`
- * print.
+ * Pure functions, no Docker calls: bin/test and bin/proof feed them what `docker ps`, `docker volume` and
+ * `docker network` print.
  */
 final class TestProject
 {
@@ -94,6 +96,32 @@ final class TestProject
             }
         }
         sort($stale);
+        return $stale;
+    }
+
+    /**
+     * Networks left by runs whose containers are already gone: the project's prefix, no container of the
+     * project left, none attached from elsewhere, and created more than 30 minutes ago (a run creates its
+     * network just before its containers). Stopped containers count as well: `docker network rm` refuses
+     * only a network with a running one.
+     *
+     * @param list<array{id: string, name: string, project: string, created: int, attached: int}> $networks
+     *        attached: how many containers use the network, running or stopped, whatever their project
+     * @param list<string> $projectsWithContainers
+     * @return array<string, string> name by id, sorted by name
+     */
+    public static function staleNetworks(array $networks, array $projectsWithContainers, int $now, string $prefix = self::PREFIX): array
+    {
+        $stale = [];
+        foreach ($networks as $n) {
+            if (str_starts_with($n['project'], $prefix)
+                && $n['attached'] === 0
+                && !in_array($n['project'], $projectsWithContainers, true)
+                && $now - $n['created'] > self::STALE_AFTER_SECONDS) {
+                $stale[$n['id']] = $n['name'];
+            }
+        }
+        asort($stale);
         return $stale;
     }
 
