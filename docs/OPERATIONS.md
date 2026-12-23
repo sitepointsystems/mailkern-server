@@ -314,8 +314,9 @@ These are optional, each off while empty (#684 passes them through the compose f
 | `MK_MAIL_CARDDAV_ADDR` | `:8445` | Contacts (#683), plain HTTP for the proxy (step 7). Needs CalDAV on, because one principal serves both. |
 | `MK_MAIL_PUSH_VAPID_PRIVATE_KEY` | from `mk-admin vapid-keys` | Optional, a secret: turns on JMAP push subscriptions with web push for browsers (#689). Empty: off, and clients use the event source. Changing it ends every browser's subscription; the web client subscribes again. |
 | `MK_MAIL_PUSH_VAPID_SUBJECT` | `mailto:postmaster@<mail domain>` | Required with the key: how a push service (Google, Mozilla, Apple) reaches the operator. |
+| `MK_MAIL_PUSH_APNS_*` | five settings | Push to the iPhone app: see "Push to the iPhone app" below. |
 
-Web push: mk-mail posts each push message to the push service the browser chose (such as `fcm.googleapis.com`, `updates.push.services.mozilla.com` or `web.push.apple.com`) on port 443, so the container needs outbound https. It never posts to a private, loopback or link-local address, whatever the subscription says. The two variables are not passed to the mk-mail service in `docker-compose.yml` yet: turning push on in production is a compose change (two `environment:` lines) for the owner, with the key kept with the other secrets of the deployment. Phones (APNs, FCM) come later, with Apple's and Google's push keys.
+Web push: mk-mail posts each push message to the push service the browser chose (such as `fcm.googleapis.com`, `updates.push.services.mozilla.com` or `web.push.apple.com`) on port 443, so the container needs outbound https. It never posts to a private, loopback or link-local address, whatever the subscription says. The two variables are not passed to the mk-mail service in `docker-compose.yml` yet: turning push on in production is a compose change (two `environment:` lines) for the owner, with the key kept with the other secrets of the deployment. Push to the iPhone app has settings of its own, which the compose file does pass: "Push to the iPhone app" below. Android's (`MK_MAIL_PUSH_FCM_SERVICE_ACCOUNT_FILE`) is not passed yet.
 
 Calendars and contacts: a mailbox's "CalDAV and CardDAV" checkbox (protocol `caldav`) allows both. The proxy forwards `X-Forwarded-Proto: https` to JMAP, CalDAV and CardDAV; without it, a login is refused. Address books and calendars, with the todos and their comments, are in `mk-admin backup` since #1146 ("Calendars and contacts (format version 2)" above).
 
@@ -406,10 +407,14 @@ JMAP, CalDAV and CardDAV are plain HTTP listeners (step 1). A proxy ends TLS on 
 |---|---|---|
 | `/.well-known/jmap` | mk-mail 8443 | `MK_MAIL_JMAP_ADDR` |
 | `/jmap/` (API, upload, download, event source) | mk-mail 8443 | `MK_MAIL_JMAP_ADDR` |
+| `/push/apns/` (the iPhone app registers for push) | mk-mail 8443 | `MK_MAIL_JMAP_ADDR` |
+| `/push/fcm/` (the Android app registers for push) | mk-mail 8443 | `MK_MAIL_JMAP_ADDR` |
 | `/.well-known/caldav` | mk-mail 8444 | `MK_MAIL_CALDAV_ADDR` |
 | `/dav/` | mk-mail 8444 | `MK_MAIL_CALDAV_ADDR` |
 | `/.well-known/carddav` | mk-mail 8445 | `MK_MAIL_CARDDAV_ADDR` |
 | `/dav/addressbooks/` (the longer path wins over `/dav/`) | mk-mail 8445 | `MK_MAIL_CARDDAV_ADDR` |
+
+The two push routes answer 404 while their push is off ("Push to the iPhone app" below), so they may be there from the start. Without them an app's registration gets the web client's page, and the phone gets no notification. Route these two prefixes only, not all of `/push/`.
 
 An image built with an extension may need one more route on this host name for the protocol the extension serves. The extension's own docs name it, with what it needs of the proxy; the core needs none. (#1491)
 
@@ -458,6 +463,10 @@ server {
         proxy_read_timeout 1h;
     }
 
+    # Push to the phone apps, on the JMAP listener
+    location /push/apns/ { proxy_pass http://127.0.0.1:18443; }
+    location /push/fcm/  { proxy_pass http://127.0.0.1:18443; }
+
     # CalDAV (MK_MAIL_PUBLISH_CALDAV) and CardDAV (MK_MAIL_PUBLISH_CARDDAV)
     location = /.well-known/caldav   { proxy_pass http://127.0.0.1:18444; }
     location /dav/                   { proxy_pass http://127.0.0.1:18444; }
@@ -485,6 +494,65 @@ With the web client served (#688), the last line sends `/` to the `webmail` serv
 | TXT `_carddavs._tcp` | `path=/dav/` | yes, with the SRV record above |
 
 All of them are optional: a missing one does not make the domain incomplete, and the page checks each against DNS. JMAP has no SRV record: clients find it at `https://<host>/.well-known/jmap` (RFC 8620 section 2.2), so the mail host name is all they need.
+
+### Push to the iPhone app
+
+The app shows "New mail" and the unread number through Apple's push service (APNs). mk-mail sends them itself, over outbound https to `api.push.apple.com`, and never sends a sender, a subject or an address. It needs JMAP on (step 1), the `/push/apns/` route (step 7) and an APNs key. The key comes from the Apple developer account that publishes the app, so this is for whoever publishes a build of it under their own bundle id.
+
+| Variable | Value |
+|---|---|
+| `MK_MAIL_PUSH_APNS_KEY_SOURCE` | the key's path **on the host**, like `/etc/mailkern/apns/AuthKey.p8` |
+| `MK_MAIL_PUSH_APNS_KEY_FILE` | its path **in the container**, always `/run/mailkern-push/apns.p8` |
+| `MK_MAIL_PUSH_APNS_KEY_ID` | the key's id, 10 letters and digits |
+| `MK_MAIL_PUSH_APNS_TEAM_ID` | the developer team's id, 10 letters and digits |
+| `MK_MAIL_PUSH_APNS_TOPIC` | the app's bundle id |
+
+**Set all five or none.** With JMAP on, mk-mail does not start when one is missing or the key cannot be used, and then no mail is served. So place the key, try it, and only then set the variables.
+
+**1. Place the key.** Apple lets you download the `.p8` file once: keep the master copy somewhere safe off the server. Copy the file to the host by path, never pasted, printed or put in a variable. Then, as root:
+
+```sh
+install -d -o root -g root -m 0700 /etc/mailkern/apns
+install -o 10001 -g 10001 -m 0600 <the copied file> /etc/mailkern/apns/AuthKey.p8
+stat -c '%a %u %n' /etc/mailkern/apns/AuthKey.p8
+```
+
+`stat` says `600 10001`: uid 10001 is mk-mail's user, and mk-mail refuses a key that others may read. Remove the copied file afterwards. Do not put the key on the `mk-mail-data` volume, because a backup of the volumes would take it along. If the host's backup copies `/etc`, leave this folder out of it.
+
+**2. Try it beside the running server.** This starts mk-mail's image once more with the key, an empty store in memory and no network, so it touches neither the mail nor Apple. The token is a dummy. SMTP, JMAP and the control plane's address are set because mk-mail reads the push settings only with them:
+
+```sh
+docker run -d --name mailkern-push-trial --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --tmpfs /var/lib/mailkern-mail:uid=10001,gid=10001,mode=0700,size=64m \
+  --mount type=bind,source=/etc/mailkern/apns/AuthKey.p8,target=/run/mailkern-push/apns.p8,readonly \
+  -e MK_MAIL_HOSTNAME=mail.example.com -e MK_MAIL_SMTP_ADDR=:25 -e MK_MAIL_JMAP_ADDR=:8443 \
+  -e MK_MAIL_CONTROL_PLANE_URL=http://127.0.0.1:8081 \
+  -e MAILSERVER_SERVICE_TOKEN=trial-only-not-a-real-token-0123456789 \
+  -e MK_MAIL_PUSH_APNS_KEY_FILE=/run/mailkern-push/apns.p8 \
+  -e MK_MAIL_PUSH_APNS_KEY_ID=<key id> \
+  -e MK_MAIL_PUSH_APNS_TEAM_ID=<team id> \
+  -e MK_MAIL_PUSH_APNS_TOPIC=<bundle id> \
+  <mk-mail's image>
+sleep 10
+docker ps -a --filter name=mailkern-push-trial --format '{{.Status}}'
+docker logs mailkern-push-trial 2>&1 | grep -E '"level":"ERROR"|mk-mail started'
+docker rm -f mailkern-push-trial
+```
+
+- **Good:** the status is `Up … (healthy)` and the log has `mk-mail started` and no `ERROR` line. (Its warnings that the control plane is not available are expected.)
+- **A key others may read:** the status is `Exited (1)` and the log says `the key file may be read by others`.
+- **A missing file:** Docker refuses to start it with `bind source path does not exist`.
+
+It proves the file, its mode and that the settings belong together. It does not prove that Apple accepts the key: only the first real notification does.
+
+**3. Switch it on.** Set the five variables together and deploy.
+
+**Check:** `curl -s -o /dev/null -w '%{http_code}\n' https://mail.example.com/push/apns/d/x/verification` answers `401`. A `404` means push is off in mk-mail; a `200` is the web client's page, so the proxy's route is missing. When a phone registers, mk-mail logs `apns device registered`.
+
+**Replace the key:** place the new file under a new name, try it as in step 2, set `MK_MAIL_PUSH_APNS_KEY_SOURCE` and `MK_MAIL_PUSH_APNS_KEY_ID` together and deploy. Once a notification has arrived, revoke the old key at Apple and delete its file. Phones stay registered.
+
+**Withdraw it, or undo:** empty all five variables and deploy. The routes answer 404 again and the rest works as before. Then delete the file, and revoke the key at Apple if it may have leaked. Do not delete the file first: mk-mail does not start while `MK_MAIL_PUSH_APNS_KEY_SOURCE` names a file that is gone.
 
 ### What does not work
 
@@ -609,6 +677,10 @@ server {
         proxy_read_timeout 1h;
     }
 
+    # Push to the phone apps, on the JMAP listener
+    location /push/apns/ { proxy_pass http://127.0.0.1:18443; }
+    location /push/fcm/  { proxy_pass http://127.0.0.1:18443; }
+
     # CalDAV (MK_MAIL_PUBLISH_CALDAV) and CardDAV (MK_MAIL_PUBLISH_CARDDAV)
     location = /.well-known/caldav   { proxy_pass http://127.0.0.1:18444; }
     location /dav/                   { proxy_pass http://127.0.0.1:18444; }
@@ -622,7 +694,7 @@ server {
 
 The security and cache headers come from `webmail`; the proxy adds none and must not strip them. Keep `/.well-known/acme-challenge/` on port 80 as it is: it never reaches `webmail`.
 
-**With Coolify instead,** its proxy reaches the container network. Route the mail host's `/jmap`, `/.well-known/jmap`, `/.well-known/caldav`, `/.well-known/carddav` and `/dav` to `mk-mail` (8443, 8444, 8445, as in step 7), and the rest of the host to `webmail` on 8080. This file sets no route itself (no `SERVICE_FQDN_*` marker), so nothing is exposed by a deploy alone. Path routes on one host name through Coolify's proxy are **not proven**. Test them with the check below before relying on them, and use nginx on the host if they fail.
+**With Coolify instead,** its proxy reaches the container network. Route the mail host's `/jmap`, `/push/apns`, `/push/fcm`, `/.well-known/jmap`, `/.well-known/caldav`, `/.well-known/carddav` and `/dav` to `mk-mail` (8443, 8444, 8445, as in step 7), and the rest of the host to `webmail` on 8080. This file sets no route itself (no `SERVICE_FQDN_*` marker), so nothing is exposed by a deploy alone. Path routes on one host name through Coolify's proxy are **not proven**. Test them with the check below before relying on them, and use nginx on the host if they fail.
 
 ### 5. Check it
 

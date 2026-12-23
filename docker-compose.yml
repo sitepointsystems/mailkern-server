@@ -170,6 +170,13 @@ services:
       # for the session's URLs. Empty: off.
       MK_MAIL_JMAP_ADDR: ${MK_MAIL_JMAP_ADDR:-}
       MK_MAIL_JMAP_URL: ${MK_MAIL_JMAP_URL:-}
+      # Push to the iPhone app (#1870, docs/OPERATIONS.md "Push to the iPhone app"), on the JMAP listener: the proxy
+      # routes the mail host name's /push/apns/ to ":8443" too. The key file is the path in the container,
+      # /run/mailkern-push/apns.p8 (mounted below). All four or none: mk-mail does not start on a part. Empty: off.
+      MK_MAIL_PUSH_APNS_KEY_FILE: ${MK_MAIL_PUSH_APNS_KEY_FILE:-}
+      MK_MAIL_PUSH_APNS_KEY_ID: ${MK_MAIL_PUSH_APNS_KEY_ID:-}
+      MK_MAIL_PUSH_APNS_TEAM_ID: ${MK_MAIL_PUSH_APNS_TEAM_ID:-}
+      MK_MAIL_PUSH_APNS_TOPIC: ${MK_MAIL_PUSH_APNS_TOPIC:-}
       # Calendars and contacts (#657, #683): plain HTTP for the proxy, which ends TLS on 443 and routes the mail host
       # name's /.well-known/caldav and /dav/ to ":8444", and /.well-known/carddav and /dav/addressbooks/ to ":8445".
       # CardDAV needs CalDAV on. Empty: off.
@@ -216,6 +223,14 @@ services:
     volumes:
       # The store, the spools, the trace journal and the ACME account and certificate.
       - mk-mail-data:/var/lib/mailkern-mail
+      # Apple's push key (#1870), read only, from its path on the host: never on the volume above, which backups copy.
+      # Unset: /dev/null, so no file is needed. A path that does not exist fails the start; it is never created.
+      - type: bind
+        source: ${MK_MAIL_PUSH_APNS_KEY_SOURCE:-/dev/null}
+        target: /run/mailkern-push/apns.p8
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       web:
         condition: service_healthy
