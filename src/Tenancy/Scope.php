@@ -160,7 +160,7 @@ final class Scope
         self::DOMAIN_ICONS_READ => 'Read the domain icon setting (whether a logo.dev key is set, never the key)',
         self::DOMAIN_ICONS_WRITE => 'Turn domain icons from logo.dev on or off, set the monthly credit cap, set and remove the logo.dev key',
         self::TENANT_AI_READ => 'Read the AI assist setting and this month\'s spend (whether an OpenRouter key is set, never the key)',
-        self::TENANT_AI_WRITE => 'Set the AI assist model, monthly cap, privacy and region, set and remove the OpenRouter key',
+        self::TENANT_AI_WRITE => 'Turn AI assist on or off for the tenant, set its model, monthly cap, privacy and region, set and remove the OpenRouter key',
         self::AI_USE => 'Use AI assist (translate, rewrite, summarise, draft a reply, suggest a subject): sends the text given to OpenRouter and spends from the monthly cap',
     ];
 

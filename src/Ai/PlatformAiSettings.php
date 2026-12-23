@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Mailkern\Ai;
 
+use Mailkern\Kernel\Time;
+
 /**
  * The platform operator's AI assist setting (work item #1880): one OpenRouter key for every tenant without a key of its
  * own. Like TenantAiSettings it says whether a key is kept, never the key. Version 0 is never saved: off, no key, no
@@ -80,5 +82,44 @@ final readonly class PlatformAiSettings
     public function spentIn(string $month): int
     {
         return $this->spentMonth === $month ? $this->spentMicroUsd : 0;
+    }
+
+    /**
+     * What platform_ai.* answer to a platform operator (#1884). The key is only "set" or not, with when and by whom.
+     *
+     * @param array{tenants_on_key: int, tenants: list<array{tenant_id: string, name: string, spent_micro_usd: int, actions: int}>} $split who runs on the key, and who spent what on it this month
+     * @return array<string, mixed>
+     */
+    public function toOperatorApi(\DateTimeImmutable $now, array $split): array
+    {
+        $utc = $now->setTimezone(new \DateTimeZone('UTC'));
+        return [
+            'object' => 'platform_ai',
+            'enabled' => $this->enabled,
+            'active' => $this->active(),
+            'key' => ['set' => $this->keySet, 'set_at' => Time::api($this->keySetAt), 'set_by' => $this->keySetBy],
+            'model' => $this->model,
+            'provider' => $this->model === null ? null : OpenRouterModels::author($this->model),
+            'monthly_cap_usd' => $this->capMicroUsd === null ? null : TenantAiSettings::usd($this->capMicroUsd),
+            'tenant_monthly_cap_usd' => TenantAiSettings::usd($this->tenantCapMicroUsd),
+            'zero_retention' => $this->zeroRetention,
+            'region' => $this->region,
+            'tenants_on_key' => $split['tenants_on_key'],
+            'usage' => [
+                'month' => $utc->format('Y-m'),
+                'spent_usd' => TenantAiSettings::usd($this->spentIn($utc->format('Y-m'))),
+                'renews_on' => $utc->modify('first day of next month')->format('Y-m-d'),
+                'tenants' => array_map(static fn (array $t): array => [
+                    'tenant_id' => $t['tenant_id'],
+                    'name' => $t['name'],
+                    'spent_usd' => TenantAiSettings::usd($t['spent_micro_usd']),
+                    'actions' => $t['actions'],
+                ], $split['tenants']),
+            ],
+            'status' => ['last_error' => $this->lastError, 'last_error_at' => Time::api($this->lastErrorAt)],
+            'version' => $this->version,
+            'updated_at' => $this->version === 0 ? null : Time::api($this->updatedAt),
+            'updated_by' => $this->updatedBy,
+        ];
     }
 }

@@ -4,6 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-23
 
+**AI assist on one key of the platform, the second half: the pages and the API** (this pull request, work item #1884, slice S2 of the plan #1880; [AI-ASSIST.md](AI-ASSIST.md), "The platform's key").
+- **For the platform operator:** a new page, AI assist, in the platform menu, and `platform_ai.*` in the API: the switch, the key (never shown again), the model, the shared cap, the ceiling per tenant, and who spent what this month.
+- **For a tenant:** its AI assist page says when the platform provides AI assist, and has a button that turns AI assist off for everyone in it. Its spend on its own key and on the platform's are shown apart.
+- **For users:** whoever accepted the statement under the tenant's own key reads it again once the tenant is on the platform's key.
+- **It starts only when the operator sets it up:** a key, a model and a shared cap, and the switch on. From then on every tenant without a key of its own has AI assist.
+- **No migration, no new setting.**
+
 **AI assist on one key of the platform, the first half** (this pull request, work item #1880, slice S1 of its plan; [AI-ASSIST.md](AI-ASSIST.md), "The platform's key").
 - **What it will do:** a tenant without an OpenRouter key of its own gets AI assist on the platform operator's key. A tenant's own key always wins, and a tenant can switch AI assist off.
 - **Built:** the setting and its sealed key, which key a call runs on, the shared monthly cap and the ceiling per tenant ($10 to start). The shared cap has no default: until the operator sets it, the key serves no one.
