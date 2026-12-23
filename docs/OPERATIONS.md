@@ -11,9 +11,10 @@ Everything `mk-mail` keeps is on its volume, mounted at `/var/lib/mailkern-mail`
 | `tenants/` | the mail store: per tenant its mailboxes (messages, folders, indexes) and its quarantine | **yes**, one file per tenant |
 | `spool/inbound/` | mail acknowledged with `250` and not yet copied into mailboxes; normally empty within seconds | no: transient. After a crash `mk-mail` replays it at start |
 | `spool/outbound/` | mailboxes' sent mail waiting while the control plane did not answer (#1553); empty once it answers | no: transient. After a crash `mk-mail` replays it at start and hands it over; `damaged/` holds entries it could not read |
+| `spool/forward/` | copies waiting to be sent to their mailboxes' outside addresses (#1718); `done/` holds an empty file for each finished one for 14 days, `damaged/` what could not be read | no: transient, and the mailbox has its own copy. After a restart `mk-mail` goes on with what waits |
 | `spool/trace/` | the mail trace's journal before it is shipped to the control plane | no: the control plane's database holds the trace, and the host backup dumps that database |
 | `acme/` | the ACME account key and the certificate | no: it holds a private key, and a lost certificate is issued again at start |
-| `backups/` | the backup files `mk-admin backup` writes (the default `-out`) | they are the backup |
+| `backups/` | the backup files `mk-admin backup` writes (the default `-out`), and `status.json`, how the last run and the last restore check went | they are the backup |
 | `tmp/` | files being written | no |
 
 One part of `tenants/` is not in a backup: each mailbox's `search/`, its word index, which is made again from the messages.
@@ -31,6 +32,13 @@ Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB 
 - **Output.** One line per tenant:
   `backup <tenant> <file> mailboxes=… folders=… messages=… held=… bytes=… vanished=… unknown=…`.
   The exit status is 0 only when every tenant was backed up.
+- **The status (#1719).** Each run over every tenant is recorded in the store's `backups/status.json` (mode 0600), also when `-out` puts the files elsewhere: when it started and ended, whether every tenant was backed up, how many tenants there are, the size of the files written, and the store ids of the tenants that failed (the first 1,000). No address or name is in it.
+  - **A failed run** is recorded too, and the last good run is kept beside it. A run that was killed is not recorded: the last one just gets older.
+  - **A run with `-tenant`** is not recorded, because it is not a full backup.
+  - **A status that cannot be written** is a warning on stderr. The backup and its exit status stay as they were.
+  - **`mk-mail` reports it** on the internal `/healthz` under `backups`: `state` is `recorded`, `none` (nothing recorded yet) or `unreadable`, with `last_backup`, `last_good_backup`, `last_check` and `last_good_check`, and at most 20 failed ids (`failed` counts them all). A late or failed backup never changes `status` from `ok`.
+  - **Platform operators see it** at `/platform/backups` (`platform_backups.get`, #1724), read at `MAILSERVER_URL`: the last run, the tenants it covered, the failed ones by name, and the last restore check. The page and the dashboard's "Worth a look" warn when the last complete backup is over 7 hours old (red over 13), when the last run failed or none is recorded, and when the last restore check failed or none has passed for 35 days.
+  - **It does not say** whether the host backup carried the files to the Storage Box. Mailkern cannot see that.
 - **Owner: the schedule.** A root cron line on the host, 15 minutes before each run of the host backup (which runs at 00, 06, 12 and 18):
 
   ```
@@ -98,10 +106,11 @@ A set can go to three kinds of target. A target file describes one as JSON:
 ## Checking a backup (the restore drill)
 
 ```
-docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin verify-backup -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>
+docker exec "$(docker ps -q -f label=coolify.serviceName=mk-mail)" /mk-admin verify-backup -store /var/lib/mailkern-mail -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>
 ```
 
 - **What it does:** restores the file into a scratch store, opens every mailbox, loads every folder, and checks that every indexed message has its file. It prints the report as JSON and removes the scratch store.
+- **`-store`:** the store the result is recorded in (`backups/status.json`, "The status" above): the time, passed or not, and the `missing` and `damaged` counts. The store's mail is not touched. Passed is exit status 0, so look at `missing` too. Without the flag nothing is recorded. Only the last check and the last passed one are kept, so when you check several files, look at each one's exit status.
 - **`-tmp`:** the scratch store needs room for one tenant's mail. It must sit on the volume, because the container's root filesystem is read-only.
 - **The report:**
   - `messages`: what the indexes hold.
@@ -135,6 +144,8 @@ No real mail is copied into the production `mk-mail` until all four hold, in thi
 - **How it works:** it writes into a staging directory under `tmp/` and checks every mailbox and folder there. Only then does it move the tenant into place with one rename, and it prints the same report as `verify-backup`.
 - **What it refuses:** a store that already holds the tenant, and a file that is cut, damaged or holds anything but the store's own files.
 - **What it never brings back (work item #1572):** erased mail. A tenant erased since the backup was made (its tombstone `erased/<tenant>.json` is in the store) is not restored at all, and with `-erased FILE` every tenant and mailbox on the control plane's list is left out. The report names them under `skipped_erased`. Backups themselves keep erased mail until they rotate (14 days by default); none is rewritten. Tombstones are kept for the retention plus 30 days (44 by default) and then pruned by mk-mail's daily sweep.
+
+- **Stop `mk-mail` before any database restore** (the control plane's MariaDB), and start it again only when the right database is back and checked. mk-mail's sweep, at each start and once a day, erases stores older than 24 hours that the control plane does not know. As a safety net (work item #1772) it erases nothing when more than 2 stores and more than 10 % of them are unknown, or when nothing at all is known: it logs an error, and `/healthz` shows `too_much_unknown` as the `alarm` of `erasure_sweep`. A few mailboxes made after an older dump can still be within that limit, and would be erased for good.
 
 ### One tenant, the server otherwise fine
 
@@ -204,11 +215,53 @@ While the control plane does not answer, a logged-in mailbox's mail for other do
 - **Damaged entries** are never sent and never deleted by mk-mail. `mk-admin outbound-damaged` in the mk-mail container lists them; look at them and remove them by hand.
 - **Deploy mk-mail before the control plane** for this release: the control plane's mailbox answer gains `send_limit_hour`, which an older mk-mail refuses.
 
+## Forwarding to outside addresses (work item #1718)
+
+A mailbox or a shared mailbox can also send its mail to one outside address. `mk-mail` sends the message as it came, with its original sender, straight to the mail servers of that address's domain on port 25. The mailbox always keeps its own copy. Only domains on the operators' list are ever sent to, and the list starts empty. How the sender works: `mailserver/README.md`, "Forwarding to an outside address".
+
+### Before the first forward
+
+- **Deploy mk-mail before the control plane.** An older mk-mail refuses the recipients answer's `forward_to`, and mail to a forwarding mailbox would wait.
+- **The PTR.** The IPv4 address that mk-mail's container leaves from needs a PTR record with the name in `MK_MAIL_HOSTNAME`, and that name must resolve back to the same address. It is set at the hosting provider, by the owner. mk-mail does not start sending with a host name that is not a full domain name: the forwards then wait, and `spool.forward.error` in `/healthz` says why.
+- **Outgoing port 25** must be open from mk-mail's container. Some providers block it until asked. While it is blocked every try ends as `forward_waiting` with the reason `connect` in the mail trace.
+- **SPF and DMARC at the receiver.** The original sender is kept, so SPF fails there for mail from outside. DMARC still passes when the sender's DKIM signature does, since the message is not changed. A receiver that refuses on SPF alone must be told to accept this server's address.
+
+### Turn it on
+
+1. As a platform operator, open **Forwarding domains** (`/platform/forward-domains`) and add the domain of the outside address. The match is exact: a subdomain is a domain of its own.
+2. On the mailbox or shared mailbox, set **Forward to** (`forward_to` over the API and MCP).
+3. Send one mail to the mailbox from outside and open its mail trace: `To be forwarded`, then `Forwarded` with the mail server that took it.
+
+### What is forwarded
+
+- **Forwarded:** mail the spam and virus checks accept, to the mailbox's own address or to an alias of it.
+- **Not forwarded:** mail that goes to Junk or quarantine, also when it is released later; mail the domain's catch-all took; mail a rule forwarded from another mailbox; mail whose From is the mailbox itself or one of its aliases; mail that had been delivered to the mailbox before, or that has passed 25 servers. The last three are in the trace as `Not forwarded`, except a rule's copy, which leaves no event.
+- **A copy over 25 MiB** fails at once.
+
+### Switch it off
+
+No step needs a deploy or a restart, and each also stops what already waits: the control plane is asked again before every try, and a forward that is no longer allowed is dropped as `Not forwarded`.
+
+- **One mailbox:** empty its **Forward to**.
+- **One domain:** remove it on **Forwarding domains**. The page first says how many mailboxes forward there. They keep the address, so adding the domain again turns them on again.
+- **Everything:** remove every domain on the list.
+
+A message already on its way to the other server when this is done may still arrive.
+
+### Watch it
+
+- **`spool.forward` in mk-mail's `/healthz`:** `files` and `oldest_age_seconds` are what waits. `sent`, `skipped`, `failed` and `last_failed_at` count since mk-mail started.
+- **`alarm`** is on for 24 hours after a forward failed, at 80 % of the spool (1 GiB or 10,000 messages), and while forwards wait that cannot be sent at all. The counts and the 24 hours are in memory: a restart clears them. The trace and the notice stay.
+- **A forward that failed** puts a notice in the mailbox, with the sender, the subject and the reason, and `Forward failed` in the trace. It is not tried again; the mailbox has the mail. A refusal (5xx) fails at once, everything else after three days of tries.
+- **When the spool is full** the mail for forwarding mailboxes waits in the inbound spool, copy and all, until there is room. Look at why the other server does not take mail, or switch the domain off.
+- **While the control plane does not answer** the forwards wait. mk-mail never sends on an older answer.
+- **A duplicate** can reach the outside address when a connection drops after the message went over and before the answer came. It has the same Message-ID.
+
 ## Health and alarms
 
 The web app's own `/healthz` answers everyone with the status alone: `{"status":"ok"}` with 200, or `{"status":"unavailable"}` with 503 when the database, a migration or Redis is not right. That is all an uptime check or a deploy script needs. The checks behind it (the database `schema_version`, pending migrations, timings and the reason a dependency failed) are shown only on the internal port (`MAILSERVER_INTERNAL_PORT`, 8081, when `MAILSERVER_SERVICE_TOKEN` is set) and to an operator signed in to the admin UI, who can open `https://<app host>/healthz` in the same browser (work item #709). The schema version tells an outsider which release runs, so it is no longer public.
 
-mk-mail's `/healthz` on its internal port reports the listeners, the spool, the delivery, the trace, the certificates, the word indexes (`search_indexing`) and, with a scanner set, the virus scanner (`virus_scanning`: its state, engine, signatures and their age). Its warnings are `scan_unreachable` (away for more than 5 minutes) and `scan_signatures_stale` (signatures older than 48 hours); neither makes mk-mail unhealthy. The alarms of section 6 (disk below 15 %, spool older than 15 minutes, certificate under 14 days, and the rest) go to the stack's monitoring once the owner chooses the channel. A backup cron line that fails writes to its log; wiring that log into the alarms is part of that choice.
+mk-mail's `/healthz` on its internal port reports the listeners, the spool (with the outbound spool and the forwards to outside addresses under it), the delivery, the trace, the certificates, the word indexes (`search_indexing`) and, with a scanner set, the virus scanner (`virus_scanning`: its state, engine, signatures and their age). Its warnings are `scan_unreachable` (away for more than 5 minutes) and `scan_signatures_stale` (signatures older than 48 hours); neither makes mk-mail unhealthy. The alarms of section 6 (disk below 15 %, spool older than 15 minutes, certificate under 14 days, and the rest) go to the stack's monitoring once the owner chooses the channel. A backup cron line that fails writes to its log; wiring that log into the alarms is part of that choice.
 
 The virus scanner, `clamav` (docs/VIRUS-SCANNING.md), is used by mk-mail once `MK_MAIL_SCAN_ADDR` is set (`tcp://clamav:3310`), for mail received on port 25. **From then on mail depends on it:** while clamd is away, mail to every tenant that scans and defers (the default) is answered `451` and waits at its senders. To let mail through without it, empty `MK_MAIL_SCAN_ADDR` and redeploy mk-mail. `docker ps` shows it `healthy` about a minute after a start. When clamd or freshclam ends (a crash, or running out of memory), the container ends with it and Docker starts it again (#1183). Mail is deferred meanwhile, for the half minute to a minute clamd takes to load its signatures, and the container's restart count goes up by one. A count that keeps rising is a scanner that cannot stay up: its log says which daemon ended (`mailkern-start: clamd ended`). When it stays `unhealthy` with both daemons running, clamd is up but not answering: restart the `clamav` container. Its volume, `clamav-db`, holds only signatures, which are fetched again; it needs no backup.
 
@@ -585,11 +638,12 @@ For a host where another mail server (the "old server") holds 25, 465, 587 and 9
 ### Before any step: what Mailkern must offer that the old server does
 
 Read the old server's settings first (accounts, aliases, lists, catch-alls, scripts, routing) and compare. As of this file (2026-12-22), Mailkern does **not** have:
-- **Forwarding to an outside address or a mailing list.** Mailkern sends only through the tenant's SES, and SES refuses mail whose From is not a verified identity, so a forward of an outside sender's mail cannot go that way.
+- **Mailing lists:** one address that sends each mail on to several members. A mailbox forwards to one outside address at most (below).
 
 If the old server uses this, that is built first.
 
 Built since the first version of this list, so no longer in the way:
+- **Forwarding to an outside address** (#1718): one address per mailbox or shared mailbox, in a domain the operators allow. It needs the PTR and the outgoing port 25; see "Forwarding to outside addresses" above.
 - **A catch-all per mail domain** (#1704, #1705): set on the mail domain's page, or as `catch_all_mailbox_id` through the API and MCP. Mail to an address of the domain that is no mailbox and no alias goes to that mailbox, one copy per address it was sent to. A domain without one keeps answering `550 5.1.1`. What to know before turning one on:
   - The address and aliases of a deleted mailbox stay refused until the mailbox is erased.
   - When the catch-all mailbox is full, the sender gets `452 4.2.2` and tries again. Its mail follows the tenant's spam policy, so what reads the mailbox must read Junk too, and held mail is in the quarantine.

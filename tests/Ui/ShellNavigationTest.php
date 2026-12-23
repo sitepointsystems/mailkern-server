@@ -21,7 +21,7 @@ use Mailkern\Ui\Pages;
  */
 final class ShellNavigationTest extends AppTestCase
 {
-    private const array PLATFORM = ['Dashboard', 'Tenants', 'Users', 'Usage', 'Audit log', 'Feedback events', 'Domain icons', 'Platform mail trace'];
+    private const array PLATFORM = ['Dashboard', 'Tenants', 'Users', 'Usage', 'Audit log', 'Feedback events', 'Domain icons', 'Platform mail trace', 'Backups', 'Forwarding domains'];
 
     public function testHomeLeadsEachRoleToADashboard(): void
     {
@@ -123,7 +123,7 @@ final class ShellNavigationTest extends AppTestCase
         // The platform menu is a section of the account menu, with its heading, above Your profile.
         self::assertSame(['Platform'], $this->texts($page, '//*[@id="account-menu"]/p[@id="account-platform"]'));
         self::assertSame(self::PLATFORM, $this->texts($page, '//*[@id="account-menu"]//*[@data-account-platform]/a[@role="menuitem"]'));
-        self::assertSame(['/dashboard', '/tenants', '/users', '/usage', '/audit', '/raw-events', '/platform/domain-icons', '/platform/mail-traces'], $this->values($page, '//*[@data-account-platform]/a/@href'));
+        self::assertSame(['/dashboard', '/tenants', '/users', '/usage', '/audit', '/raw-events', '/platform/domain-icons', '/platform/mail-traces', '/platform/backups', '/platform/forward-domains'], $this->values($page, '//*[@data-account-platform]/a/@href'));
         self::assertSame([...self::PLATFORM, 'Your profile', 'Sessions', 'Light', 'Dark', 'Same as the system', 'Sign out'], $this->texts($page, '//*[@id="account-menu"]//*[@role="menuitem" or @role="menuitemradio"]'));
 
         // The header names the open tenant on the switcher; its panel lists the recent ones, the open one marked.

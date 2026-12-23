@@ -153,6 +153,22 @@ func (d *Directory) MailboxAddress(recipient string) string {
 	return m.MailboxAddress
 }
 
+// ForwardOf is the outside address the recipient's mailbox also sends its mail to (#1755), "" for none, and own, the
+// mailbox's own address followed by its aliases, from the same cached answer as Lookup's. An address that only the
+// domain's catch-all takes forwards nowhere. ok is false when the recipient cannot be looked up now.
+func (d *Directory) ForwardOf(recipient string) (to string, own []string, ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
+	defer cancel()
+	m, err := d.recipient(ctx, strings.ToLower(recipient))
+	if err != nil {
+		return "", nil, false
+	}
+	if m.Via == ViaCatchAll {
+		return "", nil, true
+	}
+	return m.ForwardTo, append([]string{m.MailboxAddress}, m.Aliases...), true
+}
+
 // SenderLists are the recipient's mailbox's and tenant's allow and block lists (M1.11 part 3), from the same cached
 // answer as Lookup's; false when the recipient cannot be looked up now, and the server then applies none.
 func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, bool) {
@@ -169,20 +185,29 @@ func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, 
 // Resolve maps a spool recipient to its mailbox. A recipient that cannot be resolved now (unknown, or the control
 // plane down) waits in the spool and is tried again.
 func (d *Directory) Resolve(recipient string) (store.Mailbox, bool) {
-	mb, _, ok := d.ResolveCatchAll(recipient)
-	return mb, ok
+	mb, _, ok, _ := d.ResolveCatchAll(recipient)
+	if !ok {
+		return store.Mailbox{}, false
+	}
+	return mb, true
 }
 
 // ResolveCatchAll is Resolve that also tells, from the same answer, whether the domain's catch-all took the recipient
-// (#1705), for the delivery's one copy per original recipient (delivery.CatchAlls).
-func (d *Directory) ResolveCatchAll(recipient string) (mb store.Mailbox, catchAll, ok bool) {
+// (#1705), for the delivery's one copy per original recipient (delivery.CatchAlls). err is set when the control plane
+// gave no answer about the recipient (#1773): that is temporary and says nothing about the address. Not ok without
+// an error is an answer: no mailbox for an address the control plane does not know, and the mailbox itself while its
+// tenant is suspended and it takes no mail (#1776).
+func (d *Directory) ResolveCatchAll(recipient string) (mb store.Mailbox, catchAll, ok bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
 	defer cancel()
 	m, err := d.recipient(ctx, recipient)
-	if err != nil || !m.AcceptsMail {
-		return store.Mailbox{}, false, false
+	switch {
+	case errors.Is(err, ErrNotLocal) || errors.Is(err, ErrUnknownRecipient):
+		return store.Mailbox{}, false, false, nil
+	case err != nil:
+		return store.Mailbox{}, false, false, err
 	}
-	return m.Store, m.Via == ViaCatchAll, true
+	return m.Store, m.Via == ViaCatchAll, m.AcceptsMail, nil
 }
 
 // Quota is the store's quota source: the quota from the mailbox's last answer, none before the first.

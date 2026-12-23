@@ -144,27 +144,27 @@ func TestWebSignIn(t *testing.T) {
 func TestWebCheckAndSignOut(t *testing.T) {
 	f, c := newWebFake(t)
 	f.answer("/internal/v1/web-sessions/check", http.StatusOK, string(fixture(t, "web-session.json")))
-	s, err := c.WebCheck(ctx, webToken, WebClient{})
+	s, err := c.WebCheck(ctx, webToken)
 	if err != nil || s.Mailbox.Address != "one@mail.example.com" {
 		t.Fatalf("%+v %v", s, err)
 	}
 	if b := f.body("/internal/v1/web-sessions/check"); b["token"] != webToken || len(b) != 1 {
 		t.Fatalf("%v", b)
 	}
-	if _, err := c.WebCheck(ctx, "mks_notatoken", WebClient{}); !errors.Is(err, ErrNoSession) {
+	if _, err := c.WebCheck(ctx, "mks_notatoken"); !errors.Is(err, ErrNoSession) {
 		t.Fatal(err)
 	}
 	f.answer("/internal/v1/web-sessions/check", http.StatusUnauthorized, problem(401, "unauthenticated", ""))
-	if _, err := c.WebCheck(ctx, webToken, WebClient{}); !errors.Is(err, ErrNoSession) {
+	if _, err := c.WebCheck(ctx, webToken); !errors.Is(err, ErrNoSession) {
 		t.Fatal(err)
 	}
 	f.answer("/internal/v1/web-sessions/check", http.StatusForbidden, problem(403, "tenant_suspended", ""))
 	var r *Refused
-	if _, err := c.WebCheck(ctx, webToken, WebClient{}); !errors.As(err, &r) || r.Code != "tenant_suspended" {
+	if _, err := c.WebCheck(ctx, webToken); !errors.As(err, &r) || r.Code != "tenant_suspended" {
 		t.Fatal(err)
 	}
 	f.answer("/internal/v1/web-sessions/check", http.StatusOK, string(fixture(t, "web-signin.json")))
-	if _, err := c.WebCheck(ctx, webToken, WebClient{}); !errors.Is(err, ErrUnavailable) {
+	if _, err := c.WebCheck(ctx, webToken); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a check's answer carries no token: %v", err)
 	}
 
@@ -222,20 +222,35 @@ func TestWebAppPasswords(t *testing.T) {
 
 	made := `{"app_password":{"id":"map_01KBQ8ZJ5Q7Y0X3H2AZ8B6R9VD","name":"Laptop","last_used_at":null,"created_at":"2026-12-10T06:00:00.000Z"},"password":"abcd-efgh-ijkm-npqr-stuv"}`
 	f.answer("/internal/v1/web-sessions/app-passwords/create", http.StatusCreated, made)
-	a, pw, err := c.WebCreateAppPassword(ctx, webToken, "Laptop")
+	a, pw, err := c.WebCreateAppPassword(ctx, webToken, "mailkern-old-password", "Laptop")
 	if err != nil || a.Name != "Laptop" || pw != "abcd-efgh-ijkm-npqr-stuv" {
 		t.Fatal(a, pw, err)
 	}
-	if b := f.body("/internal/v1/web-sessions/app-passwords/create"); b["name"] != "Laptop" {
+	if b := f.body("/internal/v1/web-sessions/app-passwords/create"); b["name"] != "Laptop" || b["current_password"] != "mailkern-old-password" || b["token"] != webToken {
 		t.Fatalf("%v", b)
 	}
 	f.answer("/internal/v1/web-sessions/app-passwords/create", http.StatusConflict, problem(409, "limit_reached", `,"detail":"A mailbox has at most 10 app passwords. Revoke one first."`))
 	var inv *Invalid
-	if _, _, err := c.WebCreateAppPassword(ctx, webToken, "Eleven"); !errors.As(err, &inv) || inv.Code != "limit_reached" || !strings.Contains(inv.Message, "at most 10") {
+	if _, _, err := c.WebCreateAppPassword(ctx, webToken, "mailkern-old-password", "Eleven"); !errors.As(err, &inv) || inv.Code != "limit_reached" || !strings.Contains(inv.Message, "at most 10") {
 		t.Fatal(err)
 	}
-	if _, _, err := c.WebCreateAppPassword(ctx, webToken, ""); !errors.As(err, &inv) || inv.Pointer != "/name" {
+	if _, _, err := c.WebCreateAppPassword(ctx, webToken, "mailkern-old-password", ""); !errors.As(err, &inv) || inv.Pointer != "/name" {
 		t.Fatal(err)
+	}
+	// the current password (#1778): none given is not a wrong one, and a control plane that refuses the field itself
+	// (one of another version) is not a wrong password either
+	if _, _, err := c.WebCreateAppPassword(ctx, webToken, "", "Laptop"); !errors.As(err, &inv) || inv.Pointer != "/current_password" || inv.Code != "required" {
+		t.Fatal(err)
+	}
+	f.answer("/internal/v1/web-sessions/app-passwords/create", http.StatusUnprocessableEntity, problem(422, "validation_failed", `,"errors":[{"pointer":"/current_password","code":"wrong","message":"The current password is wrong."}]`))
+	if _, _, err := c.WebCreateAppPassword(ctx, webToken, "x", "Laptop"); !errors.As(err, &inv) || inv.Pointer != "/current_password" || inv.Code != "wrong" {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"unknown_field", "required"} {
+		f.answer("/internal/v1/web-sessions/app-passwords/create", http.StatusUnprocessableEntity, problem(422, "validation_failed", `,"errors":[{"pointer":"/current_password","code":"`+code+`","message":"Not valid here."}]`))
+		if _, _, err := c.WebCreateAppPassword(ctx, webToken, "x", "Laptop"); !errors.Is(err, ErrUnavailable) || errors.As(err, &inv) {
+			t.Fatal(code, err)
+		}
 	}
 
 	f.answer("/internal/v1/web-sessions/app-passwords/revoke", http.StatusNoContent, "")

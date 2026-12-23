@@ -106,6 +106,24 @@ Do these in the client, with both accounts set up:
 
 9. Try to send from demo1 to an outside address: the recipient is taken, and after the message the client shows the refusal, `550 5.7.1 Not sent: example.com is not one of this tenant's sending domains. Add it under Domains first.` The demo has no SES connection, so nothing is sent.
 
+### The operators' Backups page (work item #1724)
+
+1. Start the stack with `web` as well (`… --wait web web-internal mk-mail-live`), and sign in once with demo1 in a mail client, so the mail server holds a tenant.
+2. Make an operator. The command prints a first password; sign in with it at `http://127.0.0.1:8080` and choose your own:
+
+   ```
+   docker compose -p mailkern-demo -f compose.local.yml exec web php bin/mailkern user:create-operator operator@example.com "Operator"
+   ```
+
+3. Open *Backups* in the platform menu (`http://127.0.0.1:8080/platform/backups`). It says that no backup has been recorded yet.
+4. Take a backup, in PowerShell (Git Bash needs `//mk-admin`), and load the page again. It shows the time, *Complete* and *1 of 1* tenants:
+
+   ```
+   docker compose -p mailkern-demo -f compose.local.yml --profile mailserver exec mk-mail-live /mk-admin backup
+   ```
+
+The backups are on the same tmpfs as the mail: they are gone when `mk-mail-live` stops, and the page then says again that none is recorded.
+
 ## 4. Stop it
 
 - `docker compose -p mailkern-demo -f compose.local.yml --profile mailserver down` stops it all. The mailboxes and their passwords stay in the database for the next start.

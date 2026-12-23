@@ -381,7 +381,7 @@ The test holds real mail, so take the backup of OPERATIONS.md ("Backups") once b
 
 ```
 docker compose exec -T mk-mail /mk-admin backup
-docker compose exec -T mk-mail /mk-admin verify-backup -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>
+docker compose exec -T mk-mail /mk-admin verify-backup -store /var/lib/mailkern-mail -tmp /var/lib/mailkern-mail/backups /var/lib/mailkern-mail/backups/<file>
 ```
 
 The image has no shell, so `exec` runs `/mk-admin` directly. The database needs its own dump (`docker compose exec -T mariadb sh -c 'mariadb-dump -u root -p"$MARIADB_ROOT_PASSWORD" --single-transaction mailkern' > mailkern.sql`, run on the server, the file kept off the repository). A restore of mail needs the database restored to the same point or later.

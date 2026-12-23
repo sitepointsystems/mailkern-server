@@ -201,8 +201,8 @@ func (c controlPlaneWebSessions) SignIn(ctx context.Context, username, password 
 	return token, webSession(s), nil
 }
 
-func (c controlPlaneWebSessions) Check(ctx context.Context, token string, client jmapd.WebClient) (jmapd.WebSession, error) {
-	s, err := c.client.WebCheck(ctx, token, webClient(client))
+func (c controlPlaneWebSessions) Check(ctx context.Context, token string) (jmapd.WebSession, error) {
+	s, err := c.client.WebCheck(ctx, token)
 	if err == nil && s.Mailbox.Paused {
 		return jmapd.WebSession{}, &jmapd.Refused{Reason: "mailbox_paused"}
 	}
@@ -233,8 +233,8 @@ func (c controlPlaneWebSessions) AppPasswords(ctx context.Context, token string)
 	return out, nil
 }
 
-func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, name string) (jmapd.AppPassword, string, error) {
-	a, password, err := c.client.WebCreateAppPassword(ctx, token, name)
+func (c controlPlaneWebSessions) CreateAppPassword(ctx context.Context, token, current, name string) (jmapd.AppPassword, string, error) {
+	a, password, err := c.client.WebCreateAppPassword(ctx, token, current, name)
 	if err != nil {
 		return jmapd.AppPassword{}, "", webErr(err)
 	}

@@ -211,6 +211,14 @@ final class UiRoutes
         foreach ($platformTraces->routes() as [$method, $path, $handler]) {
             $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $platformTraces->$handler(...)));
         }
+        $platformBackups = new PlatformBackupPages($this->pages);
+        foreach ($platformBackups->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $platformBackups->$handler(...)));
+        }
+        $forwardDomains = new PlatformForwardDomainPages($this->pages);
+        foreach ($forwardDomains->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $forwardDomains->$handler(...)));
+        }
     }
 
     /**

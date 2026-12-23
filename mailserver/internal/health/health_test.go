@@ -64,6 +64,28 @@ func TestHealthzReportsTheVirusScanning(t *testing.T) {
 	}
 }
 
+// The backups are reported, and never make mk-mail itself unhealthy.
+func TestHealthzReportsTheBackups(t *testing.T) {
+	rec := httptest.NewRecorder()
+	HandlerFor(Info{Version: "v", Backups: func() any { return map[string]string{"state": "none"} }}).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `"status":"ok"`) ||
+		!strings.Contains(body, `"backups":{"state":"none"}`) {
+		t.Fatalf("%d %s", rec.Code, body)
+	}
+}
+
+// The erasure sweep's alarm is reported, and never makes mk-mail itself unhealthy.
+func TestHealthzReportsTheErasureSweep(t *testing.T) {
+	rec := httptest.NewRecorder()
+	HandlerFor(Info{Version: "v", ErasureSweep: func() any { return map[string]string{"alarm": "too_much_unknown"} }}).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `"status":"ok"`) ||
+		!strings.Contains(body, `"erasure_sweep":{"alarm":"too_much_unknown"}`) {
+		t.Fatalf("%d %s", rec.Code, body)
+	}
+}
+
 func TestHealthzAnswersOkWithTheVersionAndNoListenersWhenNoneIsOn(t *testing.T) {
 	rec := httptest.NewRecorder()
 	Handler("v-test").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"strings"
@@ -27,6 +28,10 @@ import (
 // other recipient of the entry is still waiting, its sender gets one notification naming every expired recipient,
 // and the entry goes.
 //
+// A copy for a mailbox whose tenant is suspended is held instead, and delivered when the suspension ends; it expires
+// thirty days after the message came (#1776). The control plane sends nothing for a suspended tenant, so while it is
+// suspended only a sender with a mailbox here gets the notification; an outside sender's is refused.
+//
 //   - Only to an authenticated envelope sender (a login here, or SPF pass for MAIL FROM, as the vacation reply),
 //     never to the null sender, automatic mail (Auto-Submitted other than no) or a report (multipart/report).
 //   - A sender with a mailbox here gets it in that Inbox, from the null sender (the Bouncer's Local); anyone else
@@ -38,6 +43,7 @@ import (
 // Times of the bounce.
 const (
 	BounceAfter        = 72 * time.Hour
+	SuspendedAfter     = 30 * 24 * time.Hour // for the copies of a suspended tenant (#1776)
 	bounceRetryFor     = 48 * time.Hour
 	bouncesPerHour     = 100
 	maxBounceHeaderLen = dsn.MaxHeaders
@@ -67,32 +73,34 @@ type ownFull struct{ err error }
 func (o ownFull) Error() string { return o.err.Error() }
 func (o ownFull) Unwrap() error { return o.err }
 
-// deadline is when an entry's waiting copies expire.
-func (a *Agent) deadline(env spool.Envelope) time.Time {
+// deadline is when the copies of an entry that may wait for after (BounceAfter or SuspendedAfter) expire.
+func (a *Agent) deadline(env spool.Envelope, after time.Duration) time.Time {
 	start := env.ReceivedAt
 	if a.since.After(start) {
 		start = a.since
 	}
-	return start.Add(BounceAfter)
+	return start.Add(after)
 }
 
 // expire writes the recipients past the deadline into the entry's bounce record: full lists the indexes whose own
-// mailbox is full, unknown those without a mailbox. It returns the record and whether those recipients are no
-// longer waiting.
-func (a *Agent) expire(id string, env spool.Envelope, b spool.Bounce, has bool, full, unknown []int) (spool.Bounce, bool, error) {
+// mailbox is full, unknown those without a mailbox, held those whose tenant is suspended. It returns the record and
+// whether those recipients are no longer waiting. The time left to send the notification counts from the last expiry:
+// it cannot go before, and a suspended tenant's copy expires weeks after the others.
+func (a *Agent) expire(id string, b spool.Bounce, has bool, full, unknown, held []int) (spool.Bounce, bool, error) {
 	if !has {
-		b = spool.Bounce{TraceID: traceid.Message(traceid.New(), 1), DecidedAt: a.now().UTC()}
+		b = spool.Bounce{TraceID: traceid.Message(traceid.New(), 1)}
 	}
-	for _, i := range full {
-		if !b.Has(i) {
-			b.Expired = append(b.Expired, spool.Expired{Index: i, Reason: spool.BounceMailboxFull})
+	b.DecidedAt = a.now().UTC()
+	add := func(indexes []int, reason string) {
+		for _, i := range indexes {
+			if !b.Has(i) {
+				b.Expired = append(b.Expired, spool.Expired{Index: i, Reason: reason})
+			}
 		}
 	}
-	for _, i := range unknown {
-		if !b.Has(i) {
-			b.Expired = append(b.Expired, spool.Expired{Index: i, Reason: spool.BounceUnknownRecipient})
-		}
-	}
+	add(full, spool.BounceMailboxFull)
+	add(unknown, spool.BounceUnknownRecipient)
+	add(held, spool.BounceTenantSuspended)
 	if err := a.spool.WriteBounce(id, b); err != nil {
 		return b, has, err
 	}
@@ -159,22 +167,36 @@ func (a *Agent) sendBounce(id string, env spool.Envelope, msg io.ReadSeeker, b s
 	mail, _ := sieve.NewMail(bytes.NewReader(append(append([]byte{}, headers...), '\r', '\n')), int64(len(headers)+2))
 	why := noBounce(env, mail)
 	sent := "none"
-	// the tenant that sends it: the first full mailbox's
+	// the tenant that sends it: the first full mailbox's, or a suspended tenant's when there is no other
 	var account string
 	var tenant store.Mailbox
+	unanswered := false // a lookup got no answer: who sends the notification, and how, is not known now (#1773)
 	for _, e := range b.Expired {
-		if e.Reason == spool.BounceMailboxFull {
-			if mb, ok := a.resolver.Resolve(env.Recipients[e.Index]); ok {
+		if e.Reason != spool.BounceUnknownRecipient {
+			mb, _, ok, err := a.resolve(env.Recipients[e.Index])
+			if ok || account == "" && suspended(mb, ok) {
 				account, tenant = env.Recipients[e.Index], mb
+			}
+			if ok {
 				break
 			}
+			unanswered = unanswered || err != nil
 		}
 	}
-	_, local := a.resolver.Resolve(env.MailFrom)
+	from, _, local, err := a.resolve(env.MailFrom)
+	// #1776: a sender whose own tenant is suspended still has its mailbox here; the notification is held for it in the
+	// spool as any mail is
+	local = local || suspended(from, local)
+	// the sender's own lookup decides between its Inbox and the outside; a full mailbox's only matters without another
+	unanswered = err != nil || !local && account == "" && unanswered
 	switch {
 	case why != "":
 	case a.bounces == nil:
 		why = "no_sending_path"
+	case unanswered && a.now().Before(b.DecidedAt.Add(bounceRetryFor)):
+		return fmt.Errorf("%w (for the bounce)", errLookup) // tried again with the entry's pause
+	case unanswered:
+		why = "unavailable"
 	case !local && account == "":
 		why = "no_tenant" // every recipient is unknown here: no tenant's sending service to use
 	}
@@ -188,7 +210,11 @@ func (a *Agent) sendBounce(id string, env spool.Envelope, msg io.ReadSeeker, b s
 			e.MessageID = strings.TrimSpace(first(mail.Header("Message-ID")))
 		}
 		for _, x := range b.Expired {
-			e.Recipients = append(e.Recipients, dsn.ExpiredRecipient{Address: env.Recipients[x.Index], Reason: x.Reason})
+			r := dsn.ExpiredRecipient{Address: env.Recipients[x.Index], Reason: x.Reason}
+			if x.Reason == spool.BounceTenantSuspended {
+				r.Waited = SuspendedAfter
+			}
+			e.Recipients = append(e.Recipients, r)
 		}
 		fromDomain := a.hostname
 		if !local {
@@ -222,14 +248,17 @@ func (a *Agent) sendBounce(id string, env spool.Envelope, msg io.ReadSeeker, b s
 	}
 	for _, x := range b.Expired {
 		status := "5.2.2"
-		if x.Reason == spool.BounceUnknownRecipient {
+		switch x.Reason {
+		case spool.BounceUnknownRecipient:
 			status = "5.1.1"
+		case spool.BounceTenantSuspended:
+			status = "5.2.1"
 		}
 		data := map[string]any{"status": status, "reason": x.Reason, "sent": sent}
 		if why != "" {
 			data["why"] = why
 		}
-		mb, _ := a.resolver.Resolve(env.Recipients[x.Index])
+		mb, _, _, _ := a.resolve(env.Recipients[x.Index]) // a suspended tenant's mailbox too: the event is its tenant's
 		a.traceEvent(env, x.Index, trace.Bounced, mb, data)
 	}
 	a.mu.Lock()

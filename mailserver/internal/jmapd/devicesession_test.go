@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// The Mailkern apps stay signed in (#1648): the MailkernApp/<platform> marker goes to the sign-in and the check, a
+// The Mailkern apps stay signed in (#1648): the MailkernApp/<platform> marker goes to the sign-in only (#1774), a
 // device session's cookie lasts 400 days and is set again at every use, and the webmail lists and signs out sessions.
 
 const iosUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MailkernApp/ios"
@@ -72,9 +72,6 @@ func TestADeviceSessionKeepsItsCookie(t *testing.T) {
 	if s.status != http.StatusOK || !strings.Contains(s.header.Get("Set-Cookie"), deviceMaxAg) {
 		t.Fatalf("%d %v %s", s.status, s.header.Values("Set-Cookie"), s.body)
 	}
-	if ws.web.checkClient.Platform != "ios" {
-		t.Fatalf("the check was not told the platform: %+v", ws.web.checkClient)
-	}
 	// the JMAP API with the cookie sets it again too
 	if g := ws.do(t, http.MethodGet, "/jmap/session", "", "", ws.withCookie(token, map[string]string{"User-Agent": iosUA})); g.status != http.StatusOK || !strings.Contains(g.header.Get("Set-Cookie"), deviceMaxAg) {
 		t.Fatalf("jmap session: %d %v", g.status, g.header.Values("Set-Cookie"))
@@ -91,14 +88,35 @@ func TestADeviceSessionKeepsItsCookie(t *testing.T) {
 	}
 }
 
-func TestABrowserSessionCheckedByAnAppBecomesADevice(t *testing.T) {
+// #1774: a browser session's cookie sent with an app's user agent stays a browser session, so a stolen one still ends.
+// That the platform is not sent with the check: Check takes the token only, and controlplane's TestWebCheckAndSignOut
+// reads what goes over the wire.
+func TestABrowserSessionCheckedByAnAppStaysABrowserSession(t *testing.T) {
 	ws := newWebServer(t, nil)
-	// signed in before the app carried the marker; then past the one-minute cache, so the control plane is asked
 	token := ws.signIn(t)
-	ws.advance(2 * time.Minute)
-	s := ws.do(t, http.MethodGet, "/jmap/auth/session", "", "", ws.withCookie(token, map[string]string{"User-Agent": iosUA}))
-	if s.status != http.StatusOK || s.json(t)["device"] != true || !strings.Contains(s.header.Get("Set-Cookie"), deviceMaxAg) {
+	ws.advance(2 * time.Minute) // past the one-minute cache, so the control plane is asked
+	asked := ws.web.checkCount()
+	app := ws.withCookie(token, map[string]string{"User-Agent": iosUA})
+	s := ws.do(t, http.MethodGet, "/jmap/auth/session", "", "", app)
+	if s.status != http.StatusOK || s.json(t)["device"] != false || len(s.header.Values("Set-Cookie")) != 0 {
 		t.Fatalf("%d %v %s", s.status, s.header.Values("Set-Cookie"), s.body)
+	}
+	if ws.web.checkCount() != asked+1 {
+		t.Fatal("the control plane was not asked")
+	}
+	if g := ws.do(t, http.MethodGet, "/jmap/session", "", "", app); g.status != http.StatusOK || len(g.header.Values("Set-Cookie")) != 0 {
+		t.Fatalf("jmap session: %d %v", g.status, g.header.Values("Set-Cookie"))
+	}
+
+	// once it has ended, signing in with the password makes the app a device session
+	ws.web.end(token)
+	ws.advance(2 * time.Minute)
+	if e := ws.do(t, http.MethodGet, "/jmap/auth/session", "", "", app); e.status != http.StatusUnauthorized {
+		t.Fatalf("an ended session: %d %s", e.status, e.body)
+	}
+	r := ws.signInAs(t, iosUA, `{"username":"one@example.com","password":"`+passOne+`"}`)
+	if r.json(t)["device"] != true || !strings.Contains(r.header.Get("Set-Cookie"), deviceMaxAg) {
+		t.Fatalf("the app's sign-in: %v %s", r.header.Values("Set-Cookie"), r.body)
 	}
 }
 

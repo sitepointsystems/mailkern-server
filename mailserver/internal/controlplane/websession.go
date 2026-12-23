@@ -50,7 +50,7 @@ type WebSession struct {
 	Mailbox   Mailbox
 }
 
-// WebClient is what mk-mail tells the control plane about the client that signs in or checks (#1648): the platform of
+// WebClient is what mk-mail tells the control plane about the client that signs in (#1648): the platform of
 // a Mailkern app's MailkernApp/<platform> user agent marker ("" for a browser), and the device name the app gave.
 type WebClient struct {
 	Platform   string
@@ -118,14 +118,14 @@ type wireSessionListed struct {
 // maxListedSessions: 20 devices and 20 browser sessions a mailbox.
 const maxListedSessions = 40
 
-// webClientFields are the sign-in's and the check's client fields: none for a browser, so an answer to a browser is
-// exactly what it was before #1648.
-func webClientFields(cl WebClient, withName bool) map[string]string {
+// webClientFields are the sign-in's client fields: none for a browser, so an answer to a browser is exactly what it
+// was before #1648. A check sends none (#1774).
+func webClientFields(cl WebClient) map[string]string {
 	if !PlatformForm.MatchString(cl.Platform) {
 		return nil
 	}
 	m := map[string]string{"platform": cl.Platform}
-	if name := cleanDeviceName(cl.DeviceName); withName && name != "" {
+	if name := cleanDeviceName(cl.DeviceName); name != "" {
 		m["device_name"] = name
 	}
 	return m
@@ -172,7 +172,7 @@ func (c *Client) WebSignIn(ctx context.Context, username, password, remoteIP str
 		return "", WebSession{}, ErrBadLogin
 	}
 	fields := map[string]string{"username": username, "password": password, "remote_ip": remoteIP}
-	for k, v := range webClientFields(cl, true) {
+	for k, v := range webClientFields(cl) {
 		fields[k] = v
 	}
 	body, _ := json.Marshal(fields)
@@ -195,9 +195,9 @@ func (c *Client) WebSignIn(ctx context.Context, username, password, remoteIP str
 }
 
 // WebCheck gives the live session of a token and its mailbox: ErrNoSession when there is none, *Refused while the
-// mailbox may not log in. A live browser session checked by a Mailkern app (cl.Platform) becomes a device session.
-func (c *Client) WebCheck(ctx context.Context, token string, cl WebClient) (WebSession, error) {
-	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/check", token, webClientFields(cl, false))
+// mailbox may not log in. Only the token is sent: what the client says it is counts at the sign-in alone (#1774).
+func (c *Client) WebCheck(ctx context.Context, token string) (WebSession, error) {
+	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/check", token, nil)
 	switch {
 	case err != nil:
 		return WebSession{}, err
@@ -277,12 +277,21 @@ func (c *Client) WebAppPasswords(ctx context.Context, token string) ([]WebAppPas
 	return nil, webError(status, answer)
 }
 
-// WebCreateAppPassword makes an app password for the session's mailbox. The password is in this answer only.
-func (c *Client) WebCreateAppPassword(ctx context.Context, token, name string) (WebAppPassword, string, error) {
+// WebCreateAppPassword makes an app password for the session's mailbox, the current password asked again (#1778):
+// *Invalid on "/current_password" with the code "wrong" when it is wrong and "required" when none is given. The new
+// password is in this answer only. A control plane of another version refuses the field itself, which says nothing
+// about the password: nothing is made, and that is ErrUnavailable.
+func (c *Client) WebCreateAppPassword(ctx context.Context, token, current, name string) (WebAppPassword, string, error) {
+	if current == "" {
+		return WebAppPassword{}, "", &Invalid{Pointer: "/current_password", Code: "required", Message: "Give your current password."}
+	}
+	if len(current) > maxPassword {
+		return WebAppPassword{}, "", &Invalid{Pointer: "/current_password", Code: "wrong", Message: "The current password is wrong."}
+	}
 	if name == "" || len(name) > MaxAppPasswordName || !utf8.ValidString(name) {
 		return WebAppPassword{}, "", &Invalid{Pointer: "/name", Code: "length", Message: "Give the app password a name of 1 to 100 characters."}
 	}
-	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/app-passwords/create", token, map[string]string{"name": name})
+	status, answer, err := c.webCall(ctx, "/internal/v1/web-sessions/app-passwords/create", token, map[string]string{"current_password": current, "name": name})
 	switch {
 	case err != nil:
 		return WebAppPassword{}, "", err
@@ -297,7 +306,12 @@ func (c *Client) WebCreateAppPassword(ctx context.Context, token, name string) (
 		p, err := decodeAppPassword(w.AppPassword)
 		return p, w.Password, err
 	}
-	return WebAppPassword{}, "", webError(status, answer)
+	err = webError(status, answer)
+	var inv *Invalid
+	if errors.As(err, &inv) && inv.Pointer == "/current_password" && inv.Code != "wrong" {
+		err = fmt.Errorf("%w: the control plane does not take the current password (%s)", ErrUnavailable, inv.Code)
+	}
+	return WebAppPassword{}, "", err
 }
 
 // WebRevokeAppPassword revokes one of the session mailbox's app passwords: ErrNotFound for any other id.

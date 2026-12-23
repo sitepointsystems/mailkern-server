@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Mailkern\Tests\Ui;
 
+use Mailkern\MailServer\MailTrace;
 use Mailkern\Tenancy\Actor;
 use Mailkern\Tenancy\Scope;
 use Mailkern\Tenants\Tenant;
@@ -219,6 +220,28 @@ final class MailTracePagesTest extends AppTestCase
         self::assertSame([self::CONN . '.5', self::CONN . '.4', self::CONN . '.3', self::CONN . '.2', self::CONN . '.1'], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($second->query('//tr/@data-row') ?: [])));
         self::assertSame(0, $second->query('//*[@data-next-page]')->length);
         self::assertSame("$base?recipient=one%40mail.example.com", $second->query('//*[@data-first-page]/@href')->item(0)?->nodeValue);
+    }
+
+    /** #1755: a forward's events say in words where it goes, what the other server answered, and why it was not sent. */
+    public function testTheForwardsAreNamedInWords(): void
+    {
+        foreach (array_filter(MailTrace::EVENTS, static fn (string $e): bool => str_starts_with($e, 'forward_')) as $event) {
+            self::assertArrayHasKey($event, MailTracePages::EVENT_LABELS);
+        }
+        self::assertSame('To box@in.example.net, 1234 bytes', MailTracePages::describe('forward_queued', ['domain' => 'in.example.net', 'size' => 1234], 'box@in.example.net'));
+        self::assertSame(
+            'To in.example.net, mx1.example.net (250 2.0.0), TLS 1.3, 1 try',
+            MailTracePages::describe('forward_sent', ['domain' => 'in.example.net', 'host' => 'mx1.example.net', 'tls' => 'TLS 1.3', 'code' => 250, 'status' => '2.0.0', 'attempts' => 1, 'waited_s' => 0], null),
+        );
+        self::assertSame(
+            'To in.example.net, mx1.example.net: the receiving server asked to try again later (451), 2 tries, next at 2026-12-22T12:05:00Z',
+            MailTracePages::describe('forward_waiting', ['domain' => 'in.example.net', 'host' => 'mx1.example.net', 'code' => 451, 'reason' => 'deferred', 'attempts' => 2, 'next_at' => '2026-12-22T12:05:00Z'], null),
+        );
+        $failed = ['domain' => 'in.example.net', 'host' => 'mx1.example.net', 'code' => 550, 'status' => '5.7.1', 'reason' => 'refused', 'attempts' => 1];
+        self::assertSame('To in.example.net, mx1.example.net: the receiving server refused it (550 5.7.1), 1 try. The mailbox has its copy and a notice', MailTracePages::describe('forward_failed', $failed, null));
+        self::assertTrue(MailTracePages::view(['events' => [['trace_id' => 'x.1', 'event' => 'forward_failed', 'at' => '2026-12-22T12:00:00.000000Z', 'address' => null, 'data' => $failed]]], '/m')['timeline'][0]['bad']);
+        self::assertSame('To in.example.net: the message is from the mailbox itself', MailTracePages::describe('forward_skipped', ['domain' => 'in.example.net', 'reason' => 'own_address'], null));
+        self::assertSame('To the outside address: something new', MailTracePages::describe('forward_skipped', ['reason' => 'something new'], null));
     }
 
     /** Security first: odd and hostile queries get a page or a form error, never a failure, and nothing is echoed as markup. */

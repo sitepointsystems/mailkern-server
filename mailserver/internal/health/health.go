@@ -51,6 +51,12 @@ type Status struct {
 	// DNSBL is the blocklists on port 25 (#1554): each zone's action, its queries today (UTC) and its alarm, when the
 	// list answered with one of its error codes in the last day.
 	DNSBL any `json:"dnsbl,omitempty"`
+	// Backups is the last backup and the last restore check (#1719), when the daemon has a mail store. A late or failed
+	// one never changes Status: mk-mail itself is fine, and taking it out of service would stop all mail.
+	Backups any `json:"backups,omitempty"`
+	// ErasureSweep is the daily sweep of leftovers (#1772): its alarm says that too much of the store is unknown to the
+	// control plane, so it erased nothing. It never changes Status either.
+	ErasureSweep any `json:"erasure_sweep,omitempty"`
 }
 
 // Info is what /healthz reports besides "ok".
@@ -78,6 +84,10 @@ type Info struct {
 	DNSCheck func() any
 	// DNSBL, when set, is asked for the blocklists' state on each request.
 	DNSBL func() any
+	// Backups, when set, is asked for the backup status on each request.
+	Backups func() any
+	// ErasureSweep, when set, is asked for the sweep's state on each request.
+	ErasureSweep func() any
 	// Internal, when set, serves mk-mail's internal API under /internal/v1/ (M1.11 part 3: the quarantine); it checks
 	// the service token itself. Without it that path is a plain 404.
 	Internal http.Handler
@@ -131,6 +141,12 @@ func HandlerFor(info Info) http.Handler {
 		}
 		if info.DNSBL != nil {
 			st.DNSBL = info.DNSBL()
+		}
+		if info.Backups != nil {
+			st.Backups = info.Backups()
+		}
+		if info.ErasureSweep != nil {
+			st.ErasureSweep = info.ErasureSweep()
 		}
 		body, err := json.Marshal(st)
 		if err != nil {

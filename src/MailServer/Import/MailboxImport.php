@@ -12,8 +12,8 @@ use Mailkern\Kernel\Time;
 /**
  * An import of mail into a mailbox as the resource shows it (M8.5): its source, its state, the sign-in code while one
  * is waiting, and its progress, with the Online Archive's messages apart (#1117: archive_messages, of messages). Never the sealed sign-in handle or refresh token: token_held only says whether one is
- * kept. brings is what it brings (#1147 S4: mail, and contacts; #1697 S4: calendar), and progress.contacts and
- * progress.calendar the counts of those kinds, null for an import that does not bring them.
+ * kept. brings is what it brings (#1147 S4: mail, and contacts; #1697: calendar and notes), and progress.contacts,
+ * .calendar and .notes the counts of those kinds, null for an import that does not bring them.
  */
 final readonly class MailboxImport
 {
@@ -62,7 +62,7 @@ final readonly class MailboxImport
         public int $archiveMessagesImported = 0,
         /** @var list<string> #1147 S4: what the import brings (ImportKinds), the mail always. */
         public array $brings = [ImportKinds::MAIL],
-        /** @var array<string, array{imported: int, left_out: int, reasons?: array<string, int>, lost?: array<string, int>, skipped_calendars?: array<string, int>}> #1147 S4: the counts of each kind besides the mail (ImportKinds::counts). */
+        /** @var array<string, array{imported: int, left_out: int, reasons?: array<string, int>, lost?: array<string, int>, skipped_calendars?: array<string, int>, skipped_folders?: array<string, int>}> #1147 S4: the counts of each kind besides the mail (ImportKinds::counts). */
         public array $kindCounts = [],
     ) {
     }
@@ -119,9 +119,11 @@ final readonly class MailboxImport
     public function toApi(): array
     {
         $waiting = $this->state === self::WAITING_FOR_SIGN_IN && $this->signInUserCode !== null;
-        $calendar = $this->kindCounts[ImportKinds::CALENDAR] ?? null;
-        foreach ($calendar === null ? [] : ImportKinds::CALENDAR_DETAILS as $detail) {
-            $calendar[$detail] = (object) ($calendar[$detail] ?? []); // {} when there are none, not []
+        $kinds = $this->kindCounts;
+        foreach ($kinds as $kind => $counts) {
+            foreach (ImportKinds::DETAILS[$kind] ?? [] as $detail) {
+                $kinds[$kind][$detail] = (object) ($counts[$detail] ?? []); // {} when there are none, not []
+            }
         }
         return [
             'id' => $this->publicId,
@@ -146,8 +148,9 @@ final readonly class MailboxImport
                 'archive_messages' => $this->archiveMessagesImported,
                 'bytes' => $this->bytesImported,
                 'errors' => $this->errors,
-                'contacts' => $this->kindCounts[ImportKinds::CONTACTS] ?? null,
-                'calendar' => $calendar,
+                'contacts' => $kinds[ImportKinds::CONTACTS] ?? null,
+                'calendar' => $kinds[ImportKinds::CALENDAR] ?? null,
+                'notes' => $kinds[ImportKinds::NOTES] ?? null,
             ],
             'last_error' => $this->lastError,
             'version' => $this->version,

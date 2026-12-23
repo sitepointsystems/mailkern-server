@@ -56,7 +56,12 @@ final class MailChangeRecorder
         'sender_rule.created' => 'sender rule',
         'sender_rule.changed' => 'sender rule',
         'sender_rule.deleted' => 'sender rule',
+        // #1754: the platform's list, of no tenant: a row for each mailbox that forwards to the domain
+        'forward_domain.created' => self::FORWARD_DOMAIN,
+        'forward_domain.deleted' => self::FORWARD_DOMAIN,
     ];
+
+    private const string FORWARD_DOMAIN = 'forward domain';
 
     /** The audit actions of the mail services that change nothing mk-mail caches, and why. */
     public const array NOT_CACHED = [
@@ -89,7 +94,6 @@ final class MailChangeRecorder
         'mailbox.extension_device_removed' => 'mk-mail made the change itself, when the control plane asked it',
         'mailbox.setup_profile_link_created' => 'a link to a setup profile changes no answer to mk-mail',
         'mailbox.web_signed_in' => 'a browser sign-in changes no answer to mk-mail',
-        'mailbox.web_session_became_device' => 'mk-mail asks for each session at its check, so nothing it keeps is stale',
         'mailbox.web_session_ended' => 'mk-mail asks for each session at its check, so nothing it keeps is stale',
         'mailbox.devices_signed_out' => 'mk-mail asks for each session at its check, so nothing it keeps is stale',
         'mailbox.store_erased' => 'mk-mail reported this itself',
@@ -137,10 +141,13 @@ final class MailChangeRecorder
     public function changed(?int $tenantId, string $action, string $targetType, string $targetPublicId, array $detail): void
     {
         $rule = self::ACTIONS[$action] ?? null;
-        if ($rule === null || $tenantId === null) {
+        if ($rule === self::FORWARD_DOMAIN) {
+            $rows = $this->forwarding((string) ($detail['domain'] ?? ''));
+        } elseif ($rule === null || $tenantId === null) {
             return;
+        } else {
+            $rows = $this->rows($rule, $tenantId, $targetType, $targetPublicId, $detail);
         }
-        $rows = $this->rows($rule, $tenantId, $targetType, $targetPublicId, $detail);
         if ($rows === []) {
             return;
         }
@@ -192,7 +199,7 @@ final class MailChangeRecorder
                 if (isset($detail['state']) || isset($detail['protocols'])) {
                     $rows[] = [MailChanges::MAILBOX_ACCESS, $tenantStore, $store];
                 }
-                if (array_intersect_key($detail, ['quota_bytes' => 1, 'quota_messages' => 1, 'send_limit_hour' => 1, 'send_limit_day' => 1, 'aliases' => 1]) !== []) {
+                if (array_intersect_key($detail, ['quota_bytes' => 1, 'quota_messages' => 1, 'send_limit_hour' => 1, 'send_limit_day' => 1, 'aliases' => 1, 'forward_to' => 1]) !== []) {
                     $rows[] = [MailChanges::MAILBOX_CHANGED, $tenantStore, $store];
                 }
                 foreach (self::addresses(is_array($detail['aliases'] ?? null) ? ($detail['aliases']['added'] ?? []) : []) as $alias) {
@@ -202,7 +209,7 @@ final class MailChangeRecorder
             }),
             'shared updated' => $this->mailbox($tenantId, $tenantStore, $targetPublicId, static function (string $store) use ($tenantStore, $detail): array {
                 $rows = [];
-                if (isset($detail['quota_bytes']) || isset($detail['quota_messages'])) {
+                if (isset($detail['quota_bytes']) || isset($detail['quota_messages']) || isset($detail['forward_to'])) {
                     $rows[] = [MailChanges::MAILBOX_CHANGED, $tenantStore, $store];
                 }
                 if (isset($detail['members'])) {
@@ -287,6 +294,27 @@ final class MailChangeRecorder
             return [[MailChanges::TENANT_CHANGED, $tenantStore]];
         }
         return $this->mailbox($tenantId, $tenantStore, $mailbox, static fn (string $store): array => [[MailChanges::MAILBOX_CHANGED, $tenantStore, $store]]);
+    }
+
+    /**
+     * A domain put on or taken off the list of domains mail may be forwarded to (#1754): the live mailboxes of every
+     * tenant that forward there, whose answers gain or lose the address.
+     *
+     * @return list<array<int, ?string>>
+     */
+    private function forwarding(string $domain): array
+    {
+        $rows = [];
+        foreach ($this->db->rows(
+            'SELECT t.mail_store_id, m.store_id FROM mailboxes m JOIN tenants t ON t.id = m.tenant_id'
+            . ' WHERE m.deleted_at IS NULL AND m.forward_to LIKE ? ORDER BY m.id',
+            ['%@' . $domain], // a domain name holds no LIKE wildcard
+        ) as $r) {
+            if (self::storeId($r['mail_store_id']) && self::storeId($r['store_id'])) {
+                $rows[] = [MailChanges::MAILBOX_CHANGED, (string) $r['mail_store_id'], (string) $r['store_id']];
+            }
+        }
+        return $rows;
     }
 
     private function tenantStore(int $tenantId): ?string

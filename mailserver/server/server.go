@@ -47,8 +47,9 @@
 //	MK_MAIL_M365_CLIENT_ID                 with the control plane: the application (client) id of the app registered
 //	                                       in Microsoft Entra for imports from Microsoft 365 (M8.5), a public client
 //	                                       with the delegated permissions Mail.Read and offline_access, and
-//	                                       Contacts.Read for an import that brings the contacts and
-//	                                       Calendars.Read for one that brings the calendars; used for a
+//	                                       Contacts.Read for an import that brings the contacts,
+//	                                       Calendars.Read for one that brings the calendars and
+//	                                       ShortNotes.Read for one that brings the notes; used for a
 //	                                       sign-in or an import that names no app of its own (#1094); default none
 //	MK_MAIL_M365_TENANT                    the Entra tenant's id or domain that app is registered in; required for
 //	                                       a single-tenant app, which Microsoft refuses at organizations; default
@@ -158,6 +159,7 @@ import (
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/ext"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/acl"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/backupstatus"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/bayes"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/caldav"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/carddav"
@@ -596,6 +598,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	var smtpSpool smtpd.Deliverer
 	var outSpool *spool.Outbound
 	var outSpooler *relay.Spooler
+	var fwd *forwards
 	listeners := []string{}
 	hostname := getenv(envHostname)
 	if hostname == "" {
@@ -735,8 +738,24 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 				log.Error("the outbound spool settings are not valid", "error", err.Error())
 				return 1
 			}
-			if outSpool != nil {
-				spoolStatus = func() any { return withOutbound{Status: inbound.Status(), Outbound: outSpool.Status()} }
+		}
+		if ms.client != nil {
+			// The forwards to outside addresses (#1755): the delivery queues them in a spool of their own, and the worker
+			// sends them.
+			if fwd, err = openForwards(spoolCfg.Dir, ms.client, newBounceMailer(inbound, nil, hostname, log), receivingDNS, journal, hostname, log); err != nil {
+				log.Error("the forward spool's settings are not valid", "error", err.Error())
+				return 1
+			}
+			if ms.agent != nil {
+				ms.agent.SetForwards(fwd)
+			}
+			spoolStatus = func() any {
+				st := withSpools{Status: inbound.Status(), Forward: fwd.Status()}
+				if outSpool != nil {
+					o := outSpool.Status()
+					st.Outbound = &o
+				}
+				return st
 			}
 		}
 		if smtpLn, err = net.Listen("tcp", smtpAddr); err != nil {
@@ -1268,6 +1287,15 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	} else {
 		close(outSpoolDone)
 	}
+	fwdDone := make(chan struct{})
+	if fwd != nil {
+		go func() {
+			defer close(fwdDone)
+			fwd.Run(ctx)
+		}()
+	} else {
+		close(fwdDone)
+	}
 	indexerDone := make(chan struct{})
 	var searchStatus func() any
 	if mail.indexer != nil {
@@ -1322,6 +1350,10 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		ready <- addrs
 	}
 	info := health.Info{Version: v, Listeners: listeners, Spool: spoolStatus, Delivery: deliveryStatus, Trace: traceStatus, SearchIndexing: searchStatus, VirusScanning: scanStatus, Changes: feedStatus, DNSCheck: dnscheckStatus, DNSBL: dnsblStatus}
+	if mail.store != nil {
+		root := setting("", getenv(envStoreDir), store.DefaultRoot)
+		info.Backups = func() any { return backupstatus.ReportOf(root) }
+	}
 	// The erasure of an erased mailbox's or tenant's mail (#1546): asked by the control plane, and the sweep of what
 	// is left of erasures from before it (#1573); both go on after a restart.
 	eraseDone := make(chan struct{})
@@ -1329,13 +1361,13 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	if mail.store != nil && mail.client != nil {
 		mail.store.SetAccountStorages(cal.accountStorages())
 		eraser = erasure.New(mail.store, mail.client, log)
-		if outSpool != nil {
-			eraser.SetWaiting(outSpool.RemoveStore)
-		}
+		eraser.SetWaiting(removeWaiting(outSpool, fwd))
 		eraser.Start(ctx)
+		sweep := erasure.NewSweep(eraser, mail.client, log)
+		info.ErasureSweep = func() any { return sweep.Status() }
 		go func() {
 			defer close(eraseDone)
-			erasure.NewSweep(eraser, mail.client, log).Run(ctx)
+			sweep.Run(ctx)
 			eraser.Wait()
 		}()
 	} else {
@@ -1365,6 +1397,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 	<-pullDone
 	<-iconsDone
 	<-outSpoolDone
+	<-fwdDone
 	<-feedDone
 	<-eraseDone
 	<-indexerDone

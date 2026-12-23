@@ -14,8 +14,37 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/backupstatus"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
+
+// /healthz reports the store's backup status as it is at each request, and stays ok when the backup is old and failed.
+func TestTheDaemonReportsTheBackupStatus(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "mailkern-mail")
+	addrs := startDaemon(t, map[string]string{
+		envHostname: "mx.example.com", envMailboxes: mailboxFile(t), envStoreDir: root,
+		envSpoolDir: filepath.Join(root, "spool", "inbound"),
+	})
+	c, err := textproto.Dial("tcp", addrs.SMTP) // startDaemon expects a session
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	expect(t, c, 220, "mx.example.com ESMTP")
+	if b, _ := healthz(t, addrs.Internal)["backups"].(map[string]any); b["state"] != backupstatus.StateNone {
+		t.Fatalf("%v", b)
+	}
+	long := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := backupstatus.RecordBackup(root, backupstatus.Backup{Started: long, Finished: long, Tenants: 1}, []string{mbOne.Tenant}); err != nil {
+		t.Fatal(err)
+	}
+	h := healthz(t, addrs.Internal)
+	b, _ := h["backups"].(map[string]any)
+	last, _ := b["last_backup"].(map[string]any)
+	if h["status"] != "ok" || b["state"] != backupstatus.StateRecorded || last["ok"] != false || last["failed"] != float64(1) || last["started_at"] != "2026-01-01T00:00:00Z" {
+		t.Fatalf("%v", h)
+	}
+}
 
 // The backup drill (docs/MAILSERVER.md, section 2, "Backup and restore"): the daemon takes mail over SMTP while
 // backups are made of its store from outside it, as mk-admin backup does from another process. Every backup

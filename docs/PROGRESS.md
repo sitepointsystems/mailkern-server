@@ -4,12 +4,72 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-22
 
+**A browser session cannot become a device session** (this pull request, work item #1774; [MAILSERVER.md](MAILSERVER.md), "Only the password makes a device session").
+- **The hole:** a live browser session became a device session, without an end, when a request said it came from an app. Only the User-Agent said so, so a stolen browser cookie could be made to last. It came with #1648 and was never released.
+- **Now:** only signing in with the mailbox's password makes a device session. A check never changes a session, and mk-mail no longer sends the platform with it.
+- **Who notices:** an app that was signed in before it had the app marker asks for the password once, when its browser session ends.
+- **Migration 0069** signs out once the sessions that were already converted, by the audit log. It changes no table; its rollback brings nothing back. **Deploy in either order.**
+
+**A new app password asks for the current password** (PR 45, work item #1778; [MAILSERVER.md](MAILSERVER.md), "Security review" of the browser sign-in).
+- **The hole:** whoever held a live web session could make an app password, which has no end date and outlives the session and a password change.
+- **Now:** the account page's form and `POST /jmap/auth/app-passwords` ask for the mailbox's current password. An app password does not count, and a wrong one counts as a failed login. Listing and revoking are unchanged.
+- **Not changed:** app passwords made before this keep working, also after a password change; the dashboard's own way to make them is as it was.
+- **No migration. Deploy `mk-mail`, then the control plane, straight after each other.** Either order is safe: in between, making an app password on the web is refused.
+
+**The notes in the Microsoft 365 import** (PR 40, work item #1770, slice S2b and the notes' part of S4 of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "Notes from the Microsoft 365 import").
+- **The notes:** Outlook's sticky notes come into Notes with their text, categories and dates. A second run adds nothing, and a note changed at Microsoft replaces the one here, also one edited here.
+- **The tick:** Notes under Calendar on the import page, on when it opens; `notes` in `brings` over the API and MCP. The sign-in then asks `ShortNotes.Read`; an import without the notes asks nothing new.
+- **The report:** `progress.notes`, in words on the page. Colours are not brought (Microsoft does not give them), nor are pictures, which are counted.
+- **A mail folder called Notes** at the top of the source mailbox is left out of the mail while the notes are brought, so no note comes twice. Ordinary mail in it is left out too, and the report says so.
+- **Fixed:** the notes view could fail on a note with certain letters (such as the Kelvin sign).
+- **For the owner:** the Entra app needs the delegated permission `ShortNotes.Read`. Tested against a fake Graph only.
+- **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the notes is in it.
+- **Not yet:** the run with every tick on the test tenant (S5).
+
+**Forwarding to an outside address, end to end** (PR 39, work item #1755, slice S3, the last of the plan #1718, gap G1 of the go-live plan #1689; [OPERATIONS.md](OPERATIONS.md), "Forwarding to outside addresses").
+- **It works now:** mail to a mailbox or shared mailbox with an outside address, also through an alias, is sent on with its original sender, and the mailbox keeps its copy. Junk, quarantined and catch-all mail is not, nor is mail from the mailbox itself. With no address set the delivery is as before.
+- **Once, through a crash:** the forward is queued before the copy is filed, and a repeated delivery makes neither twice.
+- **Switched off at once:** the control plane is asked before every try, so taking the address or its domain away also stops what waits.
+- **Seen:** five trace events (`forward_queued`, `forward_sent`, `forward_waiting`, `forward_failed`, `forward_skipped`), in words on the trace page; `spool.forward` in `/healthz` with what waits, the oldest, the failures and an alarm for a day after one; and a notice in the mailbox when a forward fails. The alarm is in memory, so a restart clears it.
+- **Tested over real SMTP** against a fake mail server on loopback. No outside server has been contacted yet.
+- **No migration, no new setting. Deploy `mk-mail` before the control plane.** Before the first forward the server's address needs its PTR, and outgoing port 25 must be open.
+
+**Forwarding to an outside address: the setting and the allowed domains** (PR 38, work item #1754, slice S2 of the plan #1718, gap G1 of the go-live plan #1689).
+- **The setting alone:** `mk-mail` read the address and did nothing with it until S3 (above).
+- **The setting:** `forward_to` on a mailbox and a shared mailbox, one outside address or none, over the API, MCP and both forms ("Forward to"). An address in a domain that is not on the list, or in one that receives its mail on this Mailkern, is refused on the field with the reason.
+- **The list:** Forwarding domains in the platform menu, `/platform/forward-domains`, and `platform_forward_domains.list`, `.create` and `.delete`, for platform operators only. Empty at first; the match is exact. Removing a domain first shows how many mailboxes forward to it.
+- **What `mk-mail` is told:** `forward_to` in the recipients answer, only while its domain is on the list. A removed domain takes it out at once, and adding the domain again brings it back. A change of an address or of the list reaches `mk-mail` through the change feed as `mailbox.changed`.
+- **Audited:** each address with from and to, and each domain added or removed with the number of mailboxes.
+- **Migration 0068** only adds (a nullable column and an empty table), with a rollback. **Deploy `mk-mail` before the control plane:** an older one refuses the unknown field, so mail to a forwarding mailbox would wait.
+
+**The backup status page for operators** (this pull request, work item #1724, slice S2, the last of the plan #1719; [OPERATIONS.md](OPERATIONS.md), "Backups").
+- **The page:** Backups in the platform menu, `/platform/backups`: the last run with its time, size and result, the tenants covered, the failed ones by name, and the last restore check. Read-only, for platform operators; anyone else gets 403.
+- **The API:** `platform_backups.get`, also an MCP tool, with a state and a level for the backup and for the check.
+- **The warnings,** on the page and under the dashboard's "Worth a look": amber when the last complete backup is over 7 hours old, red over 13; red when the last run failed or none is recorded; amber when the last restore check failed or none has passed for 35 days; amber when the mail server cannot be asked. A missing record is no warning while no tenant has mail on the server.
+- **What the page says it cannot tell:** whether the copy on the Storage Box arrived, and an earlier failed check on another tenant's file.
+- **No migration, no new setting.** Not yet seen with a real backup on the test server.
+- **Fixed after the merge:** in the local stack the page said that no mail server is set up, beside a running one, because `compose.local.yml` did not give `web` its address. It does now, and [DEMO.md](DEMO.md) has the steps to try the page with a real backup.
+
+**Forwarding to an outside address: the sender and its spool** (PR 34, work item #1718, slice S1 of its plan, gap G1 of the go-live plan #1689; [mailserver/README.md](../mailserver/README.md), "Forwarding to an outside address").
+- **The sender alone,** called by nothing until S3 (above): `internal/forward` delivers a message straight to the mail servers of one allowed outside address, with the original sender, over TLS with a verified certificate or not at all.
+- **One way in for a recipient:** the mailbox's saved address, asked for again before every try. The forward spool holds no recipient, and a test fails when another package starts to use the sender.
+- **The forward spool** keeps a message of up to 25 MiB, 1 GiB in all, through a crash at any step, and queues a delivery that is repeated once. Retries for three days; 200 an hour per mailbox; 2 connections per domain.
+- **Tested** against a fake mail server on loopback only: 20 MiB and 8-bit text byte for byte, a second mail server, private addresses, missing or wrong TLS, every kind of answer, the retries, the limits and the erasure.
+- **No migration, no new setting.**
+
+**The mail server records and reports its backups** (this pull request, work item #1719, slice S1 of its plan; [OPERATIONS.md](OPERATIONS.md), "Backups").
+- **The record:** `mk-admin backup` over every tenant writes how it went to the store's `backups/status.json`: times, result, tenant count, size and the failed tenants' store ids. A failed run keeps the last good one beside it. A run for one tenant is not recorded.
+- **The restore check:** `verify-backup` has a new flag, `-store DIR`, for the store it records its result in. The runbook's command has it now.
+- **`/healthz`** has a `backups` part with at most 20 failed ids. A late or failed backup never changes `status`.
+- **No migration, no new setting.** The cron line stays as it is.
+- **Not yet:** the API, the operators' page and the dashboard's warning (S2).
+
 **The calendars in the Microsoft 365 import: sign-in, tick and report** (this pull request, work item #1709, slice S4a of the plan #1697; [MAILSERVER.md](MAILSERVER.md), "The calendar's sign-in, tick and report").
 - **The tick:** Calendar beside Mail and Contacts on the import page, on when it opens; `calendar` in `brings` over the API and MCP. The sign-in then asks `Calendars.Read`, and the token's refresh asks exactly what the import signed in for. An import from before asks nothing new.
 - **The report:** `progress.calendar` counts the events, with what was left out, lost or skipped by name, and the page says it in words.
 - **For the owner:** the Entra app needs the delegated permission `Calendars.Read`. Not run against a tenant yet.
 - **No migration. Deploy mk-mail first or together with the control plane:** an older one refuses the queue while an import with the calendars is in it.
-- **Not yet:** the notes (S2a, S2b).
+- **The notes** came with S2b (above).
 
 **Catch-all delivery in mk-mail** (PR 32, work item #1705, slice S3, the last of the plan #1695).
 - **One copy per original recipient:** a mail to two unknown addresses of a domain with a catch-all gives its mailbox two copies, each with its own `X-Original-To`. A delivery repeated after a crash, or with a recipient that could not be looked up the first time, makes each copy once. A mailbox's own address and its aliases still share one copy.

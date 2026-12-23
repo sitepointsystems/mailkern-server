@@ -417,17 +417,27 @@ func TestDirectory(t *testing.T) {
 		t.Fatal("not resolved")
 	}
 	// #1705: the same answer says whether the domain's catch-all took the recipient
-	if mb, caught, ok := d.ResolveCatchAll("caught@mail.example.com"); !ok || !caught || mb != storeOne || d.MailboxAddress("caught@mail.example.com") != "one@mail.example.com" {
+	if mb, caught, ok, err := d.ResolveCatchAll("caught@mail.example.com"); err != nil || !ok || !caught || mb != storeOne || d.MailboxAddress("caught@mail.example.com") != "one@mail.example.com" {
 		t.Fatal("not resolved through the catch-all")
 	}
-	if mb, caught, ok := d.ResolveCatchAll("one@mail.example.com"); !ok || caught || mb != storeOne {
+	if mb, caught, ok, err := d.ResolveCatchAll("one@mail.example.com"); err != nil || !ok || caught || mb != storeOne {
 		t.Fatal("the mailbox's own address counts as caught")
 	}
-	if _, _, ok := d.ResolveCatchAll("nobody@mail.example.com"); ok {
-		t.Fatal("an unknown address resolved")
+	// #1773: an address the control plane does not know, another domain's and a suspended tenant's are answers, no error
+	for _, address := range []string{"nobody@mail.example.com", "one@other.example.org", "suspended@mail.example.com"} {
+		if _, _, ok, err := d.ResolveCatchAll(address); ok || err != nil {
+			t.Fatalf("%s: %v %v", address, ok, err)
+		}
 	}
-	if _, ok := d.Resolve("suspended@mail.example.com"); ok {
+	if mb, ok := d.Resolve("suspended@mail.example.com"); ok || mb != (store.Mailbox{}) {
 		t.Fatal("a suspended tenant's mailbox resolved")
+	}
+	// #1776: a suspended tenant's mailbox is named, an unknown address has none
+	if mb, _, _, _ := d.ResolveCatchAll("suspended@mail.example.com"); mb != storeOne {
+		t.Fatalf("suspended: %+v", mb)
+	}
+	if mb, _, _, _ := d.ResolveCatchAll("nobody@mail.example.com"); mb != (store.Mailbox{}) {
+		t.Fatalf("unknown: %+v", mb)
 	}
 	if q := d.Quota(storeOne); q.Bytes != 5000000 {
 		t.Fatalf("quota %+v", q)
@@ -448,6 +458,10 @@ func TestDirectory(t *testing.T) {
 	}
 	if _, ok := d.Resolve("new@mail.example.com"); ok {
 		t.Fatal("resolved while down")
+	}
+	// #1773: no answer is an error, told apart from an unknown address
+	if _, _, ok, err := d.ResolveCatchAll("new@mail.example.com"); ok || !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("while down: %v %v", ok, err)
 	}
 }
 
@@ -594,6 +608,47 @@ func TestTheMailboxAddressAndViaDecode(t *testing.T) {
 		if _, err := DecodeMailbox([]byte(strings.Replace(base, `"via": "mailbox"`, bad, 1))); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("%s: %v", bad, err)
 		}
+	}
+}
+
+// The outside address a mailbox forwards to (#1754): absent for none, its local part as saved, and a malformed one makes
+// the whole answer a bad one (451), so nothing is ever sent to it.
+func TestTheForwardAddressDecodes(t *testing.T) {
+	base := string(fixture(t, "mailbox.json"))
+	if m, err := DecodeMailbox([]byte(base)); err != nil || m.ForwardTo != "" {
+		t.Fatalf("without the field: %q %v", m.ForwardTo, err)
+	}
+	with := func(value string) []byte {
+		return []byte(strings.Replace(base, `"via": "mailbox"`, `"via": "mailbox", "forward_to": `+value, 1))
+	}
+	if m, err := DecodeMailbox(with(`"Ticket+7@in.example.com"`)); err != nil || m.ForwardTo != "Ticket+7@in.example.com" {
+		t.Fatalf("%q %v", m.ForwardTo, err)
+	}
+	for _, bad := range []string{
+		`""`, `"in.example.com"`, `"@in.example.com"`, `"a@"`, `"a@b@in.example.com"`, `"a@IN.example.com"`,
+		`"a b@in.example.com"`, `"a@in.example.com\r\nRCPT TO:<b@example.com>"`, `7`, `["a@in.example.com"]`,
+		`"` + strings.Repeat("a", 250) + `@example.com"`,
+	} {
+		if _, err := DecodeMailbox(with(bad)); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
+// Where a mailbox forwards its mail, for the delivery (#1755): its own address first, then its aliases; nowhere for an
+// address only the catch-all takes, and not known while the control plane has never answered about it.
+func TestForwardOf(t *testing.T) {
+	f, c := newFake(t)
+	d := NewDirectory(c)
+	if to, own, ok := d.ForwardOf("One@mail.example.com"); !ok || to != "" || strings.Join(own, " ") != "one@mail.example.com hello@mail.example.com sales@shop.example" {
+		t.Fatalf("%q %q %v", to, own, ok)
+	}
+	if to, own, ok := d.ForwardOf("caught@mail.example.com"); !ok || to != "" || own != nil {
+		t.Fatalf("%q %q %v", to, own, ok)
+	}
+	f.setDown(true)
+	if _, _, ok := d.ForwardOf("new@mail.example.com"); ok {
+		t.Fatal("known while the control plane is down")
 	}
 }
 

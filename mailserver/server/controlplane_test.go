@@ -113,6 +113,10 @@ func TestTheDaemonDeliversFromTheControlPlane(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(root, "spool", "outbound", "damaged")); err != nil || !info.IsDir() {
 		t.Fatalf("no outbound spool directory: %v", err)
 	}
+	// With the control plane the sweep of leftovers runs, and /healthz shows it (#1772).
+	if sweep, ok := healthz(t, addrs.Internal)["erasure_sweep"].(map[string]any); !ok || sweep["unknown"] == nil {
+		t.Fatalf("erasure sweep %v", sweep)
+	}
 }
 
 // A delivery report waiting in the control plane reaches the sending mailbox's INBOX as a multipart/report from

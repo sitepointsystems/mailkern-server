@@ -29,8 +29,10 @@ type fakeWeb struct {
 	checks   int
 	apps     []AppPassword
 	now      func() time.Time
-	// the client of the last sign-in and the last check (#1648)
-	signInClient, checkClient WebClient
+	// the client of the last sign-in (#1648)
+	signInClient WebClient
+	// otherVersion: a control plane that does not take the current password for an app password (#1778)
+	otherVersion bool
 }
 
 const appPasswordOne = "abcd-efgh-ijkm-npqr-stuv"
@@ -75,18 +77,13 @@ func (f *fakeWeb) SignIn(_ context.Context, username, password string, _ netip.A
 	return "", WebSession{}, ErrBadLogin
 }
 
-func (f *fakeWeb) Check(_ context.Context, token string, client WebClient) (WebSession, error) {
+func (f *fakeWeb) Check(_ context.Context, token string) (WebSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.checks++
-	f.checkClient = client
 	s, ok := f.sessions[token]
 	if !ok {
 		return WebSession{}, ErrNoSession
-	}
-	if !s.Device && client.Platform != "" { // a live browser session checked by an app becomes a device session
-		s = f.device(s)
-		f.sessions[token] = s
 	}
 	return s, nil
 }
@@ -176,11 +173,17 @@ func (f *fakeWeb) AppPasswords(_ context.Context, token string) ([]AppPassword, 
 	return append([]AppPassword(nil), f.apps...), nil
 }
 
-func (f *fakeWeb) CreateAppPassword(_ context.Context, token, name string) (AppPassword, string, error) {
+func (f *fakeWeb) CreateAppPassword(_ context.Context, token, current, name string) (AppPassword, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.sessions[token]; !ok {
 		return AppPassword{}, "", ErrNoSession
+	}
+	if f.otherVersion {
+		return AppPassword{}, "", ErrUnavailable
+	}
+	if current != passOne {
+		return AppPassword{}, "", &FieldError{Field: "current_password", Code: "wrong", Message: "The current password is wrong."}
 	}
 	if name == "" {
 		return AppPassword{}, "", &FieldError{Field: "name", Code: "required", Message: "Name is required."}
@@ -541,7 +544,7 @@ func TestWebAppPasswords(t *testing.T) {
 	if r := ws.do(t, http.MethodGet, "/jmap/auth/app-passwords", "", "", ws.withCookie(token, nil)); r.status != http.StatusOK || string(r.body) != `{"appPasswords":[]}` {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
-	r := ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"name":"Laptop"}`, write)
+	r := ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"currentPassword":"`+passOne+`","name":"Laptop"}`, write)
 	if r.status != http.StatusCreated || r.json(t)["password"] != appPasswordOne {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
@@ -549,11 +552,11 @@ func TestWebAppPasswords(t *testing.T) {
 	if strings.Contains(ws.logs.String(), appPasswordOne) {
 		t.Fatal("an app password is in the log")
 	}
-	if r := ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"name":""}`, write); r.status != http.StatusUnprocessableEntity {
+	if r := ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"currentPassword":"`+passOne+`","name":""}`, write); r.status != http.StatusUnprocessableEntity {
 		t.Fatalf("%d", r.status)
 	}
-	ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"name":"Phone"}`, write)
-	if r := ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"name":"Third"}`, write); r.status != http.StatusConflict {
+	ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"currentPassword":"`+passOne+`","name":"Phone"}`, write)
+	if r := ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"currentPassword":"`+passOne+`","name":"Third"}`, write); r.status != http.StatusConflict {
 		t.Fatalf("limit: %d %s", r.status, r.body)
 	}
 	if r := ws.do(t, http.MethodDelete, "/jmap/auth/app-passwords/"+url.PathEscape("map_nope"), "", "", write); r.status != http.StatusNotFound {
@@ -564,6 +567,77 @@ func TestWebAppPasswords(t *testing.T) {
 	}
 	if r := ws.do(t, http.MethodDelete, "/jmap/auth/app-passwords/"+id, "", "", write); r.status != http.StatusNoContent {
 		t.Fatalf("%d %s", r.status, r.body)
+	}
+}
+
+// A new app password needs the current password, in the JSON call and in the account page's form (#1778). Only a really
+// wrong one counts as a failed login, together with wrong sign-ins.
+func TestAnAppPasswordNeedsTheCurrentPassword(t *testing.T) {
+	const wrong = "mailkern-not-the-password"
+	for _, way := range []string{"json", "form"} {
+		t.Run(way, func(t *testing.T) {
+			ws := newWebServer(t, func(c *Config) { c.AuthFailuresPerSource = 3 })
+			token := ws.signIn(t)
+			create := func(current string) reply {
+				if way == "form" {
+					return ws.do(t, http.MethodPost, "/jmap/account/app-passwords", formType, form("csrf", csrfToken(token), "name", "Laptop", "current_password", current),
+						ws.withCookie(token, map[string]string{"Origin": ws.origin}))
+				}
+				return ws.do(t, http.MethodPost, "/jmap/auth/app-passwords", "application/json", `{"currentPassword":"`+current+`","name":"Laptop"}`,
+					ws.withCookie(token, map[string]string{"Origin": ws.origin, CSRFHeader: csrfToken(token)}))
+			}
+			none := func(when string) {
+				t.Helper()
+				if len(ws.web.apps) != 0 {
+					t.Fatalf("%s: an app password is made", when)
+				}
+			}
+			before := ws.waitCount()
+
+			// more often than the limit: neither no password nor a control plane of another version counts
+			for i := 0; i < 5; i++ {
+				if r := create(""); r.status != http.StatusUnprocessableEntity || !strings.Contains(string(r.body), "Give your current password.") {
+					t.Fatalf("no password: %d %s", r.status, r.body)
+				}
+			}
+			ws.web.otherVersion = true
+			for i := 0; i < 5; i++ {
+				if r := create(passOne); r.status != http.StatusServiceUnavailable {
+					t.Fatalf("another version: %d %s", r.status, r.body)
+				}
+			}
+			ws.web.otherVersion = false
+			none("no try at the password")
+			if n := ws.waitCount() - before; n != 0 {
+				t.Fatalf("%d waits without a wrong password", n)
+			}
+
+			// a wrong sign-in and two wrong passwords here make three
+			login := func(pass string) reply {
+				return ws.do(t, http.MethodPost, "/jmap/auth/login", "application/json", `{"username":"`+userOne+`","password":"`+pass+`"}`, map[string]string{"Origin": ws.origin})
+			}
+			if r := login(wrong); r.status != http.StatusUnauthorized {
+				t.Fatalf("%d", r.status)
+			}
+			for i := 0; i < 2; i++ {
+				if r := create(wrong); r.status != http.StatusUnprocessableEntity || !strings.Contains(string(r.body), "The current password is wrong.") || strings.Contains(string(r.body), wrong) {
+					t.Fatalf("wrong password: %d %s", r.status, r.body)
+				}
+			}
+			if n := ws.waitCount() - before; n != 3 {
+				t.Fatalf("each wrong password waits: %d", n)
+			}
+			if r := create(passOne); r.status != http.StatusTooManyRequests {
+				t.Fatalf("over the limit even with the right password: %d %s", r.status, r.body)
+			}
+			if r := login(passOne); r.status != http.StatusTooManyRequests {
+				t.Fatalf("the sign-in has the same count: %d", r.status)
+			}
+			none("wrong passwords")
+			if logs := ws.logs.String(); strings.Contains(logs, wrong) || strings.Contains(logs, passOne) {
+				t.Fatal("a password is in the log")
+			}
+		})
 	}
 }
 

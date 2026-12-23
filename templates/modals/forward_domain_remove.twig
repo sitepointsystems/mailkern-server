@@ -1,0 +1,21 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{# Remove a domain from the forwarding list (#1754), from its row menu: says how many mailboxes stop forwarding before it does. #}
+<div class="card-body" data-confirm="remove">
+  {% if error %}
+    <h2>Remove this domain?</h2>
+    <p class="alert-error mt-2" role="alert" data-modal-error>{{ error }}</p>
+    <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
+  {% else %}
+    <h2>Remove "{{ domain.domain }}"?</h2>
+    <p class="muted mt-2" data-mailboxes="{{ domain.mailbox_count }}">
+      {% if domain.mailbox_count == 0 %}No mailbox forwards to it.
+      {% else %}{{ mailboxes }} {{ domain.mailbox_count == 1 ? 'forwards' : 'forward' }} to it, and {{ domain.mailbox_count == 1 ? 'stops' : 'stop' }} at once, for mail that waits to be forwarded too. Each keeps its own copy of every mail, and its saved address: adding the domain again starts the forwarding again.{% endif %}
+    </p>
+    <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
+      <button class="btn-danger">Remove domain</button>
+    </form>
+  {% endif %}
+</div>

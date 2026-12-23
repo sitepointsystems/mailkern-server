@@ -40,6 +40,8 @@ final readonly class SharedMailboxRecord
         public ?string $holdByLabel = null,
         /** The level the hold was placed from (#969, LitigationHold::LEVEL_*); null: before #969, or no hold. */
         public ?int $holdByLevel = null,
+        /** The outside address its mail is also sent to (#1754), as saved: whether its domain is allowed now is not said here. */
+        public ?string $forwardTo = null,
     ) {
     }
 
@@ -70,6 +72,7 @@ final readonly class SharedMailboxRecord
             isset($row['hold_reason']) ? (string) $row['hold_reason'] : null,
             isset($row['hold_by_label']) ? (string) $row['hold_by_label'] : null,
             isset($row['hold_by_level']) ? (int) $row['hold_by_level'] : null,
+            isset($row['forward_to']) ? (string) $row['forward_to'] : null,
         );
     }
 
@@ -90,6 +93,7 @@ final readonly class SharedMailboxRecord
             'members' => $this->members,
             'member_count' => count($this->members),
             'quota' => ['bytes' => $this->quotaBytes, 'messages' => $this->quotaMessages],
+            'forward_to' => $this->forwardTo,
             'litigation_hold' => Tenant::hold($this->holdAt, $this->holdReason, $this->holdByLabel, $this->holdByLevel),
             'version' => $this->version,
             'created_at' => Time::api($this->createdAt),

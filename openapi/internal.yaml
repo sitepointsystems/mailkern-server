@@ -445,7 +445,8 @@ paths:
         #687. mk-mail checks a cookie's token and caches the answer for at most 60 seconds. 401 when the session is
         unknown or ended (a browser session 12 hours idle or 14 days old; any session signed out, the password changed,
         the mailbox deleted); 403 with the login's codes while the mailbox may not log in (the session stays). #1648: a
-        device session never ends by time; a live browser session checked with a `platform` becomes a device session.
+        device session never ends by time. #1774: a check never changes a session's kind or its end; only a sign-in with
+        the password makes a device session.
       x-mailkern-access: service
       requestBody:
         required: true
@@ -457,7 +458,10 @@ paths:
               required: [token]
               properties:
                 token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
-                platform: { type: string, pattern: '^[a-z][a-z0-9-]{0,15}$' }
+                platform:
+                  type: string
+                  pattern: '^[a-z][a-z0-9-]{0,15}$'
+                  description: '#1774. Accepted and ignored: an mk-mail from before #1774 sends it, a newer one does not.'
       responses:
         '200':
           description: The session is live.
@@ -560,7 +564,9 @@ paths:
       summary: Make an app password for the session's mailbox
       description: |
         #687. As `mailbox_app_passwords.create` in the public API: a name of 1 to 100 characters, at most 10 a mailbox
-        (409 `limit_reached`). The password is in this answer only.
+        (409 `limit_reached`). The password is in this answer only. The current password is asked again before anything is
+        made (#1778): 422 with `/current_password` `wrong` when it is not the mailbox's own password, also for an app
+        password (mk-mail counts that as a failed login).
       x-mailkern-access: service
       requestBody:
         required: true
@@ -569,9 +575,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [token, name]
+              required: [token, current_password, name]
               properties:
                 token: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                current_password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
                 name: { type: string, minLength: 1, maxLength: 400 }
       responses:
         '201':
@@ -700,7 +707,10 @@ paths:
         out: the mail only. mk-mail understands it from #1147 S1 on; the control plane sends it from S4 on, only for
         an import created with `contacts` in its `brings`, whose sign-in asked `Contacts.Read`. `calendar` (#1697) is
         the same for the person's own calendars and `Calendars.Read`: sent from #1697 S4 on, only for an import created
-        with it, so an mk-mail that asks that permission (S4) goes out first or together with it. `archive`
+        with it, so an mk-mail that asks that permission (S4) goes out first or together with it. `notes` (#1697) is
+        the same for Outlook's sticky notes and `ShortNotes.Read`; while they are brought, a top mail folder called
+        Notes is left out of the mail. An mk-mail from before it refuses the whole answer while an import with it is
+        listed, so mk-mail goes out first or together with the control plane. `archive`
         is a Microsoft 365 import that reads the Online Archive too (#1116, #1117; a Microsoft preview, its sign-in
         asked `User.Read.All`): the control plane adds it only for an import whose owner ticked it. An import of the
         mail alone is sent without `brings`.
@@ -1569,6 +1579,20 @@ components:
             reasons: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
             lost: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
             skipped_calendars: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+        notes:
+          description: |
+            Sent only for an import that brings the notes (#1697): the notes stored and those left out, over every run,
+            from the import's ledger. By name, each only when there are any: `reasons` why notes were left out, `lost`
+            what the others lost, `skipped_folders` the source's mail folders left out of the mail for them.
+          type: object
+          additionalProperties: false
+          required: [imported, left_out]
+          properties:
+            imported: { type: integer, minimum: 0, maximum: 1000000000 }
+            left_out: { type: integer, minimum: 0, maximum: 1000000000 }
+            reasons: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            lost: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
+            skipped_folders: { type: object, maxProperties: 50, additionalProperties: { type: integer, minimum: 0 } }
         archive_messages:
           description: |
             #1117: the messages, of those in `messages`, that came from the Online Archive, over every run, from the
@@ -1606,7 +1630,7 @@ components:
                 type: [array, 'null']
                 minItems: 1
                 uniqueItems: true
-                items: { type: string, enum: [mail, contacts, calendar, archive] }
+                items: { type: string, enum: [mail, contacts, calendar, notes, archive] }
     ImportProgressAnswer:
       type: object
       additionalProperties: false
@@ -1911,6 +1935,16 @@ components:
             #1695: how the answer about `address` was found: the mailbox's own address, one of its aliases, or the mail
             domain's catch-all (#1704). mk-mail reads an
             answer without the field (a control plane before it) as `mailbox`, and refuses any other value.
+        forward_to:
+          type: string
+          minLength: 3
+          maxLength: 254
+          pattern: '^[^@\s]+@[^@\s]+$'
+          description: |
+            #1754: the one outside address the mailbox's mail is also sent to, its domain in lower case. Only there while
+            that domain is on the operators' list; left out otherwise, and when the mailbox forwards nowhere. An answer
+            about an alias or a catch-all has the mailbox's own. Deploy mk-mail first: an older mk-mail refuses the
+            unknown field, so mail to a forwarding mailbox would wait.
     Changes:
       type: object
       additionalProperties: false

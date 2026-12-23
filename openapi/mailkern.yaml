@@ -1629,7 +1629,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: mailboxes.update
-      summary: Change a mailbox's password, quota, protocols or send limits, pause it, or pause or resume its sending
+      summary: Change a mailbox's password, quota, protocols, send limits or outside forward, pause it, or pause or resume its sending
       description: |
         The address cannot change. A new password works at once for new logins; the mail server may
         still accept the old one for up to 5 minutes (its login cache). A paused mailbox cannot log in;
@@ -1776,7 +1776,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
     patch:
       operationId: shared_mailboxes.update
-      summary: Change a shared mailbox's quota or its whole list of members
+      summary: Change a shared mailbox's quota, its outside forward or its whole list of members
       description: |
         members replaces the list: each an address of the tenant's own mailboxes that log in (422 not_a_mailbox
         otherwise). A member taken off loses its access within 60 seconds (the mail server's cache). The
@@ -2160,7 +2160,9 @@ paths:
         progress.contacts counts them. mailbox.import_created carries brings, and _finished the contacts' counts, for
         such an import; one of the mail alone is audited as before. "calendar" in brings (#1697) does the same for the
         person's own calendars, with Calendars.Read (no administrator's consent either) and progress.calendar; nothing
-        is sent to an organizer or attendee.
+        is sent to an organizer or attendee. "notes" (#1697) brings Outlook's sticky notes into Notes, with
+        ShortNotes.Read (no administrator's consent either) and progress.notes; a top mail folder called Notes is then
+        left out of the mail.
 
         With source imap (any other server) there is no sign-in: imap names the account and its password. The mail
         server logs in to it first, over TLS, and a refusal is a 422 at once with the field and the reason as its
@@ -2293,7 +2295,7 @@ paths:
       summary: Set the Microsoft 365 app the tenant's imports sign in with, or take it away
       description: |
         #1095. One app serves every mailbox of the company: register it once in Microsoft Entra (a public client with
-        the delegated permission Mail.Read, and Contacts.Read and Calendars.Read to bring those too), set it here once, and import any number of mailboxes. It is used from the
+        the delegated permission Mail.Read, and Contacts.Read, Calendars.Read and ShortNotes.Read to bring the contacts, the calendars and the notes too), set it here once, and import any number of mailboxes. It is used from the
         next import on; one under way keeps the app it started with. microsoft_365 null takes the app away.
 
         An app registered for one organisation only (single tenant) needs tenant; without it Microsoft refuses the
@@ -2328,7 +2330,7 @@ paths:
         it in plain words, with Microsoft's own error code and text.
 
         ok true means that Microsoft knows the app and starts a sign-in. Whether the app allows public client flows
-        and may have Mail.Read, Contacts.Read and Calendars.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
+        and may have Mail.Read, Contacts.Read, Calendars.Read and ShortNotes.Read shows only when a person signs in. 503 source_unreachable when Microsoft does not
         answer. Counted with the tenant's other checks of outside servers (429 probe_limit with Retry-After, see
         mailbox_imports.create). Owners only: mailbox_imports:write.
       tags: [Mailboxes]
@@ -5122,6 +5124,77 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/backups:
+    get:
+      operationId: platform_backups.get
+      summary: How the mail server's backups and restore checks go (operators only)
+      description: |
+        #1724. The last backup of every tenant and the last restore check, read from the mail server's health when this
+        is called, with a state and a level for each. backup is late when the last run that covered every tenant ended
+        more than late_after_seconds ago, and critical past critical_after_seconds; a failed last run, or none at all,
+        is critical. restore_check is a warning when the last check failed, or when the last passed one is older than
+        check_late_after_seconds or missing. While no mail server is set, or no tenant has mail on it, never_run and
+        unknown are level ok. A check covers one tenant's file and only the last one is kept, so a pass can hide an
+        earlier failure on another's. The copy of the files outside the server is not checked. Read-only.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_backups_get
+      responses:
+        "200": { description: The state of the backups, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformBackups" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/forward-domains:
+    get:
+      operationId: platform_forward_domains.list
+      summary: The domains a mailbox may forward its mail to, by name (operators only)
+      description: |
+        #1754. One list for the whole platform, empty at first: a mailbox's or shared mailbox's forward_to must be an
+        address in one of these domains. mailbox_count is how many live mailboxes, of every tenant, forward to it.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_forward_domains_list
+      responses:
+        "200": { description: The domains, content: { application/json: { schema: { $ref: "#/components/schemas/ForwardDomainList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: platform_forward_domains.create
+      summary: Allow mailboxes to forward to a domain (operators only)
+      description: |
+        #1754. The match is exact: in.example.com allows neither example.com nor x.in.example.com. 409 exists when it is
+        on the list already. Mailboxes that were saved with an address in it, before it was removed, forward again.
+        Audited as forward_domain.created.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_forward_domains_create
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ForwardDomainCreate" } } } }
+      responses:
+        "201": { description: The domain, content: { application/json: { schema: { $ref: "#/components/schemas/ForwardDomain" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/forward-domains/{forward_domain}:
+    parameters:
+      - { name: forward_domain, in: path, required: true, schema: { type: string }, description: "Allowed domain id (fwd_…)" }
+    delete:
+      operationId: platform_forward_domains.delete
+      summary: Take a domain off the list; the mailboxes that forward to it stop at once (operators only)
+      description: |
+        #1754. Read mailbox_count in platform_forward_domains.list first: that many mailboxes stop forwarding. They keep
+        their saved address and their own copy of every mail, and forward again when the domain is added again. Audited
+        as forward_domain.deleted, with the count.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_forward_domains_delete
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
   /v1/platform/mail-traces:
     get:
       operationId: platform_mail_traces.search
@@ -6085,7 +6158,7 @@ components:
     Mailbox:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, mail_domain_id, address, aliases, quota, usage, protocols, state, send_limits, sending_paused, sending_paused_at, sending_paused_reason, litigation_hold, password_changed_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, mail_domain_id, address, aliases, quota, forward_to, usage, protocols, state, send_limits, sending_paused, sending_paused_at, sending_paused_reason, litigation_hold, password_changed_at, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
         object: { const: mailbox }
@@ -6109,6 +6182,7 @@ components:
           properties:
             bytes: { type: [integer, "null"], minimum: 1, description: "Most bytes the mailbox may hold; null for no limit" }
             messages: { type: [integer, "null"], minimum: 1, description: "Most messages the mailbox may hold; null for no limit" }
+        forward_to: { type: [string, "null"], description: "The outside address its mail is also sent to (#1754), as saved; null for none. Nothing is forwarded while its domain is not on the operators' list" }
         protocols: { type: array, items: { type: string, pattern: "^[a-z][a-z0-9]{0,31}$" }, description: "What the mailbox may log in with: the core protocols (imap, pop3, smtp, jmap, caldav) and those of the mail server's extensions (#1427 S4, #1491), each of these only while the mail server has its extension (otherwise it is not answered), and off unless turned on" }
         state: { type: string, enum: [active, paused], description: "paused: no logins; mail for it is still delivered" }
         send_limits: { $ref: "#/components/schemas/MailboxSendLimits" }
@@ -6158,9 +6232,9 @@ components:
       required: [trace_id, seq, at, event, address, data]
       properties:
         trace_id: { type: string, description: "The connection's id for its own events, the message's for the rest" }
-        seq: { type: integer, minimum: 1, description: "Order within its trace id; the delivery's events are numbered from 1048576, a release from 2097152, a user's Junk or Not-junk action from 4194304" }
+        seq: { type: integer, minimum: 1, description: "Order within its trace id; the delivery's events are numbered from 1048576, a forward's to an outside address from 1310720, a release from 2097152, a user's Junk or Not-junk action from 4194304" }
         at: { type: string, format: date-time, description: "The mail server's clock, UTC" }
-        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded, rdns, dnsbl, outbound_spooled, outbound_refused_later, outbound_expired] }
+        event: { type: string, enum: [connected, tls, helo, auth, mail_from, spf, rcpt, data_received, dkim, dmarc, virus_verdict, spam_verdict, accepted, rejected, stored, quarantined, released, submitted, outbound_handed, flagged_spam, flagged_ham, discarded, rdns, dnsbl, outbound_spooled, outbound_refused_later, outbound_expired, forward_queued, forward_sent, forward_waiting, forward_failed, forward_skipped] }
         address: { type: [string, "null"], description: "The one address the event is about; null for the null sender and events about none" }
         data: { type: object, description: "The event's fields as the mail server recorded them (docs/MAILSERVER.md, section 3); no address and no message body" }
     PlatformMailTraceSummary:
@@ -6401,6 +6475,101 @@ components:
         object: { const: mail_store_erasures_late }
         late: { type: integer, minimum: 0, description: "Erasures not done that were asked for more than late_after_seconds ago" }
         late_after_seconds: { type: integer, minimum: 1 }
+    ForwardDomain:
+      type: object
+      additionalProperties: false
+      required: [id, object, domain, mailbox_count, created_at, created_by]
+      properties:
+        id: { type: string, pattern: "^fwd_[0-9A-Z]{26}$" }
+        object: { const: forward_domain }
+        domain: { type: string, maxLength: 253, description: "In lower case; matched exactly, without its subdomains" }
+        mailbox_count: { type: integer, minimum: 0, description: "Live mailboxes and shared mailboxes, of every tenant, whose forward_to is in it" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        created_by: { type: string }
+    ForwardDomainList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/ForwardDomain" } }
+        next_cursor: { type: "null", description: "Always null: the whole list is answered" }
+    ForwardDomainCreate:
+      type: object
+      additionalProperties: false
+      required: [domain]
+      properties:
+        domain: { type: string, minLength: 3, maxLength: 253, description: "A full domain name like in.example.com; no IP address, no wildcard" }
+    ForwardToInput:
+      type: [string, "null"]
+      maxLength: 254
+      description: |
+        #1754: one outside address that the mail this mailbox accepts, its aliases' included, is also sent to; null for
+        none. Its domain must be on the operators' list (422 domain_not_allowed otherwise) and not receive its mail on
+        this Mailkern (422 on_this_server). The mailbox always keeps its own copy.
+    PlatformBackups:
+      type: object
+      additionalProperties: false
+      required: [object, unknown_reason, backup, restore_check, late_after_seconds, critical_after_seconds, check_late_after_seconds]
+      properties:
+        object: { const: platform_backups }
+        unknown_reason: { type: [string, "null"], enum: [not_configured, not_answering, not_reported, unreadable, null], description: "Why the states are unknown: no mail server is set, it did not answer, it reports no backups (no mail store, or an older version), or its record cannot be read. Null otherwise" }
+        backup:
+          type: object
+          additionalProperties: false
+          required: [state, level, last, last_good_at, last_good_age_seconds]
+          properties:
+            state: { type: string, enum: [ok, late, failed, never_run, unknown] }
+            level: { type: string, enum: [ok, warning, critical] }
+            last:
+              type: [object, "null"]
+              description: "The last run over every tenant, whether it failed or not"
+              additionalProperties: false
+              required: [started_at, finished_at, ok, tenants, tenants_backed_up, tenants_failed, bytes, failed_tenants]
+              properties:
+                started_at: { type: string, format: date-time }
+                finished_at: { type: string, format: date-time }
+                ok: { type: boolean, description: "Every tenant was backed up" }
+                tenants: { type: integer, minimum: 0 }
+                tenants_backed_up: { type: integer, minimum: 0 }
+                tenants_failed: { type: integer, minimum: 0 }
+                bytes: { type: integer, minimum: 0, description: "The size of the files the run wrote" }
+                failed_tenants:
+                  type: array
+                  maxItems: 20
+                  description: "The first 20 tenants that were not backed up; tenants_failed counts them all"
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [store_id, tenant_id, name]
+                    properties:
+                      store_id: { type: string, description: "The tenant's id in the mail server's store" }
+                      tenant_id: { type: [string, "null"], description: "Null when the tenant is no longer here" }
+                      name: { type: [string, "null"] }
+            last_good_at: { type: [string, "null"], format: date-time, description: "When the last run that covered every tenant ended" }
+            last_good_age_seconds: { type: [integer, "null"], minimum: 0 }
+        restore_check:
+          type: object
+          additionalProperties: false
+          required: [state, level, last, last_good_at, last_good_age_seconds]
+          properties:
+            state: { type: string, enum: [ok, late, failed, never_run, unknown] }
+            level: { type: string, enum: [ok, warning] }
+            last:
+              type: [object, "null"]
+              description: "The last check of one tenant's file, whether it passed or not"
+              additionalProperties: false
+              required: [started_at, finished_at, ok, missing, damaged]
+              properties:
+                started_at: { type: string, format: date-time }
+                finished_at: { type: string, format: date-time }
+                ok: { type: boolean, description: "The file restored and every folder loaded; messages may still be missing" }
+                missing: { type: integer, minimum: 0, description: "Indexed messages without their file" }
+                damaged: { type: integer, minimum: 0, description: "Folders that did not load" }
+            last_good_at: { type: [string, "null"], format: date-time, description: "When the last passed check ended" }
+            last_good_age_seconds: { type: [integer, "null"], minimum: 0 }
+        late_after_seconds: { type: integer, minimum: 1 }
+        critical_after_seconds: { type: integer, minimum: 1 }
+        check_late_after_seconds: { type: integer, minimum: 1 }
     VirusScanner:
       type: object
       additionalProperties: false
@@ -7138,6 +7307,7 @@ components:
       properties:
         address: { type: string, maxLength: 254, description: "local@domain, in one of the tenant's mail domains" }
         aliases: { $ref: "#/components/schemas/MailboxAliasesInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true, description: "At least 12 characters and at most 1024 bytes; stored as an Argon2id hash, never returned" }
         quota:
           type: object
@@ -7152,7 +7322,7 @@ components:
     SharedMailbox:
       type: object
       additionalProperties: false
-      required: [id, object, tenant_id, mail_domain_id, address, members, member_count, quota, litigation_hold, version, created_at, created_by, updated_at, deleted_at, deleted_by]
+      required: [id, object, tenant_id, mail_domain_id, address, members, member_count, quota, forward_to, litigation_hold, version, created_at, created_by, updated_at, deleted_at, deleted_by]
       properties:
         id: { type: string, pattern: "^mbx_[0-9A-Z]{26}$" }
         object: { const: shared_mailbox }
@@ -7168,6 +7338,7 @@ components:
           properties:
             bytes: { type: [integer, "null"], minimum: 1, description: "Most bytes it may hold; null for no limit" }
             messages: { type: [integer, "null"], minimum: 1, description: "Most messages it may hold; null for no limit" }
+        forward_to: { type: [string, "null"], description: "The outside address its mail is also sent to (#1754), as saved; null for none. Nothing is forwarded while its domain is not on the operators' list" }
         litigation_hold: { $ref: "#/components/schemas/LitigationHold" }
         version: { type: integer, minimum: 1 }
         created_at: { $ref: "#/components/schemas/Timestamp" }
@@ -7193,6 +7364,7 @@ components:
       properties:
         address: { type: string, maxLength: 254, description: "local@domain, in one of the tenant's mail domains; no mailbox or alias yet" }
         members: { $ref: "#/components/schemas/SharedMailboxMembersInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         quota:
           type: object
           additionalProperties: false
@@ -7205,6 +7377,7 @@ components:
       additionalProperties: false
       properties:
         members: { $ref: "#/components/schemas/SharedMailboxMembersInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         quota:
           type: object
           additionalProperties: false
@@ -7224,6 +7397,7 @@ components:
       additionalProperties: false
       properties:
         aliases: { $ref: "#/components/schemas/MailboxAliasesInput" }
+        forward_to: { $ref: "#/components/schemas/ForwardToInput" }
         password: { type: string, minLength: 12, maxLength: 1024, writeOnly: true, description: "A new password; stored as an Argon2id hash, never returned" }
         quota:
           type: object
@@ -7580,13 +7754,13 @@ components:
         brings:
           type: array
           minItems: 1
-          items: { type: string, enum: [mail, contacts, calendar] }
-          description: "#1147: what the import brings, as it was created: always mail, and for a Microsoft 365 import contacts when it brings the contacts into the address books too, and calendar when it brings the calendars (#1697)"
+          items: { type: string, enum: [mail, contacts, calendar, notes] }
+          description: "#1147: what the import brings, as it was created: always mail, and for a Microsoft 365 import contacts when it brings the contacts into the address books too, calendar when it brings the calendars and notes when it brings Outlook's sticky notes (#1697)"
         token_held: { type: boolean, description: "Whether a sealed refresh token, or over IMAP the password, is kept for it (never shown)" }
         progress:
           type: object
           additionalProperties: false
-          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts, calendar]
+          required: [folders_total, folders_done, messages, archive_messages, bytes, errors, contacts, calendar, notes]
           properties:
             folders_total: { type: integer, minimum: 0 }
             folders_done: { type: integer, minimum: 0 }
@@ -7622,6 +7796,26 @@ components:
                   type: object
                   additionalProperties: { type: integer, minimum: 0 }
                   description: "The source's calendars not brought, a count by name: shared (someone else's), no_room (more than a mailbox holds)"
+            notes:
+              type: [object, "null"]
+              description: "#1697: for an import that brings Outlook's sticky notes, the notes stored and those left out; null for an import that does not bring them. A note's colour is not among the counts: Microsoft does not give it"
+              additionalProperties: false
+              required: [imported, left_out, reasons, lost, skipped_folders]
+              properties:
+                imported: { type: integer, minimum: 0 }
+                left_out: { type: integer, minimum: 0 }
+                reasons:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "Why notes were left out, a count by name: full (the Notes folder is full; a later run tries again), too_large, malformed and invalid (it could not be converted)"
+                lost:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "What the notes brought lost, a count by name: attachments (pictures and files, never brought; at least this many), categories (a category that cannot be kept here)"
+                skipped_folders:
+                  type: object
+                  additionalProperties: { type: integer, minimum: 0 }
+                  description: "The source's mail folders left out of the mail for the notes, a count by name: notes (the top folder called Notes, which holds hidden copies of the notes; mail in it is left out too)"
         last_error: { type: [string, "null"], description: "The last error, described without any message content" }
         version: { type: integer, minimum: 1 }
         created_at: { $ref: "#/components/schemas/Timestamp" }
@@ -7962,9 +8156,9 @@ components:
         brings:
           type: array
           minItems: 1
-          maxItems: 3
+          maxItems: 4
           uniqueItems: true
-          items: { type: string, enum: [mail, contacts, calendar] }
+          items: { type: string, enum: [mail, contacts, calendar, notes] }
           description: |
             #1147: what the import brings. mail is always in it (422 mail_required otherwise: an import that leaves
             the mail out comes later). contacts, only with source microsoft_365 (422 not_allowed otherwise), brings
@@ -7974,6 +8168,10 @@ components:
             calendar of the same name, from 12 months back to everything ahead, each series whole, without attachments;
             calendars others share are not brought and nothing is sent to anyone; the sign-in then asks Calendars.Read
             as well (delegated, no administrator's consent), which the app registration needs.
+            notes (#1697), only with source microsoft_365 too, brings Outlook's sticky notes (not OneNote) into Notes,
+            with their categories and dates, without colours, pictures and files; a note changed at the source replaces
+            the one here in a later import. A top mail folder called Notes is then left out of the mail. The sign-in
+            then asks ShortNotes.Read as well (delegated, no administrator's consent), which the app registration needs.
             The kinds are fixed for the import: its token is refreshed with the permissions it was signed in with, so
             bringing another kind later is a new import with a new sign-in, and nothing comes twice. Left out: the
             mail only, as before.
