@@ -130,6 +130,52 @@ final class TestProjectTest extends TestCase
         self::assertSame(['mailkern-test-aaaaaaaa_mariadb-data'], $stale);
     }
 
+    public function testAnOldUnusedNetworkGoes(): void
+    {
+        self::assertSame(['id1' => 'mailkern-test-aaaaaaaa_default'], TestProject::staleNetworks([self::network()], ['mailkern-test-bbbbbbbb'], self::NOW));
+    }
+
+    public function testANetworkWithARunningOrStoppedContainerOfItsProjectStays(): void
+    {
+        // bin/test takes the projects from `docker ps --all`, so a stopped container counts like a running one.
+        self::assertSame([], TestProject::staleNetworks([self::network()], ['mailkern-test-aaaaaaaa'], self::NOW));
+    }
+
+    public function testANetworkAContainerFromElsewhereUsesStays(): void
+    {
+        self::assertSame([], TestProject::staleNetworks([self::network(['attached' => 1])], [], self::NOW));
+    }
+
+    public function testAYoungNetworkStays(): void
+    {
+        self::assertSame([], TestProject::staleNetworks([
+            self::network(['created' => self::NOW - 10]),
+            self::network(['id' => 'id2', 'created' => self::NOW - 1800]),
+        ], [], self::NOW));
+    }
+
+    public function testANetworkOfAnotherPrefixStays(): void
+    {
+        $others = [];
+        foreach (['mailkern-test', 'mailkern-demo', 'mailkern', 'other-mailkern-test-aaaaaaaa', ''] as $i => $project) {
+            $others[] = self::network(['id' => "other$i", 'name' => $project . '_default', 'project' => $project]);
+        }
+        $proof = self::network(['id' => 'proof', 'name' => 'mailkern-proof-cccccccc_default', 'project' => 'mailkern-proof-cccccccc']);
+        self::assertSame([], TestProject::staleNetworks([...$others, $proof], [], self::NOW));
+        self::assertSame(['proof' => 'mailkern-proof-cccccccc_default'], TestProject::staleNetworks([...$others, $proof, self::network()], [], self::NOW, TestProject::PROOF_PREFIX));
+    }
+
+    /**
+     * An old network nothing uses, with what a test changes about it.
+     *
+     * @param array<string, string|int> $with
+     * @return array{id: string, name: string, project: string, created: int, attached: int}
+     */
+    private static function network(array $with = []): array
+    {
+        return array_merge(['id' => 'id1', 'name' => 'mailkern-test-aaaaaaaa_default', 'project' => 'mailkern-test-aaaaaaaa', 'created' => self::NOW - 1801, 'attached' => 0], $with);
+    }
+
     public function testAFullNetworkPoolIsToldApartFromARealFailure(): void
     {
         $full = "failed to create network mailkern-test-28934967_default: Error response from daemon: all predefined address pools have been fully subnetted\n";
@@ -145,6 +191,7 @@ final class TestProjectTest extends TestCase
         self::assertSame(gmmktime(13, 21, 4, 10, 15, 2026), TestProject::parseDockerTime('2026-10-15 15:21:04 +0200 CEST'));
         self::assertSame(gmmktime(14, 55, 13, 12, 3, 2026), TestProject::parseDockerTime('2026-12-03T14:55:13Z'));
         self::assertSame(gmmktime(14, 55, 13, 12, 3, 2026), TestProject::parseDockerTime('2026-12-03T15:55:13+01:00'));
+        self::assertSame(gmmktime(14, 55, 13, 12, 3, 2026), TestProject::parseDockerTime('2026-12-03 14:55:13.147585527 +0000 UTC'), 'docker network inspect');
         self::assertNull(TestProject::parseDockerTime('not a time'));
         self::assertNull(TestProject::parseDockerTime(''));
     }

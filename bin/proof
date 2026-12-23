@@ -14,7 +14,7 @@ declare(strict_types=1);
  * it starts carries that name: <project>-web (PHP's built-in server with tests/Browser/router.php) and
  * <project>-chrome (headless Chrome, ghcr.io/puppeteer/puppeteer). The steps:
  *   1. remove the leftovers of crashed proofs: only mailkern-proof-… projects whose containers are all
- *      older than 30 minutes, and their volumes (src/Testing/TestProject.php);
+ *      older than 30 minutes, and their volumes and networks (src/Testing/TestProject.php);
  *   2. seed the test image's own database with <rows> rows per list (tests/Browser/seed.php), then with
  *      the proof's own seed if it has one (tests/Browser/<script>.seed.php);
  *   3. start the web server and wait until it answers;
@@ -114,6 +114,30 @@ function proofRemoveLeftovers(array $compose, string $cwd): void
     foreach (TestProject::staleVolumes($candidates, $projects, $now, TestProject::PROOF_PREFIX) as $volume) {
         echo "Removing the leftover proof volume $volume" . PHP_EOL;
         proofRun(['docker', 'volume', 'rm', $volume], $cwd, true);
+    }
+
+    // Networks the same way (#1849): each one holds one of Docker's few address ranges.
+    [$networks, $e3] = proofRun(['docker', 'network', 'ls', '--no-trunc', '--filter', 'label=com.docker.compose.project', '--format',
+        "{{.ID}}\t{{.Name}}\t{{.Label \"com.docker.compose.project\"}}"], $cwd, true);
+    if ($e3 !== 0) {
+        return;
+    }
+    $candidates = [];
+    foreach (preg_split('/\R/', trim($networks)) ?: [] as $line) {
+        $parts = explode("\t", $line);
+        if (count($parts) !== 3 || !str_starts_with($parts[2], TestProject::PROOF_PREFIX)) {
+            continue;
+        }
+        [$at] = proofRun(['docker', 'network', 'inspect', '--format', '{{.Created}}', $parts[0]], $cwd, true);
+        [$attached, $e4] = proofRun(['docker', 'ps', '--all', '--quiet', '--filter', "network={$parts[0]}"], $cwd, true);
+        if (($created = TestProject::parseDockerTime($at)) !== null && $e4 === 0) {
+            $candidates[] = ['id' => $parts[0], 'name' => $parts[1], 'project' => $parts[2], 'created' => $created,
+                'attached' => count(preg_split('/\R/', $attached, -1, PREG_SPLIT_NO_EMPTY) ?: [])];
+        }
+    }
+    foreach (TestProject::staleNetworks($candidates, $projects, $now, TestProject::PROOF_PREFIX) as $id => $network) {
+        echo "Removing the leftover proof network $network" . PHP_EOL;
+        proofRun(['docker', 'network', 'rm', (string) $id], $cwd, true);
     }
 }
 

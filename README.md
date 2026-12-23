@@ -106,7 +106,8 @@ At its start a run also removes what crashed runs left behind (`src/Testing/Test
 - only projects whose name starts with `mailkern-test-`;
 - only when all their containers are more than 30 minutes old;
 - never while their `tests` container still runs;
-- volumes of such projects that have no containers left, also only after 30 minutes.
+- volumes of such projects that have no containers left, also only after 30 minutes;
+- networks of such projects in the same way, and only when no other container uses them, running or stopped.
 
 No other project is touched: not `mailkern-test` itself, not `mailkern-local`, not anything else.
 
