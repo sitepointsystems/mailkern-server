@@ -154,6 +154,11 @@ services:
     environment:
       # Its name in SMTP and the name in its certificate: the host mail apps connect to.
       MK_MAIL_HOSTNAME: ${MAILSERVER_CLIENT_HOST:-}
+      # The ports mail apps reach it on, as in the app containers above: a linked account on that host and port is this
+      # server itself, and mk-mail connects to its own listener (#1875). Empty: 993, 465 and 587.
+      MAILSERVER_CLIENT_IMAPS_PORT: ${MAILSERVER_CLIENT_IMAPS_PORT:-}
+      MAILSERVER_CLIENT_SUBMISSIONS_PORT: ${MAILSERVER_CLIENT_SUBMISSIONS_PORT:-}
+      MAILSERVER_CLIENT_SUBMISSION_PORT: ${MAILSERVER_CLIENT_SUBMISSION_PORT:-}
       # The control plane: http://web:8081 with the shared token. Empty: no mailbox lookup.
       MK_MAIL_CONTROL_PLANE_URL: ${MK_MAIL_CONTROL_PLANE_URL:-}
       MAILSERVER_SERVICE_TOKEN: ${MAILSERVER_SERVICE_TOKEN:-}

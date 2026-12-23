@@ -36,7 +36,7 @@ func TestImportsOverIMAPNeedNoMicrosoftApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, runner, err := openImports(getenv, client, st, log)
+	h, runner, err := openImports(getenv, client, st, imap.Options{}, log)
 	if err != nil || h == nil || runner == nil {
 		t.Fatalf("%v %v %v", h, runner, err)
 	}
@@ -56,7 +56,7 @@ func TestImportsOverIMAPNeedNoMicrosoftApp(t *testing.T) {
 	if code := call("/internal/v1/imports/microsoft365/sign-in", `{}`); code != http.StatusServiceUnavailable {
 		t.Errorf("the Microsoft 365 sign-in without an app: %d", code)
 	}
-	if _, _, err := openImports(getenv, client, nil, log); err != nil {
+	if _, _, err := openImports(getenv, client, nil, imap.Options{}, log); err != nil {
 		t.Errorf("without a store: %v", err)
 	}
 	var _ migrate.Fatal = errNotConfigured{}
@@ -139,7 +139,7 @@ func TestImportsWithTheirOwnMicrosoftApps(t *testing.T) {
 	}
 	env := map[string]string{envServiceToken: testServiceToken, envM365ClientID: settings, envM365Tenant: "settings.example"}
 	m365 := graph.Config{Authority: microsoft.URL + "/login", Graph: microsoft.URL + "/v1.0"}
-	h, runner, err := openImportsWith(func(k string) string { return env[k] }, client, st, m365, imap.Options{}, log)
+	h, runner, err := openImportsWith(func(k string) string { return env[k] }, client, st, m365, imap.Options{}, imap.Options{}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
