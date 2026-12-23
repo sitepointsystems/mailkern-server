@@ -48,14 +48,14 @@ func (errBadAccount) FatalReason() string { return "source_unavailable" }
 // check of an IMAP account) and the runner of the imports. A Microsoft 365 sign-in or import uses the app it names,
 // else the one of MK_MAIL_M365_CLIENT_ID; with neither the sign-in answers 503 not_configured and a queued import
 // ends. A client id or tenant in the settings that is not one stops the daemon.
-func openImports(getenv func(string) string, client *controlplane.Client, st *store.Store, log *slog.Logger) (http.Handler, *migrate.Runner, error) {
-	return openImportsWith(getenv, client, st, graph.Config{}, imap.Options{}, log)
+func openImports(getenv func(string) string, client *controlplane.Client, st *store.Store, linkedOpts imap.Options, log *slog.Logger) (http.Handler, *migrate.Runner, error) {
+	return openImportsWith(getenv, client, st, graph.Config{}, imap.Options{}, linkedOpts, log)
 }
 
 // openLinkedPull makes the linked accounts' pull (#1032) over the control plane, and has the store take each linked
 // account's quota from it (the allowance its mailbox's copies share, #1199), every other mailbox's from quotas. nil
 // without a store.
-func openLinkedPull(client *controlplane.Client, st *store.Store, quotas store.QuotaSource, imapOpts imap.Options, log *slog.Logger) (*linked.Puller, error) {
+func openLinkedPull(client *controlplane.Client, st *store.Store, quotas store.QuotaSource, opts imap.Options, log *slog.Logger) (*linked.Puller, error) {
 	if st == nil {
 		return nil, nil
 	}
@@ -63,7 +63,7 @@ func openLinkedPull(client *controlplane.Client, st *store.Store, quotas store.Q
 	if err != nil {
 		return nil, err
 	}
-	p.IMAP = imapOpts
+	p.IMAP, p.SMTP = opts, opts
 	st.SetQuotas(linkedQuotas{pull: p, others: quotas})
 	return p, nil
 }
@@ -109,12 +109,13 @@ func (l linkedMail) SendLinked(ctx context.Context, owner store.Mailbox, id stri
 }
 
 // openImportsWith is openImports with Microsoft's addresses in m365 and the IMAP source's options (tests).
-func openImportsWith(getenv func(string) string, client *controlplane.Client, st *store.Store, m365 graph.Config, imapOpts imap.Options, log *slog.Logger) (http.Handler, *migrate.Runner, error) {
+// linkedOpts are those of the linked accounts' test.
+func openImportsWith(getenv func(string) string, client *controlplane.Client, st *store.Store, m365 graph.Config, imapOpts, linkedOpts imap.Options, log *slog.Logger) (http.Handler, *migrate.Runner, error) {
 	m365.ClientID, m365.Tenant = getenv(envM365ClientID), getenv(envM365Tenant)
 	mux := http.NewServeMux()
 	mux.Handle("/internal/v1/imports/microsoft365/", graph.Handler(m365, getenv(envServiceToken), log))
 	mux.Handle(imap.CheckPath, imap.Handler(getenv(envServiceToken), imapOpts, log))
-	mux.Handle(linked.CheckPath, linked.Handler(getenv(envServiceToken), imapOpts, log)) // the linked accounts' test (#1031)
+	mux.Handle(linked.CheckPath, linked.Handler(getenv(envServiceToken), linkedOpts, log)) // the linked accounts' test (#1031)
 	if m365.ClientID == "" {
 		log.Info("no default app for imports from Microsoft 365: only those that name their own run", "setting", envM365ClientID)
 	} else {

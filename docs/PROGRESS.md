@@ -4,6 +4,12 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-23
 
+**A linked account on this installation's own mail server can be tested and used** (this pull request, work item #1875; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
+- **The fault:** in production `mk-mail` could not reach its own public address from inside its container, so adding a Mailkern mailbox as a linked account ended with "The mail server could not be asked to test the account".
+- **Now:** for its own host and public ports it connects to its own listeners, for the test, the pull and sending. The certificate is still checked against the public name; every other host is reached as before.
+- **Also:** a test that runs out of time says the server is unreachable. It used to get no answer at all.
+- **No migration, no new setting:** `docker-compose.yml` passes the existing `MAILSERVER_CLIENT_*_PORT` settings to `mk-mail` too. Not yet run in production.
+
 **Import from a Microsoft 365 shared mailbox** (this pull request, work item #1855, slice 3 of the plan #1852; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox in the Microsoft 365 import").
 - **On the import page:** type the shared mailbox's address, then a person with full access to it signs in. Folders and messages come over; contacts, calendars, notes and the Online Archive do not (the owner's choice).
 - **Catch up** brings only new mail. Without access the import ends and says so.
