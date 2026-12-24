@@ -276,6 +276,14 @@ final class MigratorTest extends TestCase
         self::assertSame('1', trim((string) $default, "'"), 'on for every tenant');
     }
 
+    /** #1779: 0072 adds the mark of an expiry notice, off for every message from before it; its rollback undoes it. */
+    public function testTheExpiryNoticeMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0072_message_expiry_notice');
+        $column = $this->db->row("SELECT is_nullable AS nullable, column_default AS initial FROM information_schema.columns WHERE table_schema = ? AND table_name = 'messages' AND column_name = 'expiry_notice'", [self::DATABASE]);
+        self::assertSame(['nullable' => 'NO', 'initial' => '0'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), $column ?? []));
+    }
+
     /**
      * #1774: 0069 signs out exactly the sessions the audit log says were converted. A device that signed in with the
      * password, a browser session and another mailbox's sessions stay. Its rollback brings nothing back.

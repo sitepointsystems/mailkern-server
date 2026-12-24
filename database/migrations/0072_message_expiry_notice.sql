@@ -1,0 +1,12 @@
+-- SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+-- SPDX-License-Identifier: AGPL-3.0-only
+--
+-- Work item #1779 (docs/MAILSERVER.md section 5, "Bounces and feedback"): the notice to a sender whose mail expired in
+-- the mail server's spool goes out for a suspended tenant too. The owner's yes to this migration and its column: the go
+-- on the plan of #1779, 2026-12-24.
+--
+-- expiry_notice marks that one kind of message, so the dispatcher can tell it from the tenant's other mail, which stays
+-- held. Only MessageService::sendBounce sets it. 0 for every message from before this migration.
+--
+-- Additive only. Undo: database/rollbacks/0072_message_expiry_notice.sql.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS expiry_notice TINYINT(1) NOT NULL DEFAULT 0 AFTER tags;

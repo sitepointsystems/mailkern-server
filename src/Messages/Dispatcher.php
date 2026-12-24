@@ -28,7 +28,8 @@ use Mailkern\Usage\UsageRecorder;
 /**
  * Sends one recipient's message through the tenant's SES. The steps and their order are the contract:
  *  1. claim the row with a lease (a second worker claiming the same row gets nothing);
- *  2. hold it while it may not go out (tenant suspended, domain or connection not usable, quota used up);
+ *  2. hold it while it may not go out (tenant suspended, unless it is an expiry notice (#1779), domain or connection
+ *     not usable, quota used up);
  *  3. inside one transaction, recheck suppression and flip to "sending";
  *  4. acquire rate permits for the platform, the tenant and the connection;
  *  5. call SES and record the attempt;
@@ -140,7 +141,7 @@ final class Dispatcher
     private function process(Message $message, string $worker): array
     {
         $tenant = $this->tenants->byId($message->tenantId) ?? throw new NonRetryableJobException('Tenant missing.');
-        $policy = SendingPolicy::for($tenant);
+        $policy = SendingPolicy::for($tenant, $message->expiryNotice);
         if (!$policy->allowed) {
             return $this->hold($message, 'Held: the tenant may not send (' . $policy->reason . ').');
         }
@@ -199,7 +200,7 @@ final class Dispatcher
                 $used = $this->usedToday([$message->tenantId]);
                 $family = $tenant->isChild() ? $parentLimit !== null : $limit !== null;
                 $familyUsed = $family ? $this->usedToday([$top, ...$this->tenants->liveChildIds($top)]) : null;
-                $decision = SendingPolicy::forDispatch($tenant, $used, $parentLimit, $familyUsed);
+                $decision = SendingPolicy::forDispatch($tenant, $used, $parentLimit, $familyUsed, $message->expiryNotice);
                 if (!$decision->allowed) {
                     $limited = (string) $decision->text;
                     return null;

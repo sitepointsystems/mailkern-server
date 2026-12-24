@@ -87,9 +87,9 @@ func TestASenderOfTheSuspendedTenantIsLocal(t *testing.T) {
 	}
 }
 
-// #1776: an outside sender's notification is offered through the suspended tenant; the control plane refuses to send
-// for one, and the copy then goes with sent: none.
-func TestAnOutsideSenderOfASuspendedTenantIsRefusedItsNotice(t *testing.T) {
+// #1776, #1779: when the control plane refuses a suspended tenant's notification for good (no verified domain, say),
+// the copy goes with sent: none. TestAnOutsideSenderOfASuspendedTenantGetsOneNotice has the notification it takes.
+func TestARefusedNoticeOfASuspendedTenantIsDropped(t *testing.T) {
 	e, r, b, rec := lookups(t)
 	r.suspended[two.Tenant] = true
 	b.set(ErrBounceRefused)

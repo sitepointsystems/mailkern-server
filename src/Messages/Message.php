@@ -76,6 +76,8 @@ final readonly class Message
         public ?string $deliveredAt = null,
         /** The mail trace of the submission the mail server handed over; null for one made through the API. */
         public ?string $traceId = null,
+        /** The mail server's notice that a message expired in its spool (#1779): the one kind a suspended tenant sends. */
+        public bool $expiryNotice = false,
     ) {
     }
 
@@ -113,6 +115,7 @@ final readonly class Message
             $row['deleted_by_label'] === null ? null : (string) $row['deleted_by_label'],
             ($row['delivered_at'] ?? null) === null ? null : (string) $row['delivered_at'],
             self::traceOf($row['body_idempotency_key'] ?? null),
+            (int) $row['expiry_notice'] === 1,
         );
     }
 

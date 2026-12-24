@@ -6,9 +6,11 @@ namespace Mailkern\Tests\Contract;
 
 use Mailkern\Api\OpenApi;
 use Mailkern\Api\SchemaValidator;
+use Mailkern\Delivery\Providers\Ses\SesApi;
 use Mailkern\Http\Request;
 use Mailkern\Http\Response;
 use Mailkern\Kernel\ConfigException;
+use Mailkern\Kernel\Failure;
 use Mailkern\Kernel\Logger;
 use Mailkern\Kernel\Services;
 use Mailkern\MailServer\InternalApi;
@@ -17,10 +19,13 @@ use Mailkern\MailServer\Mailbox;
 use Mailkern\Messages\MessageRules;
 use Mailkern\Tenancy\Actor;
 use Mailkern\Tenancy\Scope;
+use Mailkern\Tenancy\SendingPolicy;
 use Mailkern\Tenants\Tenant;
 use Mailkern\Tests\Fakes\FakeDnsResolver;
+use Mailkern\Tests\Fakes\RecordingSesClient;
 use Mailkern\Tests\Support\AppTestCase;
 use Mailkern\Tests\Support\SendingFixtures;
+use Mailkern\Usage\UsageRecorder;
 
 /**
  * The mail server's internal API (docs/MAILSERVER.md, section 1; openapi/internal.yaml; work item #416): only on its
@@ -939,10 +944,156 @@ final class InternalApiTest extends AppTestCase
         ]);
         self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM mailbox_reports'));
 
-        // a suspended tenant: refused
-        $this->db->execute("UPDATE tenants SET status = 'suspended' WHERE id = ?", [$tenant->id]);
+        // a deleted tenant: refused, suspended before or not (#1779)
+        $this->suspend($tenant);
+        $this->services->tenantService()->delete($this->operatorActor(), $tenant->publicId);
         $gone = $bounce([], '3');
         self::assertSame([403, 'sender_not_allowed'], [$gone->status, $gone->data()['code'] ?? null], $gone->body);
+        $this->assertMatches('internalOutbound', 403, $gone->body);
+    }
+
+    private function suspend(Tenant $tenant): void
+    {
+        $version = $this->services->tenantRepository()->find($tenant->publicId)?->version;
+        $this->services->tenantService()->update($this->operatorActor(), $tenant->publicId, $version, ['status' => 'suspended']);
+    }
+
+    /** A tenant ready to send from $domain, with the mailbox held@ on it. */
+    private function withHeldMailbox(Tenant $tenant, string $domain): void
+    {
+        $this->readyToSend($tenant, $domain);
+        $this->services->mailDirectory()->addDomain($tenant, $domain, Actor::system());
+        $this->services->mailDirectory()->addMailbox($tenant, "held@$domain", self::MAILBOX_PASSWORD, Actor::system(), 5_000_000, null, ['imap', 'smtp']);
+    }
+
+    /** Hands over the expiry notice mk-mail writes after 31 days (its own test holds the file to that) for held@$domain. */
+    private function expiryNotice(string $domain, int $n = 1, string $to = 'sender@example.org'): Response
+    {
+        $notice = (string) file_get_contents(dirname(__DIR__, 2) . '/mailserver/internal/controlplane/testdata/expiry-notice.eml');
+        $notice = str_replace(["\n", 'news-published.example'], ["\r\n", $domain], $notice);
+        return $this->outbound($notice, [
+            'Mailkern-Account' => "held@$domain", 'Mailkern-Bounce' => '1', 'Mailkern-Mail-From' => '', 'Mailkern-Rcpt-To' => $to,
+            'Mailkern-Trace-Id' => "tr_CBCDEFGHIJKLMNOPQRSTUVWXYZ.$n",
+        ]);
+    }
+
+    /** The row of the notice handed over with this trace number. @return array<string, mixed> */
+    private function noticeRow(int $n = 1): array
+    {
+        $row = $this->db->row('SELECT m.* FROM messages m JOIN message_bodies b ON b.id = m.body_id WHERE b.idempotency_key = ?', ["mk-mail:tr_CBCDEFGHIJKLMNOPQRSTUVWXYZ.$n"]);
+        self::assertNotNull($row);
+        return $row;
+    }
+
+    /**
+     * #1779, the second half of the way (the first is mk-mail's TestAnOutsideSenderOfASuspendedTenantGetsOneNotice):
+     * the notice about mail that waited 31 days for a suspended tenant is taken, and SES gets it once, for the outside
+     * sender, without the word "suspended". Everything else of that tenant stays stopped.
+     */
+    public function testASuspendedTenantSendsItsExpiryNoticeAndNothingElse(): void
+    {
+        $domain = 'news-published.example';
+        $tenant = $this->tenant('Suspended tenant');
+        $this->withHeldMailbox($tenant, $domain);
+        $smtpKey = $this->key($tenant, [Scope::SMTP_SEND], 'mailkern-smtp')['id'];
+        $operator = $this->operatorActor();
+        // queued before the suspension: by API, scheduled, and one that only looks like a notice
+        $before = [
+            'api' => $this->sendAs($operator, $tenant),
+            'scheduled' => $this->sendAs($operator, $tenant, ['scheduled_at' => $this->clock->now()->modify('+1 hour')->format(DATE_RFC3339)]),
+            'mailer-daemon' => $this->sendAs($operator, $tenant, ['from' => "mailer-daemon@$domain", 'subject' => 'Undelivered mail: hello']),
+        ];
+        $this->suspend($tenant);
+
+        // new mail is refused: by API, by SMTP with a key, and from the mailbox
+        try {
+            $this->sendAs($operator, $tenant);
+            self::fail('A suspended tenant sent by API.');
+        } catch (Failure $e) {
+            self::assertSame([409, 'sending_blocked'], [$e->status, $e->errorCode]);
+        }
+        $plain = "From: held@$domain\r\nTo: friend@example.net\r\nSubject: x\r\n\r\nx\r\n";
+        $byKey = $this->outbound($plain, ['Mailkern-Account' => '', 'Mailkern-Api-Key' => $smtpKey, 'Mailkern-Mail-From' => "held@$domain", 'Mailkern-Trace-Id' => 'tr_DBCDEFGHIJKLMNOPQRSTUVWXYZ.1']);
+        self::assertSame([409, 'sending_blocked'], [$byKey->status, $byKey->data()['code'] ?? null], $byKey->body);
+        $byMailbox = $this->outbound($plain, ['Mailkern-Account' => "held@$domain", 'Mailkern-Mail-From' => "held@$domain", 'Mailkern-Trace-Id' => 'tr_DBCDEFGHIJKLMNOPQRSTUVWXYZ.2']);
+        self::assertSame([403, 'sender_not_allowed'], [$byMailbox->status, $byMailbox->data()['code'] ?? null], $byMailbox->body);
+
+        // the notice is taken, and handed over again it is the same one
+        $r = $this->expiryNotice($domain);
+        self::assertSame(201, $r->status, $r->body);
+        $this->assertMatches('internalOutbound', 201, $r->body);
+        self::assertSame([['to' => 'sender@example.org', 'state' => 'queued']], $r->data()['recipients']);
+        $again = $this->expiryNotice($domain);
+        self::assertSame([201, $r->data()['submission_id'], false], [$again->status, $again->data()['submission_id'], $again->data()['created']]);
+
+        // SES gets the notice, once, and nothing of what waited, also when the scheduled time has come
+        $this->aws->expect(SesApi::SES, 'SendEmail', RecordingSesClient::sent(1));
+        $this->clock->advance('PT2H');
+        $this->runDelivery();
+        $this->clock->advance('PT16M');
+        $this->runDelivery();
+        self::assertCount(1, $this->aws->calls);
+        $sent = $this->aws->calls[0]['args'];
+        self::assertSame(['sender@example.org'], $sent['Destination']['ToAddresses']);
+        $raw = str_replace("=\r\n", '', (string) $sent['Content']['Raw']['Data']);
+        self::assertStringContainsString('the mailbox is not accepting mail. It waited 30 days', $raw);
+        self::assertStringNotContainsStringIgnoringCase('suspend', $raw);
+        self::assertSame('accepted', $this->noticeRow()['state']);
+        self::assertSame(1, (int) $this->db->value('SELECT COUNT(*) FROM messages WHERE expiry_notice = 1'));
+        foreach ($before as $what => $submission) {
+            $row = $this->messageRow($submission['messages'][0]->publicId);
+            self::assertSame(['queued', 'Held: the tenant may not send (tenant_suspended).'], [$row['state'], $row['last_error']], $what);
+        }
+    }
+
+    /** #1779: the same for a tenant under a suspended parent, until the parent is deleted. */
+    public function testATenantUnderASuspendedParentSendsItsExpiryNotice(): void
+    {
+        $parent = $this->tenant('Parent tenant');
+        $child = $this->services->tenantService()->createChild($this->operatorActor(), $parent->publicId, ['name' => 'Child tenant']);
+        $this->withHeldMailbox($child, 'child-published.example');
+        $this->suspend($parent);
+
+        $r = $this->expiryNotice('child-published.example');
+        self::assertSame(201, $r->status, $r->body);
+        $this->aws->expect(SesApi::SES, 'SendEmail', RecordingSesClient::sent(1));
+        $this->runDelivery();
+        self::assertSame('accepted', $this->noticeRow()['state']);
+
+        // taken while the parent was suspended, but the parent is deleted before it goes out: held
+        self::assertSame(201, $this->expiryNotice('child-published.example', 2)->status);
+        $this->services->tenantService()->delete($this->operatorActor(), $parent->publicId);
+        $this->runDelivery();
+        self::assertSame(['queued', 'Held: the tenant may not send (tenant_deleted).'], [$this->noticeRow(2)['state'], $this->noticeRow(2)['last_error']]);
+        self::assertSame(403, $this->expiryNotice('child-published.example', 3)->status);
+        self::assertCount(1, $this->aws->calls);
+    }
+
+    /** #1779: a suppressed receiver, the daily limit and an unverified domain stop a suspended tenant's notice as before. */
+    public function testWhatElseStopsAnExpiryNoticeStillDoes(): void
+    {
+        $domain = 'news-published.example';
+        $tenant = $this->tenant('Suspended tenant');
+        $this->withHeldMailbox($tenant, $domain);
+        $operator = $this->operatorActor();
+        $this->services->suppressionService()->create($operator, $tenant->publicId, ['email' => 'gone@example.org']);
+        $version = $this->services->tenantRepository()->find($tenant->publicId)?->version;
+        $this->services->tenantService()->update($operator, $tenant->publicId, $version, ['limits' => ['daily_messages' => 1]]);
+        $this->suspend($tenant);
+
+        $suppressed = $this->expiryNotice($domain, 1, 'gone@example.org');
+        self::assertSame([['to' => 'gone@example.org', 'state' => 'suppressed']], $suppressed->data()['recipients'] ?? null, $suppressed->body);
+
+        $this->services->usageRecorder()->increment($tenant->id, UsageRecorder::ACCEPTED, 1);
+        self::assertSame(201, $this->expiryNotice($domain, 2)->status);
+        $this->runDelivery();
+        self::assertSame('queued', $this->noticeRow(2)['state']);
+        self::assertStringStartsWith(SendingPolicy::DAILY_LIMIT_HELD, (string) $this->noticeRow(2)['last_error']);
+
+        $this->db->execute("UPDATE sending_domains SET state = 'failing' WHERE tenant_id = ?", [$tenant->id]);
+        $unverified = $this->expiryNotice($domain, 3);
+        self::assertSame([422, 'validation_failed'], [$unverified->status, $unverified->data()['code'] ?? null], $unverified->body);
+        self::assertSame([], $this->aws->calls);
     }
 
     /**
