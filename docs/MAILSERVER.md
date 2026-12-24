@@ -1152,7 +1152,7 @@ What is not in place:
     - **The file** is read once at start, and refused when its group or others may read it (make it `0600`, readable only by the mail server's user), when it is over 16 KiB, when it is not `type: service_account`, when its `token_uri` is not `https://oauth2.googleapis.com/token`, or when its key is not RSA in PKCS #8. Its contents are never in the repository, an error or a log.
   - **Tests (a fake FCM and a fake token endpoint on loopback, no call to Google):**
     - `fcm`: `TestSendRequest`, `TestAccessTokenRenewal`, `TestConcurrentSendsFetchOnce`, `TestSendErrors`, `TestValidToken`, `TestServiceAccountFile`, `TestNewRefusals`;
-    - `jmapd`: `TestFCMRelayFlow`, `TestRelayMixedDevices`, `TestRelaySharedLimits`, `TestFCMGoneAndRefused`, `TestFCMRegistrationRefusals`, `TestFCMOff`, `TestRelayOldIOSRecord`;
+    - `jmapd`: `TestFCMRelayFlow`, `TestRelayMixedDevices`, `TestRelaySharedLimits`, `TestFCMGoneAndRefused`, `TestFCMRetryEndToEnd` (#1957: the real client through the relay to a fake FCM endpoint; 503, 429 and 401 are tried again, a dead token once), `TestFCMRegistrationRefusals`, `TestFCMOff`, `TestRelayOldIOSRecord`;
     - `mk-mail`: `TestFCMSettings`.
   - **Not built:** the Firebase project, the service-account file and `MK_MAIL_PUSH_FCM_SERVICE_ACCOUNT_FILE` on a server, and the proxy's `/push/fcm/` location are the owner's steps, test host first. The app half is mkclient's (#1488 P1).
 - **Domain icons from logo.dev (#1425, #1480).** The plan is the vault note "Mailkern: domain icons from logo.dev". S1 is the tenant's setting with its own sealed logo.dev key (the control plane). S2 is the lookups in mk-mail, and has two sources.
