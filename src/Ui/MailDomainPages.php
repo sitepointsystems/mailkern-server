@@ -9,7 +9,7 @@ use Mailkern\Http\Response;
 
 /**
  * The mail domains' own pages beside the shared resource pages (M2.2, work item #428): the domain's page with its
- * DKIM records to publish (copy buttons, what DNS showed, which key signs), "Check now" and "Rotate keys", from the
+ * DKIM records, optional since #1863 (copy buttons, what DNS showed, which key is ready), "Check now" and "Rotate keys", from the
  * row menu through an in-app modal or straight from the domain's page. All through the API.
  *
  * M5.1 (work item #444): the page says whether the domain takes mail, with a switch to turn inbound mail on or off
@@ -108,8 +108,8 @@ final class MailDomainPages
                 : 'Your DNS provider could not add the records. Add them by hand as listed below.';
         } else {
             $text = $complete
-                ? 'Your DNS provider added the records, and the check found every one.'
-                : 'Back from your DNS provider. The check does not find every record yet: changes can take a few minutes to show. Mailkern checks again on its own.';
+                ? 'Your DNS provider added the records, and the check found every one that mail needs.'
+                : 'Back from your DNS provider. The check does not find every record mail needs yet: changes can take a few minutes to show. Mailkern checks again on its own.';
         }
         $this->pages->notify($ctx, $error === '' && $complete ? 'ok' : 'error', $text);
         return Response::redirect($this->at($params));
@@ -165,10 +165,7 @@ final class MailDomainPages
             return Response::redirect($this->at($params));
         }
         $error = $result->body['check_error'] ?? null;
-        $summary = self::checkSummary(
-            is_array($result->body['dkim'] ?? null) ? $result->body['dkim'] : [],
-            is_array($result->body['records'] ?? null) ? $result->body['records'] : [],
-        );
+        $summary = self::checkSummary(is_array($result->body['records'] ?? null) ? $result->body['records'] : []);
         $this->pages->notify($ctx, $error === null && $summary['complete'] ? 'ok' : 'error', $error === null ? $summary['text'] : $summary['text'] . " $error");
         return Response::redirect($this->at($params));
     }
@@ -177,23 +174,28 @@ final class MailDomainPages
     private const array REQUIRED_NAMES = ['mx' => 'MX', 'spf' => 'SPF', 'dmarc' => 'DMARC'];
 
     /**
-     * What a check found, in plain words (QA report 11): the verdict on MX, SPF, DKIM and DMARC, naming what is
-     * missing; then the optional client set-up records that are missing, as a hint. It says "every required record"
-     * only when nothing required is missing, never names a record by its key, and the optional ones never decide.
+     * What a check found, in plain words (QA report 11): the verdict on MX (where it is shown), SPF and DMARC, naming
+     * what is missing; then the optional client set-up records that are missing, as a hint. It says "every required
+     * record" only when nothing required is missing, never names a record by its key, and the optional ones never decide.
      *
-     * @param list<array<string, mixed>> $dkim
-     * @param list<array<string, mixed>> $records
+     * Mailkern's own DKIM records are not in it (#1863): no mail uses them. The DKIM that counts is SES's, which this
+     * check does not look at, so it says where that is and never that DKIM is in place.
+     *
+     * @param list<array<string, mixed>> $records the domain's records, without the DKIM ones
      * @return array{text: string, complete: bool}
      */
-    public static function checkSummary(array $dkim, array $records): array
+    public static function checkSummary(array $records): array
     {
-        $current = array_values(array_filter($dkim, static fn (array $d): bool => ($d['retire_after'] ?? null) === null));
-        $dkimFound = count(array_filter($current, static fn (array $d): bool => $d['status'] === 'found'));
+        $required = [];
         $missing = [];
         $wrong = [];
         foreach ($records as $r) {
             $purpose = (string) $r['purpose'];
-            if (($r['required'] ?? true) === false || !isset(self::REQUIRED_NAMES[$purpose]) || $r['status'] === 'found') {
+            if (($r['required'] ?? true) === false || !isset(self::REQUIRED_NAMES[$purpose])) {
+                continue;
+            }
+            $required[] = self::REQUIRED_NAMES[$purpose];
+            if ($r['status'] === 'found') {
                 continue;
             }
             if ($r['status'] === 'mismatch') {
@@ -201,9 +203,6 @@ final class MailDomainPages
             } else {
                 $missing[] = self::REQUIRED_NAMES[$purpose];
             }
-        }
-        if ($current !== [] && $dkimFound < count($current)) {
-            $missing[] = count($current) === 1 ? 'the DKIM record' : (count($current) - $dkimFound) . ' of ' . count($current) . ' DKIM records';
         }
         $optional = [];
         foreach ($records as $r) {
@@ -214,11 +213,12 @@ final class MailDomainPages
         $list = static fn (array $names): string => count($names) <= 1 ? implode('', $names) : implode(', ', array_slice($names, 0, -1)) . ' and ' . end($names);
         $complete = $missing === [] && $wrong === [];
         if ($complete) {
-            $text = 'Checked. Every required record is in place: MX, SPF, DKIM and DMARC.';
+            $text = 'Checked. Every required record is in place: ' . $list($required) . '.';
         } else {
             $text = 'Checked.' . ($missing !== [] ? ' Missing: ' . $list($missing) . '.' : '') . ($wrong !== [] ? ' Not as shown below: ' . $list($wrong) . '.' : '')
                 . ' Mail needs these: publish them as shown below, then check again.';
         }
+        $text .= ' SES signs the mail: whether its DKIM works is under "DKIM in SES", on the domain\'s page under Sending domains.';
         if ($optional !== []) {
             $text .= ' Optional and not found: ' . $list($optional) . '. They help mail programs find the server; mail works without them.';
         }
@@ -377,7 +377,7 @@ final class MailDomainPages
         if (!$result->ok()) {
             $this->pages->notify($ctx, 'error', (string) ($result->body['detail'] ?? 'That did not work.'));
         } else {
-            $this->pages->notify($ctx, 'ok', 'New DKIM keys made. Publish their two records, then check: the mail server signs with them once they are found.');
+            $this->pages->notify($ctx, 'ok', 'New DKIM keys made. Their two records are optional: they are for sending without SES, and mail works without them.');
         }
         return Response::redirect($this->at($params));
     }

@@ -80,7 +80,7 @@ final class MailDomainService
             [$domain, $error] = $this->runCheck($domain);
         }
         $plan = ($this->domainConnect ?? throw new \LogicException('Domain Connect is not wired.'))
-            ->plan($domain, $tenant->publicId, $this->dkim->records($domain), $this->records->records($domain));
+            ->plan($domain, $tenant->publicId, $this->records->records($domain));
         $this->audit->record($actor, $tenant->id, 'mail_domain.dns_connect', 'mail_domain', $domain->publicId, [
             'status' => $plan['status'],
             'reason' => $plan['reason'],
@@ -189,28 +189,27 @@ final class MailDomainService
         $error = $this->dkim->check($domain, $this->dns);
         $recordsError = $this->records->check($domain, $this->dns);
         $error ??= $recordsError;
-        $this->domains->recordCheck($domain->id, self::dnsStatus($this->dkim->records($domain), $this->records->records($domain)), $this->db->now());
+        $this->domains->recordCheck($domain->id, self::dnsStatus($this->records->records($domain)), $this->db->now());
         return [$this->domains->byId($domain->id) ?? $domain, $error];
     }
 
     /**
-     * The summary of a domain's records: complete when every record it should have was found. A DKIM key that is retiring
-     * does not count: it leaves DNS on its own schedule, and neither does an optional record (the SRV records, M5.7). A
-     * domain with no records known yet is unchecked.
+     * The summary of a domain's records: complete when every record mail needs was found (MX where it is shown, SPF and
+     * DMARC). An optional record (the SRV records, M5.7) does not count. A domain with no records known yet is unchecked.
      *
-     * @param list<array<string, mixed>> $dkim
-     * @param list<array<string, mixed>> $records
+     * Mailkern's own DKIM records do not count either (#1863): no mail is signed with those keys, SES signs with its own
+     * (docs/MAILSERVER.md, "DKIM signing"). When mk-mail delivers without SES one day, they must count again here for
+     * the domains that send that way.
+     *
+     * @param list<array<string, mixed>> $records the domain's records, without the DKIM ones
      */
-    public static function dnsStatus(array $dkim, array $records): string
+    public static function dnsStatus(array $records): string
     {
-        $current = array_values(array_filter($dkim, static fn (array $r): bool => ($r['retire_after'] ?? null) === null));
-        // the client set-up SRV records (M5.7) are optional: they help clients, mail works without them
         $required = array_values(array_filter($records, static fn (array $r): bool => ($r['required'] ?? true) !== false));
-        $all = [...$current, ...$required];
-        if ($all === [] || array_filter($all, static fn (array $r): bool => $r['status'] !== 'pending') === []) {
+        if (array_filter($required, static fn (array $r): bool => $r['status'] !== 'pending') === []) {
             return 'unchecked';
         }
-        foreach ($all as $r) {
+        foreach ($required as $r) {
             if ($r['status'] !== 'found') {
                 return 'incomplete';
             }

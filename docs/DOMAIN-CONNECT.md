@@ -35,7 +35,7 @@ Sources:
 
 ## The template
 
-The template is `src/MailServer/DomainConnect/mailkern.com.mail.json`, the file to submit. It sits under `src/` so the production image contains it without a Dockerfile change. `php bin/domain-connect check` checks the rules Mailkern can check itself. A test proves that the template, applied as a provider applies it, writes exactly the records the mail domain page lists, at the apex and below it.
+The template is `src/MailServer/DomainConnect/mailkern.com.mail.json`, the file to submit. It sits under `src/` so the production image contains it without a Dockerfile change. `php bin/domain-connect check` checks the rules Mailkern can check itself. A test proves that the template, applied as a provider applies it, writes exactly the records the mail domain page lists (Mailkern's own DKIM records apart, see below), at the apex and below it.
 
 | Group | Records | Variables |
 |---|---|---|
@@ -57,7 +57,7 @@ If one changes, change it in the template, in `DomainConnectTemplate::PROVIDER_I
 `mail_domains.dns_connect` first checks the records, like *Check now*. Then it asks only for the groups whose records are missing:
 - **mx** when the platform names its MX host and the domain takes mail. A domain with inbound mail off keeps its MX, listed under `by_hand`. **An existing MX that points elsewhere is replaced only after the user sees it on the provider's confirmation page**: MX records conflict with each other in the protocol, the provider discloses the conflict, and the page says so beside the button.
 - **spf** when SPF does not include SES. The provider merges the rule (`SPFM`).
-- **dkim** when a current key's record is missing. Mailkern sends the newest pair's selectors and keys.
+- **dkim** never, since #1863 (the owner's choice): no mail uses Mailkern's own DKIM records, and SES's are set up on the sending domain. The group stays in the template for when Mailkern sends without SES.
 - **dmarc** only when the domain has **no** DMARC record. Cloudflare ignores conflict matching, so it would add a second record beside a wrong one, and two DMARC records count as none. A wrong DMARC record is listed under `by_hand`.
 - **srv** when the platform names its client host and an SRV record is missing.
 

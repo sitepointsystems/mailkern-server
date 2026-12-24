@@ -2,6 +2,15 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-24
+
+**Mailkern's own DKIM records are optional on a mail domain** (this pull request, work item #1863; [MAILSERVER.md](MAILSERVER.md), "DKIM signing").
+- **The fault:** a domain that was set up correctly stayed "Incomplete" until two DKIM records were published that no mail uses. Mail goes out through SES, which signs with its own key.
+- **Now:** MX (where it is shown), SPF and DMARC decide. The two records stay on the domain's page, marked optional, and the API gives them `required: false`. The message after a check says where the DKIM that counts is: "DKIM in SES", under Sending domains.
+- **Connect your DNS** no longer adds the two records (the owner's choice).
+- **Domains that are incomplete only for this** become complete at their next automatic check, within about 10 minutes of the deploy.
+- **No migration, no new setting. Deploy in either order.**
+
 ## Status, 2026-12-23
 
 **AI assist on one key of the platform, the second half: the pages and the API** (this pull request, work item #1884, slice S2 of the plan #1880; [AI-ASSIST.md](AI-ASSIST.md), "The platform's key").

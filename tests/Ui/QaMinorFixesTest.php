@@ -192,18 +192,20 @@ final class QaMinorFixesTest extends AppTestCase
     {
         $record = static fn (string $purpose, string $status, bool $required = true): array => ['purpose' => $purpose, 'status' => $status, 'required' => $required];
         $complete = MailDomainPages::checkSummary(
-            [['status' => 'found'], ['status' => 'found']],
             [$record('mx', 'found'), $record('spf', 'found'), $record('dmarc', 'found'), $record('srv_submissions', 'missing', false), $record('srv_imaps', 'missing', false)],
         );
         self::assertTrue($complete['complete']);
-        self::assertSame('Checked. Every required record is in place: MX, SPF, DKIM and DMARC. Optional and not found: Sending (submission, port 465) and IMAP (port 993). They help mail programs find the server; mail works without them.', $complete['text']);
+        // #1863: the DKIM that counts is SES's, which this check does not look at: it says where that is
+        self::assertSame('Checked. Every required record is in place: MX, SPF and DMARC. SES signs the mail: whether its DKIM works is under "DKIM in SES", on the domain\'s page under Sending domains. Optional and not found: Sending (submission, port 465) and IMAP (port 993). They help mail programs find the server; mail works without them.', $complete['text']);
 
         $incomplete = MailDomainPages::checkSummary(
-            [['status' => 'found'], ['status' => 'missing'], ['status' => 'missing', 'retire_after' => '2026-12-31T00:00:00Z']],
             [$record('mx', 'found'), $record('spf', 'missing'), $record('dmarc', 'mismatch'), $record('srv_pop3s', 'missing', false)],
         );
         self::assertFalse($incomplete['complete']);
-        self::assertStringStartsWith('Checked. Missing: SPF and 1 of 2 DKIM records. Not as shown below: DMARC.', $incomplete['text']);
+        self::assertStringStartsWith('Checked. Missing: SPF. Not as shown below: DMARC. Mail needs these: publish them', $incomplete['text']);
+        self::assertStringContainsString('"DKIM in SES"', $incomplete['text']);
+        $withoutMx = MailDomainPages::checkSummary([$record('spf', 'found'), $record('dmarc', 'found')]);
+        self::assertStringStartsWith('Checked. Every required record is in place: SPF and DMARC.', $withoutMx['text'], 'MX is named only where it is shown');
         foreach ([$complete['text'], $incomplete['text']] as $text) {
             self::assertDoesNotMatchRegularExpression('/SRV_|srv_|_found|Every record is in place/', $text);
         }
