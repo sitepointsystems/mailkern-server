@@ -122,7 +122,46 @@ final class MailDomainRefreshTest extends AppTestCase
         self::assertSame([$later->id], $this->services->mailDomainRepository()->dueForCheck($now, $now, 1));
     }
 
-    public function testAPersonsCheckSetsTheStatusAndARetiringKeyDoesNotCount(): void
+    /** #1863: no mail is signed with Mailkern's own keys, so their records never decide, whatever DNS shows for them. */
+    public function testMailkernsOwnDkimRecordsDoNotDecideTheStatus(): void
+    {
+        $tenant = $this->tenant('Mail Co');
+        $service = $this->services->mailDomainService();
+        $domain = $service->create($this->operatorActor(), $tenant->publicId, ['domain' => 'mail.example.com']);
+
+        // The keys' records alone: incomplete, since SPF and DMARC are missing.
+        foreach ($service->dkimRecords($domain) as $record) {
+            $this->dns->publish((string) $record['name'], 'TXT', [(string) $record['value']]);
+        }
+        self::assertSame('incomplete', $service->refresh($domain->id)?->dnsStatus);
+        self::assertSame(['found', 'found'], array_column($service->dkimRecords($domain), 'status'));
+
+        // SPF and DMARC found, one key's record missing and the other's different: complete.
+        [$first, $second] = $service->dkimRecords($domain);
+        $this->dns->remove((string) $first['name'], 'TXT');
+        $this->dns->publish((string) $second['name'], 'TXT', ['v=DKIM1; k=rsa; p=MIIBmailkernOther']);
+        $this->dns->publish('mail.example.com', 'TXT', ['v=spf1 include:amazonses.com -all']);
+        $this->dns->publish('_dmarc.mail.example.com', 'TXT', ['v=DMARC1; p=quarantine']);
+        self::assertSame('complete', $service->refresh($domain->id)?->dnsStatus);
+        self::assertSame(['missing', 'mismatch'], array_column($service->dkimRecords($domain), 'status'));
+        self::assertSame([false, false], array_column($service->dkimRecords($domain), 'required'));
+
+        // Both missing, and the domain still incomplete from the rule before: the next automatic check puts it right,
+        // and from then on it is checked hourly.
+        $this->dns->remove((string) $second['name'], 'TXT');
+        $this->db->execute("UPDATE mail_domains SET dns_status = 'incomplete' WHERE id = ?", [$domain->id]);
+        $task = $this->task();
+        $this->clock->advance('PT10M');
+        self::assertSame('checked 1 of 1', $task->run($this->clock->now()));
+        self::assertSame('complete', $this->reload($domain)->dnsStatus);
+        self::assertSame(['missing', 'missing'], array_column($service->dkimRecords($domain), 'status'));
+        $this->clock->advance('PT30M');
+        self::assertSame('checked 0 of 0', $task->run($this->clock->now()));
+        $this->clock->advance('PT30M');
+        self::assertSame('checked 1 of 1', $task->run($this->clock->now()));
+    }
+
+    public function testAPersonsCheckSetsTheStatusAndARotationDoesNotChangeIt(): void
     {
         $tenant = $this->tenant('Mail Co');
         $service = $this->services->mailDomainService();
@@ -134,20 +173,11 @@ final class MailDomainRefreshTest extends AppTestCase
         $audit = json_decode((string) $this->db->value("SELECT detail FROM audit_events WHERE action = 'mail_domain.checked'"), true);
         self::assertSame(['from' => 'unchecked', 'to' => 'complete'], $audit['dns_status']);
 
-        // A rotation: the new keys are not published yet, so incomplete; the retiring ones do not count either way.
+        // A rotation: the new keys are not published, and the domain stays complete (#1863).
         $service->rotateDkim($actor, $tenant->publicId, $domain->publicId);
         [$rotated] = $service->check($actor, $tenant->publicId, $domain->publicId);
-        self::assertSame('incomplete', $rotated->dnsStatus);
-        $this->publishAll($domain);
-        [$again] = $service->check($actor, $tenant->publicId, $domain->publicId);
-        self::assertSame('complete', $again->dnsStatus);
-        foreach ($service->dkimRecords($again) as $record) {
-            if ($record['retire_after'] !== null) {
-                $this->dns->remove((string) $record['name'], 'TXT');
-            }
-        }
-        [$retired] = $service->check($actor, $tenant->publicId, $domain->publicId);
-        self::assertSame('complete', $retired->dnsStatus, 'A retiring key taken out of DNS early does not make the domain incomplete.');
+        self::assertSame('complete', $rotated->dnsStatus);
+        self::assertSame(['missing', 'missing', 'found', 'found'], array_column($service->dkimRecords($rotated), 'status'));
 
         // A lookup without an answer: the records keep what they were, and so does the status.
         $this->dns->fail('_dmarc.mail.example.com', 'TXT');

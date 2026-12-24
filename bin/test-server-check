@@ -441,7 +441,7 @@ function controlPlaneRecords(string $api, string $tenant, string $domain, string
             }
             foreach ($d['dkim'] ?? [] as $r) {
                 $rows[] = ['purpose' => 'dkim', 'type' => $r['type'] ?? 'TXT', 'name' => $r['name'] ?? '', 'value' => $r['value'] ?? '',
-                    'required' => ($r['retire_after'] ?? null) === null, 'status' => $r['status'] ?? 'pending', 'kind' => 'dkim'];
+                    'required' => $r['required'] ?? false, 'status' => $r['status'] ?? 'pending', 'kind' => 'dkim'];
             }
             return [$rows, ''];
         }

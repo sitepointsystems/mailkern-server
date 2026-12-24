@@ -142,6 +142,9 @@ final class MailPagesTest extends AppTestCase
         self::assertSame(['mailkern-202612e', 'mailkern-202612r'], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($page->query('//tr[@data-record]/@data-record') ?: [])));
         self::assertSame(['pending', 'pending'], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($page->query('//tr[@data-record]/@data-record-status') ?: [])));
         self::assertSame(4, $page->query('//tr[@data-record]//button[@data-copy]')->length);
+        // #1863: both are marked optional, with why
+        self::assertSame(2, $page->query('//tr[@data-record]//*[@data-optional]')->length);
+        self::assertSame(['These records are for sending without SES, and mail works without them.'], $this->texts($page, '//*[@data-dkim-optional]'));
         // M2.7: SPF and DMARC (no MX without MAILSERVER_MX_HOST), pending until a check
         self::assertSame(['spf', 'dmarc'], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($page->query('//tr[@data-dns-record]/@data-dns-record') ?: [])));
         self::assertSame(['pending', 'pending'], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($page->query('//tr[@data-dns-record]/@data-record-status') ?: [])));
@@ -163,6 +166,8 @@ final class MailPagesTest extends AppTestCase
         self::assertSame([303, $at], [$checked->status, $checked->headers['Location'] ?? null]);
         $page = $this->dom($this->browser($owner, 'GET', $at));
         self::assertSame('ready', $page->query('//*[@data-dkim-state]/@data-dkim-state')->item(0)?->nodeValue);
+        self::assertSame('complete', $page->query('//*[@data-dns-status]/@data-dns-status')->item(0)?->nodeValue, 'a DKIM record that differs does not count (#1863)');
+        self::assertStringContainsString('Every required record is in place: SPF and DMARC.', (string) $page->query('//*[@data-toast="ok"]')->item(0)?->textContent);
         self::assertStringNotContainsString('Signs now', html_entity_decode($this->browser($owner, 'GET', $at)->body));
         self::assertSame(['found', 'mismatch'], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($page->query('//tr[@data-record]/@data-record-status') ?: [])));
         self::assertStringContainsString('MIIBmailkernOther', (string) $page->query("//tr[@data-record='mailkern-202612r']//*[@data-seen]")->item(0)?->textContent);

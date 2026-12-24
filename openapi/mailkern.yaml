@@ -1473,11 +1473,12 @@ paths:
       operationId: mail_domains.check
       summary: Check a mail domain's DKIM, MX, SPF and DMARC records in DNS now
       description: |
-        Looks up the TXT record of each of the domain's DKIM keys and keeps what DNS showed in `dkim[].status`.
-        The mail server signs only with keys whose record was found. A domain added before DKIM keys existed gets
-        its first pair here. It also looks up the MX, SPF and DMARC records (`records[]`, M2.7) and, when the mail
-        server's client host is configured, the optional client set-up SRV records (M5.7), which do not count
-        towards `dns_status`. When DNS cannot be reached, the statuses stay as they were and `check_error` says why.
+        Looks up the MX, SPF and DMARC records (`records[]`, M2.7), which decide `dns_status`, and the optional ones,
+        which do not count towards it: the client set-up SRV records (M5.7), when the mail server's client host is
+        configured, and the TXT record of each of Mailkern's own DKIM keys (`dkim[].status`). No mail is signed with
+        those keys: mail goes out through SES, which signs with its own. This check does not look at SES's DKIM; that
+        is `dkim_status` on the sending domain (domains.get). A domain added before DKIM keys existed gets its first
+        pair here. When DNS cannot be reached, the statuses stay as they were and `check_error` says why.
       tags: [Mail domains]
       x-mailkern-access: tenant
       x-mailkern-scope: mail_domains:write
@@ -1500,8 +1501,8 @@ paths:
         (mailkern.com/mail). When it does (`status` ready), `apply_url` is a signed link to the provider's own page:
         the user signs in there, sees the records in `records`, and the provider adds them once they confirm, then
         sends them to `returns_to`. Mailkern holds no API key or credential for the zone; nothing changes in DNS
-        until the user confirms at the provider. Only the missing records are asked for, by group (mx, spf, dkim,
-        dmarc, srv). SPF is merged into an existing SPF record by the provider, never added as a second one. A DMARC
+        until the user confirms at the provider. Only the missing records are asked for, by group (mx, spf,
+        dmarc, srv); Mailkern's own DKIM records are left out, since no mail uses them. SPF is merged into an existing SPF record by the provider, never added as a second one. A DMARC
         record that exists but is wrong, and an MX record of a domain whose inbound mail is off, are left alone and
         listed in `by_hand`. Otherwise `status` is unavailable with a `reason`: not_configured (the platform has no
         signing key), no_provider (the provider does not offer Domain Connect), provider_unreachable,
@@ -1525,8 +1526,9 @@ paths:
       operationId: mail_domains.rotate_dkim
       summary: Rotate a mail domain's DKIM keys
       description: |
-        Makes a new RSA and Ed25519 key with new selectors. The current pair keeps signing until the new records are
-        found by a check, and is removed seven days after the rotation (`retire_after`), when its records can go too.
+        Makes a new RSA and Ed25519 key with new selectors. The current pair is removed seven days after the rotation
+        (`retire_after`), when its records can go too. The keys are for sending without SES: no mail is signed with
+        them today, and publishing their records is optional.
         Refused with 409 `rotation_pending` while the pair of an earlier rotation is still retiring.
       tags: [Mail domains]
       x-mailkern-access: tenant
@@ -6114,9 +6116,11 @@ components:
         dkim:
           type: array
           description: |
-            The DKIM records to publish for the domain's keys, the newest first: an RSA and an Ed25519 key, plus the
-            pair a rotation retires until its `retire_after`. The mail server signs with the newest key of each
-            algorithm whose record a check found (`signing`). Private keys are never part of the API.
+            The records of Mailkern's own DKIM keys for the domain, the newest first: an RSA and an Ed25519 key, plus
+            the pair a rotation retires until its `retire_after`. They are optional (`required` is false) and do not
+            count towards `dns_status`: the keys are for sending without SES, and no mail is signed with them today.
+            The DKIM records that count are SES's, in `records` of the sending domain (domains.get). Private keys are
+            never part of the API.
           items: { $ref: "#/components/schemas/MailDomainDkimRecord" }
         records:
           type: array
@@ -6130,9 +6134,9 @@ components:
           type: string
           enum: [unchecked, complete, incomplete]
           description: |
-            The records as a whole (M5.1): complete when every record in `dkim` (apart from a retiring key) and in
-            `records` was found; incomplete when one is missing, differs or is still pending; unchecked until a check
-            got an answer. Mailkern checks every live domain on its own: 10 minutes after a check while incomplete,
+            The records as a whole (M5.1): complete when every required record in `records` was found (MX where it
+            is listed, SPF and DMARC); incomplete when one is missing, differs or is still pending; unchecked until a
+            check got an answer for one. The optional records, those in `dkim` among them, never count. Mailkern checks every live domain on its own: 10 minutes after a check while incomplete,
             hourly once complete, and at once on `mail_domains.check`. `checked_at` says when the last check ran.
         checked_at: { $ref: "#/components/schemas/NullableTimestamp" }
         check_error: { type: [string, "null"], description: "Only in the answer to a check: why a DNS lookup got no answer" }
@@ -6145,7 +6149,7 @@ components:
     MailDomainDkimRecord:
       type: object
       additionalProperties: false
-      required: [purpose, selector, algorithm, type, name, value, status, seen_value, checked_at, retire_after, signing]
+      required: [purpose, selector, algorithm, type, name, value, required, status, seen_value, checked_at, retire_after, signing]
       properties:
         purpose: { const: dkim }
         selector: { type: string, description: "Like mailkern-202612r (RSA) or mailkern-202612e (Ed25519)" }
@@ -6153,11 +6157,12 @@ components:
         type: { const: TXT }
         name: { type: string, description: "Where to publish it: <selector>._domainkey.<domain>" }
         value: { type: string, description: "The TXT value, v=DKIM1; k=…; p=…. An RSA value is longer than 255 characters: DNS hosts split it into strings themselves, or take it in quoted parts" }
+        required: { type: boolean, description: "Always false: the keys are for sending without SES, mail works without them, and the domain is complete without them" }
         status: { type: string, enum: [pending, found, missing, mismatch], description: "What the last check found in DNS; pending before the first check" }
         seen_value: { type: [string, "null"], description: "What DNS showed at the name, at most 1000 characters" }
         checked_at: { $ref: "#/components/schemas/NullableTimestamp" }
         retire_after: { $ref: "#/components/schemas/NullableTimestamp" }
-        signing: { type: boolean, description: "Whether the mail server signs with this key now" }
+        signing: { type: boolean, description: "Whether the key is ready to sign with: the newest of its algorithm whose record a check found. Mail that goes out through SES is not signed with it" }
     MailDomainDnsRecord:
       type: object
       additionalProperties: false
@@ -6190,9 +6195,9 @@ components:
             name: { type: string, description: "Its name to show, at most 100 characters" }
         zone: { type: [string, "null"], description: "The zone the provider holds, like example.com" }
         host: { type: [string, "null"], description: "The mail domain's labels below the zone (mail for mail.example.com in example.com); empty at the zone itself" }
-        apply_url: { type: [string, "null"], description: "The signed link to the provider's confirmation page, only when ready. It carries public DKIM keys and host names, nothing secret" }
+        apply_url: { type: [string, "null"], description: "The signed link to the provider's confirmation page, only when ready. It carries host names, nothing secret" }
         returns_to: { type: [string, "null"], description: "Where the provider sends the user back (the domain's page, which checks the records), or null when the platform's address is not known" }
-        groups: { type: array, items: { type: string, enum: [mx, spf, dkim, dmarc, srv] }, description: "The template groups the link applies: the records that are missing" }
+        groups: { type: array, items: { type: string, enum: [mx, spf, dkim, dmarc, srv] }, description: "The template groups the link applies: the records that are missing. dkim is in the template but never asked for, since no mail uses those records" }
         records:
           type: array
           description: The records the provider is asked to set, as it will show them

@@ -35,8 +35,8 @@
     <div data-dns-status="{{ domain.dns_status }}">
       <h2 class="mb-1">DNS records</h2>
       <p>{{ ui.badge(domain.dns_status, dns_status_labels[domain.dns_status] ?? domain.dns_status) }}
-        {% if domain.dns_status == 'complete' %}Every record below was found.{% elseif domain.dns_status == 'incomplete' %}Some records below are missing or differ: publish them as shown, then check.{% else %}Publish the records below, then check.{% endif %}</p>
-      <p class="muted mt-1 text-xs">{% if domain.checked_at %}Last checked {{ domain.checked_at|when }}. {% endif %}Mailkern checks them on its own: every 10 minutes while something is missing, hourly once all are found.</p>
+        {% if domain.dns_status == 'complete' %}Every record mail needs was found.{% elseif domain.dns_status == 'incomplete' %}Some records mail needs are missing or differ: publish them as shown below, then check.{% else %}Publish the records below, then check. The ones marked optional may wait.{% endif %}</p>
+      <p class="muted mt-1 text-xs">{% if domain.checked_at %}Last checked {{ domain.checked_at|when }}. {% endif %}Mailkern checks them on its own: every 10 minutes while one that mail needs is missing, hourly otherwise.</p>
     </div>
     <div data-catch-all="{{ catch_all_state }}">
       <h2 class="mb-1">Catch-all</h2>
@@ -115,8 +115,9 @@
   </div>
 
   <div class="card mb-4"><div class="card-body">
-    <h2 class="mb-1">DKIM records to publish</h2>
-    <p class="muted mb-3 text-sm">Add these TXT records at the DNS host of {{ domain.domain }}, then check. The RSA value is longer than 255 characters: most DNS hosts split it themselves; others take it as quoted parts. The private keys never leave Mailkern.</p>
+    <h2 class="mb-1">Mailkern's DKIM records (optional)</h2>
+    <p class="mb-2 text-sm" data-dkim-optional>These records are for sending without SES, and mail works without them.</p>
+    <p class="muted mb-3 text-sm">To publish them anyway, add these TXT records at the DNS host of {{ domain.domain }}, then check. The RSA value is longer than 255 characters: most DNS hosts split it themselves; others take it as quoted parts. The private keys never leave Mailkern.</p>
   </div>
     {% if domain.dkim is empty %}
       <div class="card-body pt-0"><p class="muted" data-no-records>No keys yet: they are made at the first check.</p></div>
@@ -133,7 +134,7 @@
           {% for record in domain.dkim %}
             <tr class="max-sm:block max-sm:border-t max-sm:py-2" data-record="{{ record.selector }}" data-record-status="{{ record.status }}">
               <td class="max-sm:block max-sm:border-0 max-sm:py-1"><code class="text-xs">TXT</code> {{ algorithm_labels[record.algorithm] ?? record.algorithm }}<br>
-                <span class="muted text-xs">{% if record.signing %}Ready{% elseif record.retire_after %}Retiring, removed {{ record.retire_after|when }}{% else %}Ready once found{% endif %}</span></td>
+                <span class="muted text-xs">{% if record.signing %}Ready{% elseif record.retire_after %}Retiring, removed {{ record.retire_after|when }}{% else %}Ready once found{% endif %}</span>{% if not record.required %}<br><span class="muted text-xs" data-optional>Optional</span>{% endif %}</td>
               <td class="max-sm:block max-sm:border-0 max-sm:py-1">
                 <span class="muted text-xs sm:hidden">Name </span>
                 <code class="text-xs break-words" id="rn-{{ loop.index }}">{{ record.name|dns_name }}</code>

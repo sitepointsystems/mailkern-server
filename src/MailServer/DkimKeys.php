@@ -21,7 +21,8 @@ use Mailkern\Shared\Crypto\Encryptor;
  * - **The private key** is PKCS #8 DER, encrypted (Encryptor, the domain's public id and the selector sealed in). It
  *   is decrypted only for mk-mail's /internal/v1/dkim-keys, never shown in the API, the screens, a log or the audit.
  * - **The records** are TXT records at <selector>._domainkey.<domain>. A check looks each one up and keeps what DNS
- *   showed: found, missing or a different value.
+ *   showed: found, missing or a different value. They are optional (#1863): no mail is signed with these keys today,
+ *   since it goes out through SES, which signs with its own (#670). They are for sending without SES.
  * - **Signing** uses only keys whose record was found, the newest per algorithm, so a signature always has a
  *   published key. A domain with no record found yet is not signed.
  * - **Rotation** makes a new pair and gives the old one seven days (retire_after), so mail signed with it still
@@ -112,6 +113,7 @@ final class DkimKeys
                 'type' => 'TXT',
                 'name' => $row['selector'] . '._domainkey.' . $domain->domain,
                 'value' => self::recordValue((string) $row['algorithm'], (string) $row['public_key']),
+                'required' => false,
                 'status' => (string) $row['dns_status'],
                 'seen_value' => $row['dns_seen'] === null ? null : (string) $row['dns_seen'],
                 'checked_at' => Time::api($row['checked_at'] === null ? null : (string) $row['checked_at']),

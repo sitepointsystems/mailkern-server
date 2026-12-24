@@ -39,7 +39,7 @@ This is the step-by-step list for switching on **Connect your DNS** (the button 
 
    Then press **Redeploy** once. When it is done, the Mailkern login page should open as usual.
 
-   > **Warning: why the two mail host names stay empty for the test.** The mail server is not live yet (#369). With `MAILSERVER_MX_HOST` set, the button would ask Cloudflare to point your test domain's MX record at a server that does not receive mail yet, so mail sent to that domain would not arrive. With both left empty, the button only asks for SPF, DKIM and DMARC. Those three do not change where mail goes.
+   > **Warning: why the two mail host names stay empty for the test.** The mail server is not live yet (#369). With `MAILSERVER_MX_HOST` set, the button would ask Cloudflare to point your test domain's MX record at a server that does not receive mail yet, so mail sent to that domain would not arrive. With both left empty, the button only asks for SPF and DMARC. Those two do not change where mail goes.
 
    **If the key was pasted wrong:** the deploy still looks green, because the container starts. But every Mailkern page answers "Service misconfigured" with a request id. The application's logs in Coolify (the **Logs** tab of the web container) show a line like `mailkern: …ConfigException: DOMAIN_CONNECT_PRIVATE_KEY is not a PKCS #8 private key …`. The line names the setting and never shows its value. To recover, clear `DOMAIN_CONNECT_PRIVATE_KEY` (or paste it again correctly) and press **Redeploy**. A bad `MAILSERVER_MX_HOST` or `MAILSERVER_CLIENT_HOST` does the same, with its own name in the log line.
 
@@ -61,11 +61,11 @@ This is the step-by-step list for switching on **Connect your DNS** (the button 
     2. **In Mailkern**, add the domain as a mail domain in a tenant you own and open its page. You should see a card "Let your DNS provider add the records" with the button **Connect your DNS**. No card means the key is not set (step 5), or the domain's records are already complete.
     3. **Press Connect your DNS.**
        - *Before Cloudflare has enabled the template*, you stay in Mailkern with the message "Cloudflare offers Domain Connect, but has not enabled Mailkern's template yet." That is the expected result before step 9, and it proves everything up to Cloudflare works.
-       - *After Cloudflare has enabled it*, you land on a Cloudflare page. Sign in if asked. It lists every record it will add. You should see a TXT record `_dmarc` (only if the domain had no DMARC record), two DKIM TXT records ending in `._domainkey`, and an SPF change adding `include:amazonses.com`.
-    4. **Confirm at Cloudflare.** You come back to the Mailkern domain page, which checks the records and says what it found. The SPF, DMARC and DKIM rows should turn to *found* within a few minutes. Press *Check now* if they are still pending.
+       - *After Cloudflare has enabled it*, you land on a Cloudflare page. Sign in if asked. It lists every record it will add. You should see a TXT record `_dmarc` (only if the domain had no DMARC record) and an SPF change adding `include:amazonses.com`.
+    4. **Confirm at Cloudflare.** You come back to the Mailkern domain page, which checks the records and says what it found. The SPF and DMARC rows should turn to *found* within a few minutes. The two DKIM rows are optional and stay *missing*. Press *Check now* if they are still pending.
     5. **Or cancel at Cloudflare.** You come back to Mailkern with a note that you cancelled, and nothing was changed.
 
 11. **Undo the test.**
-    - **The records:** in Cloudflare, open **DNS**, then **Records**. Delete the `_dmarc` TXT record (only if the test added it) and the two `…._domainkey` TXT records. Then set the SPF record back to the value you saved in step 10.1. Cloudflare merged `include:amazonses.com` into it, and its merged record ends in `~all` even if yours ended in `-all`. If the domain had no SPF record before, delete the one the test added.
+    - **The records:** in Cloudflare, open **DNS**, then **Records**. Delete the `_dmarc` TXT record (only if the test added it). Then set the SPF record back to the value you saved in step 10.1. Cloudflare merged `include:amazonses.com` into it, and its merged record ends in `~all` even if yours ended in `-all`. If the domain had no SPF record before, delete the one the test added.
     - **The domain in Mailkern:** delete the test mail domain on its page.
     - **The button, if you want it gone again:** clear `DOMAIN_CONNECT_PRIVATE_KEY` in Coolify and press **Redeploy**. The page then lists the records to copy by hand, as before. The TXT records from step 3 may stay; they reveal nothing secret.
