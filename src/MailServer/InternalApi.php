@@ -636,17 +636,19 @@ final class InternalApi
 
     /**
      * A delivery status notification for mail that waited past its deadline in mk-mail's inbound spool (#1547): the
-     * account is the mailbox that stayed full, whose tenant sends it. The mailbox may be paused and need not use SMTP
-     * (the mail is not its own), and its send limits are neither asked nor counted; its tenant must be live. It goes
-     * out from MAILER-DAEMON at the mailbox's mail domain, as the system (MessageService::sendBounce).
+     * account is the mailbox that stayed full, or whose tenant stayed suspended (#1776); its tenant sends it. The
+     * mailbox may be paused and need not use SMTP (the mail is not its own), and its send limits are neither asked nor
+     * counted. The tenant may be suspended, or under a suspended parent (#1779): this is the one message it still
+     * sends. A deleted tenant's mailbox is not found. It goes out from MAILER-DAEMON at the mailbox's mail domain, as
+     * the system (MessageService::sendBounce).
      *
      * @param list<string> $to
      */
     private function outboundBounce(string $account, array $to, string $raw, string $idempotencyKey): Response
     {
         $mailbox = $this->directory->mailbox($account);
-        if ($mailbox === null || !$mailbox->tenantActive) {
-            throw Failure::forbidden('sender_not_allowed', $mailbox === null ? 'There is no such mailbox.' : 'The tenant of this mailbox is suspended.');
+        if ($mailbox === null) {
+            throw Failure::forbidden('sender_not_allowed', 'There is no such mailbox.');
         }
         $from = 'mailer-daemon@' . strtolower(substr($mailbox->address, (int) strrpos($mailbox->address, '@') + 1));
         return self::outboundAnswer($this->messages->sendBounce($mailbox->tenantPublicId, ['from' => $from, 'to' => $to, 'raw' => $raw], $idempotencyKey));

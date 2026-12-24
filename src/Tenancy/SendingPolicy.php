@@ -15,6 +15,10 @@ use Mailkern\Tenants\Tenant;
  * - a child tenant (slice 12) inherits its parent: under a deleted parent it is deleted, under a suspended
  *   parent it sends nothing, with the same reasons, while its own status stays as it was. Its mail is held,
  *   not dropped, and goes out once the parent is active again;
+ * - the one exception is the expiry notice (#1779): the mail server's notice to a sender whose mail waited past its
+ *   deadline goes out for a suspended tenant, or one under a suspended parent, too. Never for a deleted one, and the
+ *   daily limit covers it as any message. $expiryNotice is the mark on the message (messages.expiry_notice), which
+ *   only MessageService::sendBounce sets;
  * - a tenant at its daily message limit (slice 10, tenants.limits) sends nothing more that UTC day. Its mail
  *   is still taken and kept queued, held with the reason, and goes out the next day or once the limit is
  *   raised: a limit defers, it never drops. A parent's limit covers the parent and its children together; a
@@ -25,12 +29,12 @@ final class SendingPolicy
     /** How the reason of a message held by the daily limit begins (messages.last_error), so it can be counted. */
     public const string DAILY_LIMIT_HELD = 'Held: the tenant\'s daily limit is reached';
 
-    public static function for(Tenant $tenant): SendingDecision
+    public static function for(Tenant $tenant, bool $expiryNotice = false): SendingDecision
     {
         if ($tenant->isInactive()) {
             return new SendingDecision(false, SendingDecision::TENANT_DELETED);
         }
-        if ($tenant->status === 'suspended' || $tenant->parentStatus === 'suspended') {
+        if (!$expiryNotice && ($tenant->status === 'suspended' || $tenant->parentStatus === 'suspended')) {
             return new SendingDecision(false, SendingDecision::TENANT_SUSPENDED);
         }
         return new SendingDecision(true, null);
@@ -42,9 +46,9 @@ final class SendingPolicy
      * $familyUsed are its parent's limit and the use of the parent and all its children together; for a
      * top-level tenant, its own limit covers $familyUsed (itself and its children).
      */
-    public static function forDispatch(Tenant $tenant, int $usedToday, ?int $parentLimit = null, ?int $familyUsed = null): SendingDecision
+    public static function forDispatch(Tenant $tenant, int $usedToday, ?int $parentLimit = null, ?int $familyUsed = null, bool $expiryNotice = false): SendingDecision
     {
-        $decision = self::for($tenant);
+        $decision = self::for($tenant, $expiryNotice);
         if (!$decision->allowed) {
             return $decision;
         }

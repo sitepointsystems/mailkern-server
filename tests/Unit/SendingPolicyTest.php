@@ -27,6 +27,20 @@ final class SendingPolicyTest extends TestCase
         }
     }
 
+    /** #1779: the expiry notice goes out for a suspended tenant or parent; not for a deleted one, nor over the limit. */
+    public function testAnExpiryNoticePassesASuspensionAndNothingElse(): void
+    {
+        foreach ([$this->tenant('suspended', null), $this->child('suspended', null)] as $suspended) {
+            self::assertTrue(SendingPolicy::for($suspended, true)->allowed);
+            self::assertTrue(SendingPolicy::forDispatch($suspended, 0, null, null, true)->allowed);
+            self::assertSame('tenant_suspended', SendingPolicy::forDispatch($suspended, 0)->reason);
+        }
+        foreach ([$this->tenant('suspended', '2026-12-01 10:00:00.000'), $this->child('suspended', '2026-12-01 10:00:00.000')] as $deleted) {
+            self::assertSame('tenant_deleted', SendingPolicy::for($deleted, true)->reason);
+        }
+        self::assertSame('daily_limit_reached', SendingPolicy::forDispatch($this->tenant('suspended', null, ['daily_messages' => 1]), 1, null, null, true)->reason);
+    }
+
     public function testWithoutALimitDispatchIsNeverHeldForUse(): void
     {
         self::assertTrue(SendingPolicy::forDispatch($this->tenant('active', null), 1_000_000)->allowed);
