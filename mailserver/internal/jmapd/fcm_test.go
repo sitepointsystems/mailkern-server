@@ -5,9 +5,13 @@ package jmapd
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -350,6 +354,96 @@ func TestFCMGoneAndRefused(t *testing.T) {
 	}
 	if logs := ts.logs.String(); strings.Contains(logs, fcmTokenA) || strings.Contains(logs, fcmTokenB) || !strings.Contains(logs, "gone at FCM") {
 		t.Fatalf("logs: %s", logs)
+	}
+}
+
+// The relay with the real FCM client against a fake FCM endpoint (#1957): a message FCM does not take for now (503,
+// 429, 401) is sent again until it arrives, the same each time and with a new access token after the 401; a dead
+// token is tried once and removes the device and its subscription.
+func TestFCMRetryEndToEnd(t *testing.T) {
+	type post struct{ path, auth, body string }
+	var (
+		mu     sync.Mutex
+		tokens int
+		posts  []post
+	)
+	const unregistered = `{"error":{"code":404,"status":"NOT_FOUND","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"UNREGISTERED"}]}}`
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == "/token" {
+			tokens++
+			_, _ = fmt.Fprintf(w, `{"access_token":"access-%d","expires_in":3599,"token_type":"Bearer"}`, tokens)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		posts = append(posts, post{r.Method + " " + r.URL.Path, r.Header.Get("Authorization"), string(body)})
+		switch len(posts) {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 2:
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+		case 3:
+			w.WriteHeader(http.StatusUnauthorized)
+		case 4:
+			_, _ = io.WriteString(w, `{"name":"projects/example-mail/messages/0:1"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, unregistered)
+		}
+	}))
+	defer google.Close()
+	sent := func() []post {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]post(nil), posts...)
+	}
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := fcm.New(fcm.Config{Host: google.URL, TokenURL: google.URL + "/token", Account: &fcm.ServiceAccount{
+		ProjectID: "example-mail", ClientEmail: "relay@example.com", TokenURI: fcm.TokenURI, Key: key}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, _, _ := relaySetup(t, false)
+	ts.SetFCM(client)
+	h := ts.handle(t, mbOne)
+	_, d := registerFCM(t, ts, userOne, passOne, fcmTokenA, "android-1")
+	sid := subscribeVerified(t, ts, "/push/fcm/d/", d, "android-1")
+
+	appendMsg(t, h, h.Inbox(), 0)
+	waitFor(t, func() bool { return strings.Contains(ts.logs.String(), "fcm notification sent") })
+	time.Sleep(300 * time.Millisecond) // delivered: not sent again
+	got := sent()
+	if len(got) != 4 {
+		t.Fatalf("%d posts, want 4 (503, 429, 401, 200)", len(got))
+	}
+	want := `{"message":{"token":"` + fcmTokenA + `","data":{"count":"1","type":"new-mail"},"android":{"priority":"HIGH","collapse_key":"new-mail","ttl":"86400s"}}}`
+	for i, auth := range []string{"Bearer access-1", "Bearer access-1", "Bearer access-1", "Bearer access-2"} {
+		if got[i] != (post{"POST /v1/projects/example-mail/messages:send", auth, want}) {
+			t.Fatalf("post %d: %+v, want %s with %s", i+1, got[i], want, auth)
+		}
+	}
+	if _, _, err := ts.apns.device(d.ID); err != nil {
+		t.Fatalf("a temporary failure removed the device: %v", err)
+	}
+	if list := asJSON(pushCall(t, ts, "PushSubscription/get", `{}`)["list"]); !strings.Contains(list, sid) {
+		t.Fatalf("a temporary failure removed the subscription: %s", list)
+	}
+
+	appendMsg(t, h, h.Inbox(), 0)
+	waitFor(t, func() bool {
+		_, _, err := ts.apns.device(d.ID)
+		return err != nil && asJSON(pushCall(t, ts, "PushSubscription/get", `{}`)["list"]) == "[]"
+	})
+	appendMsg(t, h, h.Inbox(), 0)
+	time.Sleep(300 * time.Millisecond)
+	if n := len(sent()); n != 5 {
+		t.Fatalf("%d posts, want 5: a dead token is tried once", n)
 	}
 }
 
