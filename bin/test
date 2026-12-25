@@ -14,6 +14,12 @@ declare(strict_types=1);
  *
  *   php bin/test --go-image           builds mk-mail (mailserver/Dockerfile), starts it, checks the container
  *   php bin/test --clamav-image       builds the virus scanner (docker/clamav), starts it, checks it and asks clamd
+ *   php bin/test --help               prints the usage and starts nothing (also -h)
+ *
+ * On a host a run has a time limit, 2 hours plus the time a fuzz run asks for (MAILKERN_TEST_LIMIT_SECONDS
+ * shortens it): then it takes its project down and fails. Its containers and networks are marked with an end
+ * time an hour after that limit, so this PC's Docker cleanup removes what a cut-off run leaves
+ * (src/Testing/TestRunLimit.php).
  *
  * --go runs `go test -json` in the tests-go service of compose.local.yml: the toolchain stage of
  * mailserver/Dockerfile, the only place the official Go image is named (the owner's approval of 2026-12-05,
@@ -37,6 +43,7 @@ declare(strict_types=1);
  */
 
 use Mailkern\Testing\TestProject;
+use Mailkern\Testing\TestRunLimit;
 use Mailkern\Testing\TestRunVerdict;
 
 $root = dirname(__DIR__);
@@ -44,40 +51,58 @@ $args = array_slice($argv, 1);
 // Loaded by path: on a host there may be no vendor/ directory at all.
 require $root . '/src/Testing/TestRunVerdict.php';
 require $root . '/src/Testing/TestProject.php';
+require $root . '/src/Testing/TestRunLimit.php';
 require $root . '/src/Testing/GoTestRun.php';
 require $root . '/src/Testing/MailserverImageCheck.php';
 require $root . '/src/Testing/ClamavImageCheck.php';
 
+/**
+ * Runs a command within the run's time limit. When the limit passes, the run takes its project down and fails.
+ *
+ * @param list<string> $command
+ * @return array{string, int} what it printed (stdout and stderr) and its exit code
+ */
+function runLimited(array $command, string $cwd, ?string $stdin = null, bool $echo = false): array
+{
+    global $deadline, $limit, $running;
+    $ran = TestRunLimit::run($command, $cwd, $deadline, $stdin, $echo);
+    if ($ran['timedOut']) {
+        if ($running !== null) {
+            tearDown($running[0], $running[1], $cwd);
+        }
+        finish(TestRunVerdict::failed("time-limit: the run was not over after $limit seconds and was stopped"));
+    }
+    return [$ran['output'], $ran['exit']];
+}
+
 /** @param list<string> $command */
 function runStreaming(array $command, string $cwd): array
 {
-    $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $cwd);
-    if (!is_resource($process)) {
-        return ['', -1];
-    }
-    $output = '';
-    while (($chunk = fgets($pipes[1])) !== false) {
-        echo $chunk;
-        $output .= $chunk;
-    }
-    fclose($pipes[1]);
-    return [$output, proc_close($process)];
+    return runLimited($command, $cwd, echo: true);
 }
 
 /**
- * Runs a command quietly and returns what it printed on stdout, or null when it failed.
+ * Runs a command quietly and returns what it printed, or null when it failed.
  *
  * @param list<string> $command
  */
 function runQuiet(array $command, string $cwd): ?string
 {
-    $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $cwd);
-    if (!is_resource($process)) {
-        return null;
-    }
-    $output = (string) stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    return proc_close($process) === 0 ? $output : null;
+    [$output, $exit] = runLimited($command, $cwd);
+    return $exit === 0 ? $output : null;
+}
+
+/**
+ * The name of a new project of this run's own, remembered so the time limit can take it down.
+ *
+ * @param list<string> $compose
+ */
+function newProject(array $compose): string
+{
+    global $running;
+    $project = TestProject::newName();
+    $running = [$compose, $project];
+    return $project;
 }
 
 /**
@@ -89,7 +114,13 @@ function tearDown(array $compose, string $project, string $cwd): void
 {
     // --profile: `down` leaves the services of a profile it is not told about (tests-go, mk-mail and mk-mail-e2e of
     // the mailserver profile).
-    runQuiet(array_merge($compose, ['--project-name', $project, '--profile', 'mailserver', 'down', '--volumes', '--rmi', 'local', '--remove-orphans']), $cwd);
+    // No time limit: this is also what a run over its limit does.
+    // The containers first: `down` leaves a `compose run` container that still runs, and with it the network.
+    $listed = TestRunLimit::run(['docker', 'ps', '--all', '--quiet', '--filter', "label=com.docker.compose.project=$project"], $cwd, null);
+    if (preg_match_all('/^[0-9a-f]{12,64}$/m', $listed['output'], $ids) > 0) {
+        TestRunLimit::run(['docker', 'rm', '--force', '--volumes', ...$ids[0]], $cwd, null);
+    }
+    TestRunLimit::run(array_merge($compose, ['--project-name', $project, '--profile', 'mailserver', 'down', '--volumes', '--rmi', 'local', '--remove-orphans']), $cwd, null);
 }
 
 /**
@@ -173,6 +204,33 @@ function finish(TestRunVerdict $verdict): never
     exit($verdict->exitCode());
 }
 
+if (array_intersect($args, ['--help', '-h']) !== []) {
+    // Before anything starts: an unknown option would otherwise start a whole run.
+    echo <<<'USAGE'
+        Usage: php bin/test [PHPUnit arguments]        every suite, or what the arguments name (--testsuite unit)
+               php bin/test --go [go test arguments]   the mail server's Go tests
+               php bin/test --go-race [arguments]      Go's race detector
+               php bin/test --go-fuzz-targets
+               php bin/test --go-fuzz <./package> <FuzzTarget> [seconds] [corpus folder]
+               php bin/test --go-fuzz-many <seconds> <corpus folder> <./package>:<FuzzTarget> ...
+               php bin/test --go-image                 builds and checks the mk-mail container
+               php bin/test --clamav-image             builds and checks the virus scanner
+               php bin/test --help                     this text; starts nothing
+        Docker is needed for everything but --help.
+
+        USAGE;
+    exit(0);
+}
+
+$deadline = null;
+$running = null;
+if (getenv('MAILKERN_TEST_IN_CONTAINER') !== '1') {
+    $limit = TestRunLimit::seconds($args, getenv('MAILKERN_TEST_LIMIT_SECONDS') ?: null);
+    $deadline = time() + $limit;
+    // compose.local.yml and docker/clamav/compose.check.yml put it on what the run starts.
+    putenv(TestRunLimit::MARK_VARIABLE . '=' . TestRunLimit::mark(time(), $limit));
+}
+
 if (in_array($args[0] ?? null, ['--go', '--go-race'], true)) {
     // The mail server's Go tests (M0 slice 2): `go test -json` in the official Go image, judged by GoTestRun.
     // --go-race (#1143): the same with -race, in the race stage (the toolchain with a C compiler), over the store,
@@ -197,7 +255,7 @@ if (in_array($args[0] ?? null, ['--go', '--go-race'], true)) {
     // afterwards like every other run's.
     $compose = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
     removeLeftovers($compose, $root);
-    $project = TestProject::newName();
+    $project = newProject($compose);
     $image = Mailkern\Testing\GoTestRun::toolchainImage((string) @file_get_contents($module . '/Dockerfile')) ?? '(no toolchain stage in mailserver/Dockerfile)';
     $service = $race ? Mailkern\Testing\GoTestRun::RACE_SERVICE : Mailkern\Testing\GoTestRun::SERVICE;
     echo "Go tests: project $project, service $service, $image" . ($race ? ' with a C compiler, -race' : '') . PHP_EOL;
@@ -208,14 +266,11 @@ if (in_array($args[0] ?? null, ['--go', '--go-race'], true)) {
     $command = $race
         ? Mailkern\Testing\GoTestRun::raceCommand($compose, $project, array_slice($args, 1))
         : Mailkern\Testing\GoTestRun::command($compose, $project, array_slice($args, 1));
-    $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root);
-    if (!is_resource($process)) {
+    [$stream, $exit] = runLimited($command, $root);
+    if ($exit === -1 && $stream === '') {
         tearDown($compose, $project, $root);
         finish(TestRunVerdict::failed('no-summary: docker could not be started; is Docker running?'));
     }
-    $stream = (string) stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    $exit = proc_close($process);
     tearDown($compose, $project, $root);
     echo Mailkern\Testing\GoTestRun::report($stream);
     $verdict = Mailkern\Testing\GoTestRun::verdict($stream, $exit, $files);
@@ -241,7 +296,7 @@ if (in_array($args[0] ?? null, ['--go-fuzz-targets', '--go-fuzz', '--go-fuzz-man
     }
     $compose = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
     removeLeftovers($compose, $root);
-    $project = TestProject::newName();
+    $project = newProject($compose);
     if (runQuiet(array_merge($compose, ['--project-name', $project, '--progress', 'quiet', 'build', Mailkern\Testing\GoTestRun::SERVICE]), $root) === null) {
         tearDown($compose, $project, $root);
         finish(TestRunVerdict::failed('build-failed: the tests-go service did not build; is Docker running?'));
@@ -324,7 +379,7 @@ if (($args[0] ?? null) === '--go-image') {
     }
     $compose = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
     removeLeftovers($compose, $root);
-    $project = TestProject::newName();
+    $project = newProject($compose);
     echo "mk-mail image check: project $project" . PHP_EOL;
     $in = array_merge($compose, ['--project-name', $project, '--progress', 'quiet']);
     $results = [];
@@ -339,13 +394,8 @@ if (($args[0] ?? null) === '--go-image') {
     }
     if ($container !== null) {
         $docker = static function (array $command) use ($root): array {
-            $process = proc_open($command, [0 => ['file', 'php://stdin', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root);
-            if (!is_resource($process)) {
-                return [-1, 'could not start docker'];
-            }
-            $out = (string) stream_get_contents($pipes[1]);
-            fclose($pipes[1]);
-            return [proc_close($process), $out];
+            [$out, $exit] = runLimited($command, $root);
+            return [$exit, $out];
         };
         $results = array_merge($results, Mailkern\Testing\MailserverImageCheck::checks($container, $docker));
     } elseif ($built) {
@@ -385,15 +435,8 @@ if (($args[0] ?? null) === '--clamav-image') {
         putenv("$name=not-used-by-this-check");
     }
     $docker = static function (array $command, string $stdin) use ($root): array {
-        $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root);
-        if (!is_resource($process)) {
-            return [-1, 'could not start docker'];
-        }
-        fwrite($pipes[0], $stdin);
-        fclose($pipes[0]);
-        $out = (string) stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
-        return [proc_close($process), $out];
+        [$out, $exit] = runLimited($command, $root, $stdin);
+        return [$exit, $out];
     };
     $local = ['docker', 'compose', '-f', $root . '/compose.local.yml'];
     removeLeftovers($local, $root);
@@ -402,7 +445,7 @@ if (($args[0] ?? null) === '--clamav-image') {
         'clamav' => [['docker', 'compose', '-f', $root . '/docker-compose.yml', '-f', $root . '/docker/clamav/compose.check.yml'], 300, Mailkern\Testing\ClamavImageCheck::production(...)],
         'clamav-e2e' => [$local, 60, Mailkern\Testing\ClamavImageCheck::e2e(...)],
     ] as $service => [$compose, $seconds, $checks]) {
-        $project = TestProject::newName();
+        $project = newProject($compose);
         echo "ClamAV image check: project $project, service $service" . PHP_EOL;
         $in = array_merge($compose, ['--project-name', $project, '--progress', 'quiet', '--profile', 'mailserver']);
         $up = runQuiet(array_merge($in, ['up', '--detach', '--build', '--wait', '--wait-timeout', (string) $seconds, $service]), $root) !== null;
@@ -440,7 +483,7 @@ if (getenv('MAILKERN_TEST_IN_CONTAINER') !== '1') {
     removeLeftovers($compose, $root);
     // A project of this run's own: no other run, here or in another checkout, shares its MariaDB, Redis
     // or network, and the tear-down below removes only what this run started.
-    $project = TestProject::newName();
+    $project = newProject($compose);
     echo "Test project: $project" . PHP_EOL;
     // The mail server's suite (M4.7, and since M2.8 the SMTP intake tests Haraka's e2e suite held) runs in the
     // mailserver-e2e service, which brings mk-mail-e2e along; the run's container takes the service's name on the
