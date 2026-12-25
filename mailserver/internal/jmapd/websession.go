@@ -59,6 +59,7 @@ const (
 	CSRFHeader     = "X-Mailkern-CSRF"
 	maxWebBody     = 16 << 10
 	webCacheTime   = time.Minute
+	webCheckTries  = 3
 	webCallTimeout = 10 * time.Second
 )
 
@@ -259,9 +260,10 @@ func (s *Server) cookieAuthed(w http.ResponseWriter, r *http.Request, token stri
 	next(w, r, sess.Account)
 }
 
-// renewDeviceCookie sets a device session's cookie again for DeviceCookieAge, so an app in use never loses it.
+// renewDeviceCookie sets a device session's cookie again for DeviceCookieAge, so an app in use never loses it. A
+// session that is being signed out is not in the cache, and its cookie is left alone.
 func (s *Server) renewDeviceCookie(w http.ResponseWriter, token string, sess WebSession) {
-	if sess.Device {
+	if sess.Device && s.webCache.has(token) {
 		s.setSessionCookie(w, token, sess)
 	}
 }
@@ -272,19 +274,27 @@ func (s *Server) csrfOK(r *http.Request, token, given string) bool {
 }
 
 // liveSession is the cookie's session, from the cache when it was live a moment ago. It answers the request itself
-// when there is none; html picks the answer's form (a redirect to the sign-in page, or JSON).
+// when there is none; html picks the answer's form (a redirect to the sign-in page, or JSON). A check that a sign-out
+// crossed may be out of date, so it is made again, at most webCheckTries times; the last answer is then used for this
+// request only.
 func (s *Server) liveSession(w http.ResponseWriter, r *http.Request, token string, html bool) (WebSession, bool) {
 	now := s.now()
 	if sess, ok := s.webCache.get(token, now); ok {
 		return sess, true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
-	sess, err := s.web.Check(ctx, token)
+	var sess WebSession
+	var err error
+	for range webCheckTries {
+		since := s.webCache.endings()
+		if sess, err = s.web.Check(ctx, token); err != nil || s.webCache.put(token, sess, since, s.now()) {
+			break
+		}
+	}
 	cancel()
 	var refused *Refused
 	switch {
 	case err == nil:
-		s.webCache.put(token, sess, s.now())
 		return sess, true
 	case errors.Is(err, ErrNoSession):
 		s.counts.add(CountWebNoSession)
@@ -344,6 +354,7 @@ func (s *Server) webSignIn(w http.ResponseWriter, r *http.Request, user, pass, d
 	if client.Platform != "" {
 		client.DeviceName = deviceName
 	}
+	since := s.webCache.endings()
 	token, sess, err := s.web.SignIn(ctx, user, pass, remote, client)
 	cancel()
 	attrs := []any{"remote_ip", addrString(remote)}
@@ -352,7 +363,7 @@ func (s *Server) webSignIn(w http.ResponseWriter, r *http.Request, user, pass, d
 	case err == nil && validToken(token):
 		s.counts.add(CountWebSignIns)
 		s.log.Info("jmap web sign-in", append(attrs, "account", sess.Account.Address, "tenant", sess.Account.Tenant, "session", sess.ID, "device", sess.Device)...)
-		s.webCache.put(token, sess, s.now())
+		s.webCache.put(token, sess, since, s.now())
 		return token, sess, true
 	case errors.Is(err, ErrBadLogin):
 		s.counts.add(CountWebSignInsFailed)
@@ -466,19 +477,24 @@ func (s *Server) authSessions(w http.ResponseWriter, r *http.Request, token stri
 }
 
 // authEndSession: DELETE /jmap/auth/sessions/{id}, "Sign out" next to a session in the list. Its own session signs
-// this page out, as POST /jmap/auth/logout does.
+// this page out, as POST /jmap/auth/logout does. This server forgets the session at once, also when the answer is an
+// error: the control plane may have ended it all the same.
 func (s *Server) authEndSession(w http.ResponseWriter, r *http.Request, token string, sess WebSession) {
 	id := r.PathValue("id")
+	forget := func() { s.webCache.dropSession(sess.Account.Mailbox, id) }
+	if id == sess.ID {
+		forget = s.webCache.signingOut(token)
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
 	err := s.web.EndSession(ctx, token, id)
 	cancel()
+	forget()
 	if err != nil {
 		s.webCallError(w, err)
 		return
 	}
 	s.counts.add(CountWebSignOuts)
 	if id == sess.ID {
-		s.webCache.drop(token)
 		clearSessionCookie(w)
 	}
 	s.log.Info("jmap web session signed out from the list", "account", sess.Account.Address, "tenant", sess.Account.Tenant, "session", id, "own", id == sess.ID)
@@ -548,11 +564,15 @@ func (s *Server) authLogout(w http.ResponseWriter, r *http.Request, token string
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// signOut ends the session at the control plane and forgets it here, also when the answer is an error: the control plane
+// may have ended it all the same.
 func (s *Server) signOut(r *http.Request, token string) error {
-	s.webCache.drop(token)
+	forget := s.webCache.signingOut(token)
 	ctx, cancel := context.WithTimeout(r.Context(), webCallTimeout)
 	defer cancel()
-	if err := s.web.SignOut(ctx, token); err != nil && !errors.Is(err, ErrNoSession) {
+	err := s.web.SignOut(ctx, token)
+	forget()
+	if err != nil && !errors.Is(err, ErrNoSession) {
 		s.log.Warn("jmap web sign-out could not be done", "error", err.Error())
 		return err
 	}
@@ -716,11 +736,16 @@ func (s *Server) webCallError(w http.ResponseWriter, err error) {
 }
 
 // webCache remembers live sessions for webCacheTime, never past their end, under an HMAC of the token.
+//
+// A check can cross a sign-out: it reads the session as live, the session is ended and forgotten, and only then does the
+// check's answer arrive. ended counts the times sessions were forgotten, so put can tell and refuse that answer.
 type webCache struct {
-	mu   sync.Mutex
-	max  int
-	m    map[[sha256.Size]byte]cachedSession
-	hkey hmacKey
+	mu    sync.Mutex
+	max   int
+	m     map[[sha256.Size]byte]cachedSession
+	hkey  hmacKey
+	ended uint64
+	out   map[[sha256.Size]byte]int // sign-outs under way at the control plane, per session
 }
 
 type cachedSession struct {
@@ -732,7 +757,7 @@ func newWebCache(max int) *webCache {
 	if max < 1 {
 		max = 1
 	}
-	return &webCache{max: max, m: map[[sha256.Size]byte]cachedSession{}, hkey: newHMACKey()}
+	return &webCache{max: max, m: map[[sha256.Size]byte]cachedSession{}, hkey: newHMACKey(), out: map[[sha256.Size]byte]int{}}
 }
 
 func (c *webCache) get(token string, now time.Time) (WebSession, bool) {
@@ -747,10 +772,35 @@ func (c *webCache) get(token string, now time.Time) (WebSession, bool) {
 	return e.sess, true
 }
 
-func (c *webCache) put(token string, sess WebSession, now time.Time) {
+// has: the session is remembered now.
+func (c *webCache) has(token string) bool {
 	k := c.hkey.sum(token)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	_, ok := c.m[k]
+	return ok
+}
+
+// endings is read before the control plane is asked about a session, and given to put with the answer.
+func (c *webCache) endings() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ended
+}
+
+// put remembers a session the control plane called live. It answers false when a session, this one or another, was ended
+// since the control plane was asked: the answer may be out of date and is not kept. A session whose sign-out is under
+// way is not kept either.
+func (c *webCache) put(token string, sess WebSession, since uint64, now time.Time) bool {
+	k := c.hkey.sum(token)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ended != since {
+		return false
+	}
+	if c.out[k] > 0 {
+		return true
+	}
 	if len(c.m) >= c.max {
 		for key, e := range c.m {
 			if now.Sub(e.at) >= webCacheTime {
@@ -765,13 +815,45 @@ func (c *webCache) put(token string, sess WebSession, now time.Time) {
 		}
 	}
 	c.m[k] = cachedSession{sess: sess, at: now}
+	return true
+}
+
+// signingOut forgets the session and keeps it out of the cache until the returned function is called, once, when the
+// control plane has answered the sign-out.
+func (c *webCache) signingOut(token string) func() {
+	k := c.hkey.sum(token)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.m, k)
+	c.out[k]++
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.out[k]--; c.out[k] == 0 {
+			delete(c.out, k)
+		}
+		c.ended++
+	}
 }
 
 func (c *webCache) drop(token string) {
 	k := c.hkey.sum(token)
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	delete(c.m, k)
-	c.mu.Unlock()
+	c.ended++
+}
+
+// dropSession forgets the mailbox's session with this id, whose token is not known here.
+func (c *webCache) dropSession(mb store.Mailbox, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, e := range c.m {
+		if e.sess.ID == id && e.sess.Account.Mailbox == mb {
+			delete(c.m, k)
+		}
+	}
+	c.ended++
 }
 
 // dropMailbox forgets every cached session of the mailbox but the one of keep.
@@ -784,4 +866,5 @@ func (c *webCache) dropMailbox(mb store.Mailbox, keep string) {
 			delete(c.m, k)
 		}
 	}
+	c.ended++
 }
