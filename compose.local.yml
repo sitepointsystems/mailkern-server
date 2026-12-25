@@ -36,6 +36,12 @@ x-local-environment: &local-environment
   # Work item #290: empty locally (SNS cannot reach this machine), so nothing subscribes; set it to try a tunnel.
   PUBLIC_URL: ${PUBLIC_URL:-}
 
+# #2083: the end time of a bin/test run, which this PC's Docker cleanup reads on its containers and networks. Only
+# bin/test sets MAILKERN_TEST_UNTIL; anywhere else (the local stack, the demo, bin/proof, CI) the label is empty,
+# which is no mark, so nothing there is ever removed.
+x-test-labels: &test-labels
+  nexus.test.until: ${MAILKERN_TEST_UNTIL:-}
+
 x-app-build: &app-build
   context: .
   dockerfile: Dockerfile
@@ -107,6 +113,7 @@ services:
     restart: unless-stopped
 
   mariadb:
+    labels: *test-labels
     image: mariadb:12.3
     environment:
       MARIADB_DATABASE: mailkern
@@ -124,6 +131,7 @@ services:
     restart: unless-stopped
 
   redis:
+    labels: *test-labels
     image: redis:8.10-alpine
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "local-only-redis-password"]
     volumes:
@@ -151,6 +159,7 @@ services:
   # (mailkern_test, recreated on every run, as root) and Redis database 15, so they never touch the
   # data of the running stack.
   tests:
+    labels: *test-labels
     build:
       context: .
       dockerfile: Dockerfile
@@ -182,6 +191,7 @@ services:
   # be downloaded (GOPROXY=off, -mod=readonly in the image), so the module cache stays empty. Each run is a
   # project of its own that bin/test removes afterwards, so nothing is kept between runs.
   tests-go:
+    labels: *test-labels
     build:
       context: ./mailserver
       target: toolchain
@@ -205,6 +215,7 @@ services:
   # (the toolchain with a C compiler). As tests-go: no network, the module read-only, a project of the run's own.
   # Local only: no workflow runs it.
   tests-go-race:
+    labels: *test-labels
     build:
       context: ./mailserver
       target: race
@@ -241,6 +252,7 @@ services:
   # gain any. Only its internal port 8025 (/healthz), reachable on this stack's network and never published.
   # `php bin/test --go-image` builds it, starts it and checks all of that.
   mk-mail:
+    labels: *test-labels
     build:
       context: ./mailserver
       target: runtime
@@ -260,6 +272,7 @@ services:
   # (git-ignored), or keeps the one there while it is valid for another day, so a client that trusted it once
   # keeps trusting it. It prints the certificate's SHA-256 fingerprint, never the key.
   dev-cert:
+    labels: *test-labels
     build:
       context: ./mailserver
       target: runtime
@@ -407,6 +420,7 @@ services:
   # read-only, as uid 10001 like mk-mail, to compare the bytes on disk. bin/test starts the run with
   # --use-aliases, so mk-mail-e2e finds the run's container by the name mailserver-e2e.
   mailserver-e2e:
+    labels: *test-labels
     build:
       context: .
       dockerfile: Dockerfile
@@ -439,6 +453,7 @@ services:
   # owned by uid 10001; the certificate is dev-cert's. Submission on 587 (M2.8) runs the SMTP intake tests that
   # Haraka's e2e suite ran before.
   mk-mail-e2e:
+    labels: *test-labels
     build:
       context: ./mailserver
       target: runtime
@@ -476,6 +491,7 @@ services:
   # A clamd that ends comes back after 20 seconds: the e2e suite stops it with clamd's own SHUTDOWN command, to play the
   # scanner being away, as the suite's container cannot reach Docker. `php bin/test --clamav-image` checks it.
   clamav-e2e:
+    labels: *test-labels
     build:
       context: ./docker/clamav
     profiles: ["mailserver"]
@@ -529,9 +545,12 @@ services:
     stop_grace_period: 30s
 
 networks:
+  default:
+    labels: *test-labels
   # mail-e2e: mk-mail-e2e, mailserver-e2e and clamav-e2e only, with no route out.
   mail-e2e:
     internal: true
+    labels: *test-labels
 
 volumes:
   mariadb-data:
