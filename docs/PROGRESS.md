@@ -2,6 +2,13 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-25
+
+**A signed-out session is gone at once** (this pull request, work item #2033; [MAILSERVER.md](MAILSERVER.md), M4, "The owner's list").
+- **The fault:** when an app or browser made another request during its sign-out, the session could stay usable for up to a minute. Seen in the Mac app, which showed the Inbox again after signing out.
+- **Now:** logout, "Sign out" in the list of signed-in devices, and a password change take effect in `mk-mail` at once, whatever else is under way. An app's cookie is not renewed while its session is being signed out.
+- **No migration, no new setting, nothing to change in the apps.**
+
 ## Status, 2026-12-24
 
 **Mailkern's own DKIM records are optional on a mail domain** (this pull request, work item #1863; [MAILSERVER.md](MAILSERVER.md), "DKIM signing").
