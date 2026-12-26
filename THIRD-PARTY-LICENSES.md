@@ -25,9 +25,9 @@ To read before publishing or signing:
 |---|---|---|---|
 | aws/aws-crt-php | v1.2.7 | Apache-2.0 | shipped |
 | aws/aws-sdk-php | 3.411.1 | Apache-2.0 | shipped |
-| guzzlehttp/guzzle | 8.6.4 | MIT | shipped |
+| guzzlehttp/guzzle | 8.8.1 | MIT | shipped |
 | guzzlehttp/promises | 3.2.0 | MIT | shipped |
-| guzzlehttp/psr7 | 3.6.1 | MIT | shipped |
+| guzzlehttp/psr7 | 3.8.0 | MIT | shipped |
 | mtdowling/jmespath.php | 2.11.0 | MIT | shipped |
 | myclabs/deep-copy | 1.14.0 | MIT | tests only |
 | nikic/php-parser | v5.10.0 | BSD-3-Clause | tests only |
@@ -68,7 +68,7 @@ To read before publishing or signing:
 | symfony/polyfill-php80 | v1.43.0 | MIT | shipped |
 | symfony/polyfill-php82 | v1.43.0 | MIT | shipped |
 | symfony/yaml | v8.2.0 | MIT | shipped |
-| twig/twig | v3.31.1 | BSD-3-Clause | shipped |
+| twig/twig | v3.32.1 | BSD-3-Clause | shipped |
 
 ## npm packages (package-lock.json)
 
