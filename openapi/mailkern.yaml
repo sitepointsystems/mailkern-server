@@ -1473,11 +1473,12 @@ paths:
       operationId: mail_domains.check
       summary: Check a mail domain's DKIM, MX, SPF and DMARC records in DNS now
       description: |
-        Looks up the TXT record of each of the domain's DKIM keys and keeps what DNS showed in `dkim[].status`.
-        The mail server signs only with keys whose record was found. A domain added before DKIM keys existed gets
-        its first pair here. It also looks up the MX, SPF and DMARC records (`records[]`, M2.7) and, when the mail
-        server's client host is configured, the optional client set-up SRV records (M5.7), which do not count
-        towards `dns_status`. When DNS cannot be reached, the statuses stay as they were and `check_error` says why.
+        Looks up the MX, SPF and DMARC records (`records[]`, M2.7), which decide `dns_status`, and the optional ones,
+        which do not count towards it: the client set-up SRV records (M5.7), when the mail server's client host is
+        configured, and the TXT record of each of Mailkern's own DKIM keys (`dkim[].status`). No mail is signed with
+        those keys: mail goes out through SES, which signs with its own. This check does not look at SES's DKIM; that
+        is `dkim_status` on the sending domain (domains.get). A domain added before DKIM keys existed gets its first
+        pair here. When DNS cannot be reached, the statuses stay as they were and `check_error` says why.
       tags: [Mail domains]
       x-mailkern-access: tenant
       x-mailkern-scope: mail_domains:write
@@ -1500,8 +1501,8 @@ paths:
         (mailkern.com/mail). When it does (`status` ready), `apply_url` is a signed link to the provider's own page:
         the user signs in there, sees the records in `records`, and the provider adds them once they confirm, then
         sends them to `returns_to`. Mailkern holds no API key or credential for the zone; nothing changes in DNS
-        until the user confirms at the provider. Only the missing records are asked for, by group (mx, spf, dkim,
-        dmarc, srv). SPF is merged into an existing SPF record by the provider, never added as a second one. A DMARC
+        until the user confirms at the provider. Only the missing records are asked for, by group (mx, spf,
+        dmarc, srv); Mailkern's own DKIM records are left out, since no mail uses them. SPF is merged into an existing SPF record by the provider, never added as a second one. A DMARC
         record that exists but is wrong, and an MX record of a domain whose inbound mail is off, are left alone and
         listed in `by_hand`. Otherwise `status` is unavailable with a `reason`: not_configured (the platform has no
         signing key), no_provider (the provider does not offer Domain Connect), provider_unreachable,
@@ -1525,8 +1526,9 @@ paths:
       operationId: mail_domains.rotate_dkim
       summary: Rotate a mail domain's DKIM keys
       description: |
-        Makes a new RSA and Ed25519 key with new selectors. The current pair keeps signing until the new records are
-        found by a check, and is removed seven days after the rotation (`retire_after`), when its records can go too.
+        Makes a new RSA and Ed25519 key with new selectors. The current pair is removed seven days after the rotation
+        (`retire_after`), when its records can go too. The keys are for sending without SES: no mail is signed with
+        them today, and publishing their records is optional.
         Refused with 409 `rotation_pending` while the pair of an earlier rotation is still retiring.
       tags: [Mail domains]
       x-mailkern-access: tenant
@@ -1981,8 +1983,8 @@ paths:
       description: |
         Whether the mailbox's user has AI assist on (the default) or turned it off for themselves, when they read the
         statement of what is sent where (null: not yet, so no call is sent for them), and the language they translate
-        into (null: the browser's). tenant_ai_available says whether the tenant has AI assist at all (an OpenRouter
-        key set and a model picked). Read only: the switch is the user's choice, set in their mail client; turning it on or off is in the
+        into (null: the browser's). tenant_ai_available says whether the tenant has AI assist at all: an OpenRouter
+        key and a model of its own, or the platform operator's (#1880), and not switched off. Read only: the switch is the user's choice, set in their mail client; turning it on or off is in the
         audit.
       tags: [Mailboxes]
       x-mailkern-access: tenant
@@ -2526,6 +2528,78 @@ paths:
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/ai:
+    get:
+      operationId: platform_ai.get
+      summary: The platform operator's OpenRouter key for AI assist, whether one is set (never the key), its caps and the month's spend by tenant
+      description: |
+        #1884 (plan #1880). One OpenRouter key of the platform operator: every tenant without a key of its own has AI
+        assist on it, unless the tenant switched AI assist off. A tenant's own key always wins. The key serves tenants
+        while it is active: switched on, with a key, a model and a shared cap. monthly_cap_usd is the most all tenants on
+        the key spend together in a calendar month (UTC), tenant_monthly_cap_usd the most one of them spends;
+        usage.tenants is who spent what on it this month. The ETag is the version. Platform operators only. An MCP tool,
+        as tenant_ai.get is; the update and the key removal are not, so a key is never sent through one.
+      tags: [AI assist]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_ai_get
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformAi" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: platform_ai.update
+      summary: Turn the platform's AI assist key on or off, set its model, caps, privacy or region, or set the key
+      description: |
+        #1884. As tenant_ai.update, for the platform's key: the key is checked with OpenRouter and kept only when
+        OpenRouter takes it, sealed for the platform, never answered, logged or audited. monthly_cap_usd has no default:
+        until it is set the key serves no one. tenant_monthly_cap_usd starts at 10. Send the version you saw as If-Match.
+        Audited as platform_ai.enabled, .disabled, .key_set, .key_replaced, .model_changed, .cap_changed,
+        .tenant_cap_changed, .zero_retention_changed and .region_changed, without the key. Platform operators only. Not
+        an MCP tool.
+      tags: [AI assist]
+      x-mailkern-access: operator
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformAiUpdate" } } } }
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformAi" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/ai/key:
+    delete:
+      operationId: platform_ai.key_delete
+      summary: Remove the platform's OpenRouter key; the tenants on it have no AI assist until a key is set again
+      description: |
+        #1884. The sealed key is deleted; the switch, the model and the caps stay. No key kept is not an error. Audited as
+        platform_ai.key_removed. Nothing changes at OpenRouter: the key stays valid there until it is deleted there.
+        Platform operators only. Not an MCP tool.
+      tags: [AI assist]
+      x-mailkern-access: operator
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformAi" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /v1/platform/ai/models:
+    get:
+      operationId: platform_ai.models
+      summary: The OpenRouter models the platform's AI assist key can use, with their prices
+      description: |
+        #1884. The list tenant_ai.models answers, for the platform operator. 503 openrouter_unavailable when it cannot be
+        read. Platform operators only. Not an MCP tool.
+      tags: [AI assist]
+      x-mailkern-access: operator
+      responses:
+        "200": { description: The models, content: { application/json: { schema: { $ref: "#/components/schemas/AiModelList" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
   /v1/tenants/{tenant}/ai:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
     get:
@@ -2533,16 +2607,18 @@ paths:
       summary: The tenant's AI assist setting, whether an OpenRouter key is set (never the key), and this month's spend
       description: |
         #1465 (plan #1433, S1). AI assist (translate, rewrite, summarise, draft a reply, suggest a subject) runs through
-        OpenRouter with the tenant's own OpenRouter key, which the tenant pays OpenRouter for. The key is the opt-in:
-        there is no switch; with a key set AI assist is on for the tenant's mailboxes, without one there is no AI at all.
+        OpenRouter with the tenant's own OpenRouter key, which the tenant pays OpenRouter for, or, for a tenant without
+        one, on the platform operator's key while there is one (#1884). provided_by says which: tenant, platform, or null
+        when there is no AI. enabled is the tenant's switch: false is no AI on any key.
         When someone uses it, the text they selected or the message they opened goes, with their instruction, to
         OpenRouter (USA) and from there to the model's provider. Nothing is sent in the background, and Mailkern stores
-        no text. There is no default model (#1679): AI assist is on (on: true) only once a key is set and the tenant
-        picked a model.
+        no text. There is no default model (#1679): a tenant's own key serves only once the tenant picked a model.
 
         key says only whether a key is set, since when and by whom: the key itself is never answered. model is the
-        OpenRouter model the calls use, and provider its maker; both are null until the tenant picks a model. monthly_cap_usd is the most the calls may spend in a
-        calendar month (UTC). usage is this month's spend and number of actions; status.last_error an error that needs an
+        OpenRouter model the calls on the tenant's own key use, and provider its maker; both are null until the tenant
+        picks a model. monthly_cap_usd is the most the calls on that key may spend in a calendar month (UTC), and usage
+        what they spent this month and how many they were. platform is what the platform provides, with the spend on its
+        key apart, since it does not count against the tenant's own cap. status.last_error is an error that needs an
         admin (providerKey: OpenRouter refused the key; providerCredits: the OpenRouter credits are used up;
         modelUnavailable: the model is no longer offered). key_check is null here. A child tenant has its own setting.
         The ETag is the version, for tenant_ai.update. Owners only: tenant_ai:read.
@@ -2559,7 +2635,8 @@ paths:
       operationId: tenant_ai.update
       summary: Set the tenant's OpenRouter key, the model, the monthly cap, zero-retention providers only or the region
       description: |
-        #1465. Each field changes only when it is given. key is an OpenRouter API key: it is checked with OpenRouter's
+        #1465. Each field changes only when it is given. enabled (#1884) switches AI assist off, or on again, for the whole
+        tenant, on its own key and on the platform's. key is an OpenRouter API key: it is checked with OpenRouter's
         GET /api/v1/key, which costs nothing, and kept only when OpenRouter takes it (422 key_refused when it answers 401;
         503 openrouter_unavailable when OpenRouter cannot be asked, and nothing is saved; 429 key_check_limit past 20
         checks an hour). It is kept sealed for the tenant, replaces the key kept before, and clears a providerKey or
@@ -2574,7 +2651,7 @@ paths:
         (eu.openrouter.ai, which needs OpenRouter's Business plan).
 
         Send the version you saw as If-Match (`"v0"` while nothing was ever set). What is as before changes nothing.
-        Audited as tenant_ai.key_set, .key_replaced, .model_changed, .cap_changed, .zero_retention_changed and
+        Audited as tenant_ai.enabled, .disabled, .key_set, .key_replaced, .model_changed, .cap_changed, .zero_retention_changed and
         .region_changed, never with the key. 409 parent_deleted for a deleted tenant. Owners only: tenant_ai:write. Not an
         MCP tool: a key is never sent through one.
       tags: [AI assist]
@@ -2598,10 +2675,11 @@ paths:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
     delete:
       operationId: tenant_ai.key_delete
-      summary: Remove the tenant's OpenRouter key, which turns AI assist off for every mailbox
+      summary: Remove the tenant's OpenRouter key; AI assist then runs on the platform's key, or is off without one
       description: |
-        #1465. The sealed key is deleted; the buttons go for every user at their next session refresh. The model, the cap
-        and the rest stay. No key kept is not an error. Audited as tenant_ai.key_removed. Nothing changes at OpenRouter:
+        #1465. The sealed key is deleted. From each user's next session refresh AI assist runs on the platform's key when
+        there is one (#1884), and is off otherwise; each user is shown the statement again before the next use, since the
+        one they accepted named the tenant's own key. The model, the cap and the rest stay. No key kept is not an error. Audited as tenant_ai.key_removed. Nothing changes at OpenRouter:
         the key stays valid there until it is deleted there. Owners only: tenant_ai:write. Not an MCP tool.
       tags: [AI assist]
       x-mailkern-access: tenant
@@ -2641,7 +2719,7 @@ paths:
         month's spend. At most 20,000 characters (422 too_large). Instead of text, segments (#1671): a list of up to 500
         text pieces, 20,000 characters together, answered as segments one for one; never both (422 conflict). An
         answer of the model that is not a list of as many strings is 503 provider_unavailable, not asked again.
-        Errors: 409 ai_not_available (no key), 429
+        Errors: 409 ai_not_available (no key of the tenant's or the platform's, or switched off), 429
         rate_limit (30 an hour and 200 a day per key, or OpenRouter busy; Retry-After), 409 cap_reached, 503
         provider_credits, provider_key, provider_refused, no_provider, model_unavailable or provider_unavailable,
         each with a sentence to show as it is; provider_unavailable's sentence says which cause it was (no answer in
@@ -6038,9 +6116,11 @@ components:
         dkim:
           type: array
           description: |
-            The DKIM records to publish for the domain's keys, the newest first: an RSA and an Ed25519 key, plus the
-            pair a rotation retires until its `retire_after`. The mail server signs with the newest key of each
-            algorithm whose record a check found (`signing`). Private keys are never part of the API.
+            The records of Mailkern's own DKIM keys for the domain, the newest first: an RSA and an Ed25519 key, plus
+            the pair a rotation retires until its `retire_after`. They are optional (`required` is false) and do not
+            count towards `dns_status`: the keys are for sending without SES, and no mail is signed with them today.
+            The DKIM records that count are SES's, in `records` of the sending domain (domains.get). Private keys are
+            never part of the API.
           items: { $ref: "#/components/schemas/MailDomainDkimRecord" }
         records:
           type: array
@@ -6054,9 +6134,9 @@ components:
           type: string
           enum: [unchecked, complete, incomplete]
           description: |
-            The records as a whole (M5.1): complete when every record in `dkim` (apart from a retiring key) and in
-            `records` was found; incomplete when one is missing, differs or is still pending; unchecked until a check
-            got an answer. Mailkern checks every live domain on its own: 10 minutes after a check while incomplete,
+            The records as a whole (M5.1): complete when every required record in `records` was found (MX where it
+            is listed, SPF and DMARC); incomplete when one is missing, differs or is still pending; unchecked until a
+            check got an answer for one. The optional records, those in `dkim` among them, never count. Mailkern checks every live domain on its own: 10 minutes after a check while incomplete,
             hourly once complete, and at once on `mail_domains.check`. `checked_at` says when the last check ran.
         checked_at: { $ref: "#/components/schemas/NullableTimestamp" }
         check_error: { type: [string, "null"], description: "Only in the answer to a check: why a DNS lookup got no answer" }
@@ -6069,7 +6149,7 @@ components:
     MailDomainDkimRecord:
       type: object
       additionalProperties: false
-      required: [purpose, selector, algorithm, type, name, value, status, seen_value, checked_at, retire_after, signing]
+      required: [purpose, selector, algorithm, type, name, value, required, status, seen_value, checked_at, retire_after, signing]
       properties:
         purpose: { const: dkim }
         selector: { type: string, description: "Like mailkern-202612r (RSA) or mailkern-202612e (Ed25519)" }
@@ -6077,11 +6157,12 @@ components:
         type: { const: TXT }
         name: { type: string, description: "Where to publish it: <selector>._domainkey.<domain>" }
         value: { type: string, description: "The TXT value, v=DKIM1; k=…; p=…. An RSA value is longer than 255 characters: DNS hosts split it into strings themselves, or take it in quoted parts" }
+        required: { type: boolean, description: "Always false: the keys are for sending without SES, mail works without them, and the domain is complete without them" }
         status: { type: string, enum: [pending, found, missing, mismatch], description: "What the last check found in DNS; pending before the first check" }
         seen_value: { type: [string, "null"], description: "What DNS showed at the name, at most 1000 characters" }
         checked_at: { $ref: "#/components/schemas/NullableTimestamp" }
         retire_after: { $ref: "#/components/schemas/NullableTimestamp" }
-        signing: { type: boolean, description: "Whether the mail server signs with this key now" }
+        signing: { type: boolean, description: "Whether the key is ready to sign with: the newest of its algorithm whose record a check found. Mail that goes out through SES is not signed with it" }
     MailDomainDnsRecord:
       type: object
       additionalProperties: false
@@ -6114,9 +6195,9 @@ components:
             name: { type: string, description: "Its name to show, at most 100 characters" }
         zone: { type: [string, "null"], description: "The zone the provider holds, like example.com" }
         host: { type: [string, "null"], description: "The mail domain's labels below the zone (mail for mail.example.com in example.com); empty at the zone itself" }
-        apply_url: { type: [string, "null"], description: "The signed link to the provider's confirmation page, only when ready. It carries public DKIM keys and host names, nothing secret" }
+        apply_url: { type: [string, "null"], description: "The signed link to the provider's confirmation page, only when ready. It carries host names, nothing secret" }
         returns_to: { type: [string, "null"], description: "Where the provider sends the user back (the domain's page, which checks the records), or null when the platform's address is not known" }
-        groups: { type: array, items: { type: string, enum: [mx, spf, dkim, dmarc, srv] }, description: "The template groups the link applies: the records that are missing" }
+        groups: { type: array, items: { type: string, enum: [mx, spf, dkim, dmarc, srv] }, description: "The template groups the link applies: the records that are missing. dkim is in the template but never asked for, since no mail uses those records" }
         records:
           type: array
           description: The records the provider is asked to set, as it will show them
@@ -7647,7 +7728,7 @@ components:
       properties:
         object: { type: string, enum: [mailbox_ai] }
         mailbox_id: { type: string }
-        tenant_ai_available: { type: boolean, description: "The tenant has an OpenRouter key set and a model picked." }
+        tenant_ai_available: { type: boolean, description: "The tenant has AI assist: on its own OpenRouter key with a model picked, or on the platform's (#1880)." }
         enabled: { type: boolean, description: "The user's own switch: false when they turned AI assist off." }
         notice_seen_at: { type: [string, "null"], format: date-time }
         language: { type: [string, "null"] }
@@ -7998,7 +8079,7 @@ components:
     TenantAi:
       type: object
       additionalProperties: false
-      required: [object, tenant_id, key, key_check, on, model, provider, monthly_cap_usd, zero_retention, region, usage, status, version, updated_at, updated_by]
+      required: [object, tenant_id, key, key_check, enabled, on, provided_by, platform, model, provider, monthly_cap_usd, zero_retention, region, usage, status, version, updated_at, updated_by]
       properties:
         object: { type: string, enum: [tenant_ai] }
         tenant_id: { type: string }
@@ -8006,7 +8087,7 @@ components:
           type: object
           additionalProperties: false
           required: [set, set_at, set_by]
-          description: "Whether an OpenRouter key is kept, which is what turns AI assist on. The key itself is never answered"
+          description: "Whether an OpenRouter key of the tenant's own is kept. The key itself is never answered"
           properties:
             set: { type: boolean }
             set_at: { type: [string, "null"], format: date-time }
@@ -8022,7 +8103,23 @@ components:
                 limit_remaining_usd: { type: [number, "null"] }
                 limit_reset: { type: [string, "null"], description: "When OpenRouter resets the key's limit, such as monthly" }
           description: "What OpenRouter's GET /api/v1/key said of a key checked in this very update; null otherwise"
-        on: { type: boolean, description: "Whether AI assist is on for the tenant's mailboxes: a key set and a model picked" }
+        enabled: { type: boolean, description: "#1884: the tenant's switch, on to start; false is no AI assist, on its own key or the platform's" }
+        on: { type: boolean, description: "Whether AI assist is on for the tenant's mailboxes: switched on, with a key of its own and a model picked or, without a key, on the platform's" }
+        provided_by: { type: [string, "null"], enum: [tenant, platform, null], description: "#1884: whose key AI assist runs on: the tenant's own or the platform operator's; null when AI assist is off" }
+        platform:
+          type: object
+          additionalProperties: false
+          required: [available, model, provider, monthly_cap_usd, zero_retention, region, spent_usd, actions]
+          description: "#1884: AI assist on the platform operator's key, for a tenant without one of its own. The operator's choices are null while it is not available"
+          properties:
+            available: { type: boolean, description: "Whether the operator provides AI assist to tenants without a key of their own" }
+            model: { type: [string, "null"] }
+            provider: { type: [string, "null"] }
+            monthly_cap_usd: { type: [number, "null"], description: "The most one tenant may spend on the platform's key in a calendar month (UTC)" }
+            zero_retention: { type: [boolean, "null"] }
+            region: { type: [string, "null"], enum: [global, eu, null] }
+            spent_usd: { type: number, minimum: 0, description: "What this tenant spent on the platform's key this month; not part of usage" }
+            actions: { type: integer, minimum: 0 }
         model: { type: [string, "null"], description: "The OpenRouter model slug the calls use; null until the tenant picks one (there is no default)" }
         provider: { type: [string, "null"], description: "The model's maker, from the slug; OpenRouter may serve it from another provider of the same model. Null without a model" }
         monthly_cap_usd: { type: number, minimum: 0.01, description: "The most the calls may spend in a calendar month (UTC), in US dollars" }
@@ -8032,6 +8129,7 @@ components:
           type: object
           additionalProperties: false
           required: [month, spent_usd, actions, renews_on]
+          description: "This month on the tenant's own key: what monthly_cap_usd counts"
           properties:
             month: { type: string, description: "YYYY-MM, UTC" }
             spent_usd: { type: number, minimum: 0 }
@@ -8047,11 +8145,79 @@ components:
         version: { type: integer, minimum: 0, description: "0 while nothing was ever set" }
         updated_at: { type: [string, "null"], format: date-time }
         updated_by: { type: [string, "null"] }
+    PlatformAi:
+      type: object
+      additionalProperties: false
+      description: "#1884: the platform operator's OpenRouter key, for every tenant without a key of its own"
+      required: [object, enabled, active, key, model, provider, monthly_cap_usd, tenant_monthly_cap_usd, zero_retention, region, tenants_on_key, usage, status, version, updated_at, updated_by]
+      properties:
+        object: { type: string, enum: [platform_ai] }
+        enabled: { type: boolean, description: "The switch; off until it is turned on" }
+        active: { type: boolean, description: "Whether the key serves tenants: switched on, with a key, a model and a shared cap" }
+        key:
+          type: object
+          additionalProperties: false
+          required: [set, set_at, set_by]
+          description: "Whether the platform's key is kept. The key itself is never answered"
+          properties:
+            set: { type: boolean }
+            set_at: { type: [string, "null"], format: date-time }
+            set_by: { type: [string, "null"] }
+        model: { type: [string, "null"] }
+        provider: { type: [string, "null"] }
+        monthly_cap_usd: { type: [number, "null"], description: "The shared cap: the most all tenants on the key spend together in a calendar month (UTC); null until it is set, and then the key serves no one" }
+        tenant_monthly_cap_usd: { type: number, minimum: 0.01, description: "The most one tenant spends of it; 10 to start" }
+        zero_retention: { type: boolean }
+        region: { type: string, enum: [global, eu] }
+        tenants_on_key: { type: integer, minimum: 0, description: "The live tenants without a key of their own that did not switch AI assist off: those the key serves while it is active" }
+        usage:
+          type: object
+          additionalProperties: false
+          required: [month, spent_usd, renews_on, tenants]
+          properties:
+            month: { type: string, description: "YYYY-MM, UTC" }
+            spent_usd: { type: number, minimum: 0, description: "What all tenants spent on the key this month, erased ones included" }
+            renews_on: { type: string, format: date, description: "The first day of the next month, when both caps start again" }
+            tenants:
+              type: array
+              description: "Who spent what on the key this month, the largest first, at most 100"
+              items:
+                type: object
+                additionalProperties: false
+                required: [tenant_id, name, spent_usd, actions]
+                properties:
+                  tenant_id: { type: string }
+                  name: { type: string }
+                  spent_usd: { type: number, minimum: 0 }
+                  actions: { type: integer, minimum: 0 }
+        status:
+          type: object
+          additionalProperties: false
+          required: [last_error, last_error_at]
+          properties:
+            last_error: { type: [string, "null"], enum: [providerKey, providerCredits, modelUnavailable, null], description: "As in TenantAi, for the platform's key" }
+            last_error_at: { type: [string, "null"], format: date-time }
+        version: { type: integer, minimum: 0, description: "0 while nothing was ever set" }
+        updated_at: { type: [string, "null"], format: date-time }
+        updated_by: { type: [string, "null"] }
+    PlatformAiUpdate:
+      type: object
+      additionalProperties: false
+      description: "Each field changes only when given"
+      properties:
+        enabled: { type: boolean, description: "Serve the tenants without a key of their own, or not" }
+        key: { type: string, maxLength: 300, writeOnly: true, description: "An OpenRouter API key (sk-or-…); checked with OpenRouter, kept sealed, never answered" }
+        model: { type: string, maxLength: 200, description: "An OpenRouter text model slug from platform_ai.models" }
+        monthly_cap_usd: { type: number, description: "The shared cap in US dollars, 0.01 to 100000, at most two decimals; never null" }
+        tenant_monthly_cap_usd: { type: number, description: "The ceiling per tenant in US dollars, 0.01 to 100000, at most two decimals; never null" }
+        zero_retention: { type: boolean }
+        region: { type: string, description: "global or eu" }
     TenantAiUpdate:
       type: object
       additionalProperties: false
       description: "Each field changes only when given"
       properties:
+        enabled: { type: boolean, description: "#1884: AI assist for the whole tenant, on or off, on any key" }
         key: { type: string, maxLength: 300, writeOnly: true, description: "An OpenRouter API key (sk-or-…); checked with OpenRouter, kept sealed, never answered" }
         model: { type: string, maxLength: 200, description: "An OpenRouter text model slug from tenant_ai.models, such as mistralai/mistral-small-2603. There is no default: AI assist is off until one is picked" }
         monthly_cap_usd: { type: number, description: "US dollars, 0.01 to 100000, at most two decimals; required, so never null" }

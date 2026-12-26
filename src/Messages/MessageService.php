@@ -45,6 +45,9 @@ use Mailkern\Usage\UsageRecorder;
  */
 final class MessageService
 {
+    /** The kind of submission sendBounce makes: the mail server's expiry notice (#1779). */
+    private const string EXPIRY_NOTICE = 'bounce';
+
     public function __construct(
         private readonly Connection $db,
         private readonly Clock $clock,
@@ -156,8 +159,9 @@ final class MessageService
      * spool (#1547, decision B1 of its plan): sent through the tenant of the mailbox that stayed full, on its own SES
      * connection, from MAILER-DAEMON at that mailbox's mail domain, idempotent on the bounce's trace id. It is the
      * system's mail, not the mailbox's: the ledger row names the system (so a bounce of it makes no mailbox report), and
-     * the mailbox's send limits and pause are not asked. The tenant's sending policy, its verified domain and the
-     * suppressions still apply.
+     * the mailbox's send limits and pause are not asked. It is the one message a suspended tenant sends (#1779): it is
+     * marked as an expiry notice, here and nowhere else, and the dispatcher lets the mark through. A deleted tenant
+     * sends none, and the daily limit, the verified domain and the suppressions still apply.
      *
      * @param array<string, mixed> $input from, to, raw
      * @return array{submission_id: string, created: bool, messages: list<Message>}
@@ -165,7 +169,7 @@ final class MessageService
     public function sendBounce(string $tenantPublicId, array $input, string $idempotencyKey): array
     {
         $envelope = array_intersect_key($input, ['from' => true, 'to' => true, 'raw' => true]);
-        return $this->sendRaw(Actor::system(), $tenantPublicId, $envelope, $idempotencyKey, Scope::SMTP_SEND, 'bounce');
+        return $this->sendRaw(Actor::system(), $tenantPublicId, $envelope, $idempotencyKey, Scope::SMTP_SEND, self::EXPIRY_NOTICE);
     }
 
     /**
@@ -174,7 +178,7 @@ final class MessageService
      */
     private function sendRaw(Actor $actor, string $tenantPublicId, array $input, ?string $idempotencyKey, string $scope, string $kind, ?string $spooledAt = null): array
     {
-        $tenant = $this->sendingTenant($actor, $tenantPublicId, $scope);
+        $tenant = $this->sendingTenant($actor, $tenantPublicId, $scope, $kind === self::EXPIRY_NOTICE);
         $key = MessageRules::idempotencyKey($idempotencyKey);
         $clean = MessageRules::forSendMime($input, $this->clock->now());
         $domain = $this->sendingDomain($actor, $tenant, $clean['from']);
@@ -461,7 +465,7 @@ final class MessageService
                     $reasons = $this->suppressions->activeReasons($tenant->id, $toHash);
                     sort($reasons);
                     $state = $reasons === [] ? 'queued' : 'suppressed';
-                    $message = $this->messages->addMessage($tenant->id, $body['id'], $domain->id, $domain->sesConnectionId, $from, $to, $toHash, $this->hasher->domain(Email::domain($to)), $subject, $tags, $state, $reasons === [] ? null : 'suppressed:' . implode(',', $reasons), $scheduledAt, $actor);
+                    $message = $this->messages->addMessage($tenant->id, $body['id'], $domain->id, $domain->sesConnectionId, $from, $to, $toHash, $this->hasher->domain(Email::domain($to)), $subject, $tags, $state, $reasons === [] ? null : 'suppressed:' . implode(',', $reasons), $scheduledAt, $actor, $kind === self::EXPIRY_NOTICE);
                     if ($state === 'queued') {
                         $queued++;
                         $data = $scheduledAt === null ? [] : ['scheduled_at' => Time::api($scheduledAt)];
@@ -520,14 +524,14 @@ final class MessageService
         return ['submission_id' => $body['public_id'], 'created' => false, 'messages' => $this->messages->ofBody($body['id'])];
     }
 
-    /** The tenant in the path, with messages:write, that may send now. */
-    private function sendingTenant(Actor $actor, string $tenantPublicId, string $scope = Scope::MESSAGES_WRITE): Tenant
+    /** The tenant in the path, with messages:write, that may send now; for an expiry notice (#1779) it may be suspended. */
+    private function sendingTenant(Actor $actor, string $tenantPublicId, string $scope = Scope::MESSAGES_WRITE, bool $expiryNotice = false): Tenant
     {
         $tenant = $this->tenant($actor, $tenantPublicId, $scope);
         if ($tenant->isInactive()) {
             throw Failure::conflict('parent_deleted', 'The tenant is deleted. Restore it before sending.');
         }
-        $policy = SendingPolicy::for($tenant);
+        $policy = SendingPolicy::for($tenant, $expiryNotice);
         if (!$policy->allowed) {
             throw Failure::conflict('sending_blocked', 'This tenant may not send right now (' . $policy->reason . ').');
         }

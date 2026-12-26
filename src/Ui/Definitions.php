@@ -407,7 +407,7 @@ final class Definitions
             deleteEffect: 'The mail server stops accepting mail for it and its mailboxes can no longer log in. Their messages stay: you can restore the domain from the Deleted tab.',
             restoreEffect: 'Mail for it is accepted again and its mailboxes log in as before.',
             nameLink: static fn (array $item, array $params): ?string => $item['deleted_at'] === null ? '/tenants/' . rawurlencode($params['tenant'] ?? '') . '/mail-domains/' . rawurlencode((string) $item['id']) : null,
-            intro: 'Domains %s receives mail for. Point a domain\'s MX record at the mail server for mail from outside to arrive, and publish its DKIM records so its mail is signed.',
+            intro: 'Domains %s receives mail for. Point a domain\'s MX record at the mail server for mail from outside to arrive, and publish its SPF and DMARC records. Each domain\'s page lists them.',
             scopes: ['write' => Scope::MAIL_DOMAINS_WRITE, 'delete' => Scope::MAIL_DOMAINS_DELETE],
             rowActions: static fn (array $item, string $at): array => [
                 ['key' => 'check', 'label' => 'Check now', 'modal' => "$at/check", 'danger' => false],

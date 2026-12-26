@@ -115,6 +115,7 @@ final class MailResourcesApiTest extends AppTestCase
         $path = "/v1/tenants/{$tenant->publicId}/mail-domains/{$created->data()['id']}";
         self::assertSame(['mailkern-202612e', 'mailkern-202612r'], array_column($created->data()['dkim'], 'selector'));
         self::assertSame(['pending', 'pending'], array_column($created->data()['dkim'], 'status'));
+        self::assertSame([false, false], array_column($created->data()['dkim'], 'required'), 'optional (#1863)');
         foreach ($created->data()['dkim'] as $record) {
             self::assertArrayNotHasKey('private_key', $record);
             $dns->publish($record['name'], 'TXT', [$record['value']]);
@@ -209,10 +210,7 @@ final class MailResourcesApiTest extends AppTestCase
             ['srv_pop3s', 'SRV', '_pop3s._tcp.mail.example.com', '0 1 995 mail.mailkern.example.', false],
         ], array_map(static fn (array $r): array => [$r['purpose'], $r['type'], $r['name'], $r['value'], $r['required']], $created->data()['records']));
 
-        // Every required record published, the SRV records not: the domain is complete all the same.
-        foreach ($created->data()['dkim'] as $record) {
-            $dns->publish($record['name'], 'TXT', [$record['value']]);
-        }
+        // Every required record published, the SRV and Mailkern's DKIM records (#1863) not: complete all the same.
         $dns->publish('mail.example.com', 'MX', ['10 mx.mailkern.example']);
         $dns->publish('mail.example.com', 'TXT', ['v=spf1 include:amazonses.com -all']);
         $dns->publish('_dmarc.mail.example.com', 'TXT', ['v=DMARC1; p=quarantine']);
@@ -224,7 +222,8 @@ final class MailResourcesApiTest extends AppTestCase
         $this->assertMatchesResponseSchema('mail_domains.check', 200, $checked->data());
         self::assertSame(['mx' => 'found', 'spf' => 'found', 'dmarc' => 'found', 'srv_submissions' => 'missing', 'srv_imaps' => 'found', 'srv_pop3s' => 'mismatch'],
             array_column($checked->data()['records'], 'status', 'purpose'));
-        self::assertSame('complete', $checked->data()['dns_status'], 'the SRV records are optional');
+        self::assertSame('complete', $checked->data()['dns_status'], 'the SRV and the DKIM records are optional');
+        self::assertSame(['missing', 'missing'], array_column($checked->data()['dkim'], 'status'));
         self::assertStringContainsString('not offered', (string) $checked->data()['records'][5]['note']);
         self::assertSame('srv_pop3s', $this->db->value("SELECT purpose FROM mail_domain_records WHERE purpose = 'srv_pop3s'"), 'kept like the others');
 

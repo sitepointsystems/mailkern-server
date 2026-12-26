@@ -388,10 +388,10 @@ jq -n '{domain:"example.com"}' | api POST /v1/tenants/$T/mail-domains | jq '{id,
 Write down its id (`mdm_…`) as `D`. Then list the records to publish:
 
 ```
-api GET /v1/tenants/$T/mail-domains/$D | jq '{dkim: [.dkim[] | {name, value}], records: [.records[] | {type, name, value}]}'
+api GET /v1/tenants/$T/mail-domains/$D | jq '{records: [.records[] | {type, name, value, required}], dkim: [.dkim[] | {name, value, required}]}'
 ```
 
-**The exact values come from this answer**, not from memory. Expect: the MX of `example.com` pointing at the MX host, SPF `v=spf1 include:amazonses.com -all` (outbound mail leaves through SES, so SES is what SPF names), DMARC on `_dmarc.example.com` starting with `p=none`, two DKIM keys (`mailkern-…r` and `mailkern-…e`), and the optional SRV records for mail apps (`_submissions._tcp`, `_imaps._tcp`, `_pop3s._tcp` when POP3 is on, `_caldavs._tcp`, `_carddavs._tcp`) with their `path=/dav/` TXT records. For mail-app set-up from the address alone, also `autoconfig.example.com` and `autodiscover.example.com` as CNAMEs to `app.example.com`; they need their own names on the certificate (`certbot certonly … -d autoconfig.example.com -d autodiscover.example.com`, and the names added to the app's `server_name`).
+**The exact values come from this answer**, not from memory. Expect: the MX of `example.com` pointing at the MX host, SPF `v=spf1 include:amazonses.com -all` (outbound mail leaves through SES, so SES is what SPF names), DMARC on `_dmarc.example.com` starting with `p=none`, two optional DKIM keys (`mailkern-…r` and `mailkern-…e`: for sending without SES, so leave them out; the DKIM that counts is SES's, set up with the sending domain), and the optional SRV records for mail apps (`_submissions._tcp`, `_imaps._tcp`, `_pop3s._tcp` when POP3 is on, `_caldavs._tcp`, `_carddavs._tcp`) with their `path=/dav/` TXT records. For mail-app set-up from the address alone, also `autoconfig.example.com` and `autodiscover.example.com` as CNAMEs to `app.example.com`; they need their own names on the certificate (`certbot certonly … -d autoconfig.example.com -d autodiscover.example.com`, and the names added to the app's `server_name`).
 
 Show me the list as a table, and wait until I say it is published. Then:
 

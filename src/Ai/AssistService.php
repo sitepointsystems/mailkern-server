@@ -20,19 +20,22 @@ use Mailkern\Tenancy\Scope;
 
 /**
  * AI assist (#1466, plan #1433 S2): the one place that calls OpenRouter's chat completions, and the one place that
- * opens a tenant's OpenRouter key. The /v1 API and MCP reach it through AssistController; JMAP (S3) through the
- * internal API. No job, cron, rule, import or push handler calls it (an architecture test checks the callers).
+ * opens an OpenRouter key: the tenant's own, or the platform's for a tenant without one (#1880, AiSource). The /v1 API
+ * and MCP reach it through AssistController; JMAP (S3) through the internal API. No job, cron, rule, import or push handler calls it (an architecture test checks the callers).
  *
  * Before a call, in this order (3.3):
- * 1. the tenant has a key: otherwise ai_not_available (409); for a mailbox (JMAP, #1467) its user has not turned AI off
- *    (ai_not_available) and has read the statement (notice_required, 409), both in MailboxAiService;
+ * 1. the tenant has AI, on its own key or the platform's: otherwise ai_not_available (409); for a mailbox
+ *    (JMAP, #1467) its user has not turned AI off (ai_not_available) and has read the statement (notice_required, 409), both in MailboxAiService;
  * 2. the caller is under 30 actions an hour and 200 a day (per API key, or per mailbox over JMAP): otherwise rate_limit
  *    (429, Retry-After);
  * 3. the text is within the operation's size: otherwise too_large (422 under /text); translate's segments (#1671) are
  *    at most AssistPrompts::MAX_SEGMENTS, and their characters together within translate's size (too_large under
  *    /segments);
  * 4. this month's spend plus the call's worst case (the input at characters ÷ 3 tokens plus max_tokens, at the model's
- *    prices) stays within the cap: otherwise cap_reached (409).
+ *    prices) stays within the cap: otherwise cap_reached (409). On the platform's key there are two caps (#1880): the
+ *    operator's ceiling per tenant, and the cap all tenants on the key share. A cap counts only what was spent on its
+ *    own key. Calls that run at the same moment are each checked before any of them is counted, so a cap can be passed
+ *    by at most what those calls cost.
  * Then one request goes to OpenRouter with the tenant's model, provider.data_collection "deny", provider.zdr when the
  * tenant keeps zero-retention providers only, max_tokens, and no user field. Nothing is retried: a retry costs the
  * tenant money, so the user retries.
@@ -41,8 +44,8 @@ use Mailkern\Tenancy\Scope;
  * transaction as the audit line. The audit line holds the door, the model, the prompt version, the characters in and
  * out, the cost and the outcome: never the text, an address, a subject or a message id. OpenRouter's errors map to
  * the types of 3.3, each with its sentence; a refused key, used-up credits or a model no longer offered marks the
- * tenant's status, which the AI assist page shows. Every failure says its cause in its sentence and in one warning
- * line (#1680): the counter away, the model list away, the model not listed, no answer in time, OpenRouter not
+ * status of the setting whose key it was, the tenant's (its AI assist page shows it) or the platform's.
+ * Every failure says its cause in its sentence and in one warning line (#1680): the counter away, the model list away, the model not listed, no answer in time, OpenRouter not
  * reached, an error of the model's provider, an empty answer, an answer that does not fit.
  *
  * No text goes into a log, Redis, an exception's message or the audit.
@@ -94,14 +97,12 @@ final class AssistService
         }
         $tenantId = $actor->tenantId;
         $tenant = $actor->tenantPublicId;
-        $row = $this->db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$tenantId]);
-        $settings = TenantAiSettings::fromRow($row);
-        if (!$settings->keySet || !is_string($row['key_sealed'] ?? null)) {
-            throw Failure::conflict('ai_not_available','AI assist is not set up for your organisation: an owner can add an OpenRouter key on the AI assist page.');
+        $settings = AiSource::forTenant($this->db, $tenantId);
+        if ($settings->unavailable !== null) {
+            throw Failure::conflict('ai_not_available', $settings->unavailable);
         }
-        if ($settings->model === null) {
-            throw Failure::conflict('ai_not_available', 'AI assist is not set up for your organisation: an owner must pick a model on the AI assist page.');
-        }
+        $platform = $settings->platform;
+        $shared = $platform !== null;
         if ($mailbox) {
             // #1467: the user's own switch and the statement come before anything is counted or sent
             $own = $this->mailboxes->forMailbox((int) $actor->id);
@@ -123,19 +124,30 @@ final class AssistService
         $sizeIn = $segments === null ? $charsIn : mb_strlen(AssistPrompts::segmentsJson($segments));
         $maxTokens = AssistPrompts::maxTokens($operation, $sizeIn);
 
-        $model = $this->model($tenantId, $settings->model, $tenant, $door, $operation);
+        $model = $this->model($tenantId, $settings->model, $tenant, $door, $operation, $shared);
         $worst = self::micro((int) ceil($sizeIn / 3) * $model['prompt_usd_per_million'] + $maxTokens * $model['completion_usd_per_million']);
-        $spent = (int) ($this->db->value('SELECT spent_micro_usd FROM tenant_ai_usage WHERE tenant_id = ? AND month = ?', [$tenantId, $this->month()]) ?? 0);
-        if ($spent + $worst > $settings->capMicroUsd) {
-            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, 'cap_reached');
-            throw Failure::conflict('cap_reached','Your organisation\'s AI budget for this month is used up. It renews on 1 ' . $this->nextMonthName() . '.');
+        // each cap against what its own key spent: the platform's part of the tenant's month, or the rest of it
+        $usage = $this->db->row('SELECT spent_micro_usd, platform_spent_micro_usd FROM tenant_ai_usage WHERE tenant_id = ? AND month = ?', [$tenantId, $this->month()]);
+        $onPlatform = (int) ($usage['platform_spent_micro_usd'] ?? 0);
+        $spent = $shared ? $onPlatform : (int) ($usage['spent_micro_usd'] ?? 0) - $onPlatform;
+        $usedUp = match (true) {
+            $spent + $worst > $settings->tenantCapMicroUsd => 'Your organisation\'s AI budget for this month is used up.',
+            $platform !== null && $platform->spentIn($this->month()) + $worst > (int) $platform->capMicroUsd => 'The AI budget that the organisations on this mail service share is used up for this month.',
+            default => null,
+        };
+        if ($usedUp !== null) {
+            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, 'cap_reached', $shared);
+            throw Failure::conflict('cap_reached', $usedUp . ' It renews on 1 ' . $this->nextMonthName() . '.');
         }
 
+        [$holder, $purpose] = $shared ? [TenantAiService::OPERATOR, TenantAiService::OPERATOR_PURPOSE] : [$tenant, TenantAiService::PURPOSE];
         try {
-            $key = $this->secrets->open(TenantAiService::AREA, $tenant, TenantAiService::PURPOSE, $row['key_sealed']);
+            $key = $this->secrets->open(TenantAiService::AREA, $holder, $purpose, $settings->keySealed);
         } catch (CryptoException) {
-            $this->log->warning('OpenRouter key does not open', ['tenant' => $tenant]);
-            throw Failure::conflict('ai_not_available','Your organisation\'s OpenRouter key cannot be used: an owner can set it again on the AI assist page.');
+            $this->log->warning('OpenRouter key does not open', ['tenant' => $holder]);
+            throw Failure::conflict('ai_not_available', $shared
+                ? 'The OpenRouter key of this mail service cannot be used: its operator can set it again.'
+                : 'Your organisation\'s OpenRouter key cannot be used: an owner can set it again on the AI assist page.');
         }
         $provider = ['data_collection' => 'deny'];
         if ($settings->zeroRetention) {
@@ -157,15 +169,15 @@ final class AssistService
             $timedOut = $e->getCode() === self::CURL_TIMEOUT;
         }
         unset($key, $request);
-        $failed = $this->failure($answer, $settings->model, $timedOut);
+        $failed = $this->failure($answer, $settings->model, $timedOut, $shared);
         if ($failed !== null) {
             [$failure, $cause] = $failed;
             $marks = ['provider_key' => TenantAiSettings::ERROR_KEY, 'provider_credits' => TenantAiSettings::ERROR_CREDITS, 'model_unavailable' => TenantAiSettings::ERROR_MODEL];
             if (isset($marks[$failure->errorCode])) {
-                $this->mark($tenantId, $marks[$failure->errorCode]);
+                $this->mark($tenantId, $marks[$failure->errorCode], $shared);
             }
             $this->logFailure($tenant, $door, $operation, $settings->model, $failure, $cause, $answer['status'] ?? null);
-            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, $failure->errorCode);
+            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, $failure->errorCode, $shared);
             throw $failure;
         }
         /** @var array{status: int, body: array<string, mixed>, retry_after: ?int} $answer */
@@ -177,21 +189,27 @@ final class AssistService
             // a list of another length, or not a list of strings, is not an answer: as an empty one, and not asked again
             $result = AssistPrompts::segmentsAnswer($content, count($segments));
             if ($result === null) {
-                $failure = self::unavailable("The model {$settings->model} answered, but not with the pieces of text it was given, so the answer cannot be used. Try again. If it keeps happening, an admin can pick another model on the AI assist page.");
+                $failure = self::unavailable("The model {$settings->model} answered, but not with the pieces of text it was given, so the answer cannot be used. " . self::again($shared));
                 $this->logFailure($tenant, $door, $operation, $settings->model, $failure, 'unusable_reply', 200);
-                $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, 'provider_unavailable');
+                $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, 0, 0, 'provider_unavailable', $shared);
                 throw $failure;
             }
             $charsOut = array_sum(array_map(mb_strlen(...), $result['segments']));
         }
         $cost = $this->cost($answer['body']['usage'] ?? null, $model);
-        $this->db->transaction(function () use ($actor, $tenantId, $tenant, $door, $operation, $settings, $charsIn, $charsOut, $cost): void {
+        $this->db->transaction(function () use ($actor, $tenantId, $tenant, $door, $operation, $settings, $shared, $charsIn, $charsOut, $cost): void {
+            $month = $this->month();
             $this->db->execute(
-                'INSERT INTO tenant_ai_usage (tenant_id, month, spent_micro_usd, actions) VALUES (?, ?, ?, 1)'
-                . ' ON DUPLICATE KEY UPDATE spent_micro_usd = spent_micro_usd + VALUES(spent_micro_usd), actions = actions + 1',
-                [$tenantId, $this->month(), $cost],
+                'INSERT INTO tenant_ai_usage (tenant_id, month, spent_micro_usd, actions, platform_spent_micro_usd, platform_actions) VALUES (?, ?, ?, 1, ?, ?)'
+                . ' ON DUPLICATE KEY UPDATE spent_micro_usd = spent_micro_usd + VALUES(spent_micro_usd), actions = actions + 1,'
+                . ' platform_spent_micro_usd = platform_spent_micro_usd + VALUES(platform_spent_micro_usd), platform_actions = platform_actions + VALUES(platform_actions)',
+                [$tenantId, $month, $cost, $shared ? $cost : 0, $shared ? 1 : 0],
             );
-            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, $charsOut, $cost, 'ok');
+            if ($shared) {
+                // assignments run left to right: the spend is set while spent_month is still the month it was counted for
+                $this->db->execute('UPDATE platform_ai_settings SET spent_micro_usd = IF(spent_month = ?, spent_micro_usd, 0) + ?, spent_month = ? WHERE id = 1', [$month, $cost, $month]);
+            }
+            $this->record($actor, $tenantId, $tenant, $door, $operation, $settings->model, $charsIn, $charsOut, $cost, 'ok', $shared);
         });
         return ['object' => 'ai_result', 'operation' => $operation, 'model' => $settings->model] + $result + [
             'chars_in' => $charsIn,
@@ -323,7 +341,7 @@ final class AssistService
      *
      * @return array{id: string, prompt_usd_per_million: float, completion_usd_per_million: float}
      */
-    private function model(int $tenantId, string $slug, string $tenant, string $door, string $operation): array
+    private function model(int $tenantId, string $slug, string $tenant, string $door, string $operation, bool $shared): array
     {
         try {
             $model = $this->models->find($slug);
@@ -333,8 +351,8 @@ final class AssistService
             throw $failure;
         }
         if ($model === null) {
-            $this->mark($tenantId, TenantAiSettings::ERROR_MODEL);
-            $failure = self::modelGone($slug);
+            $this->mark($tenantId, TenantAiSettings::ERROR_MODEL, $shared);
+            $failure = self::modelGone($slug, $shared);
             $this->logFailure($tenant, $door, $operation, $slug, $failure, 'model_not_listed', null);
             throw $failure;
         }
@@ -345,20 +363,23 @@ final class AssistService
      * OpenRouter's answer as one of 3.3's errors with the cause the log names (#1680), or null when it is a usable
      * answer. provider_unavailable stays the type of every cause a tenant cannot fix in the settings, but its sentence
      * says which it was: no answer in time, OpenRouter not reached, an error of the model's provider, an empty answer.
+     * On the platform's key ($shared, #1880) the sentences name its operator: no one in the tenant can fix it.
      *
      * @param array{status: int, body: array<string, mixed>, retry_after: ?int}|null $answer
      * @return array{0: Failure, 1: string}|null
      */
-    private function failure(?array $answer, string $model, bool $timedOut): ?array
+    private function failure(?array $answer, string $model, bool $timedOut, bool $shared): ?array
     {
-        $timeout = [self::unavailable("The model $model did not answer in time. Try again. If it keeps happening, an admin can pick another model on the AI assist page."), 'timeout'];
+        $who = self::who($shared);
+        $whose = $shared ? 'this mail service\'s' : 'your organisation\'s';
+        $timeout = [self::unavailable("The model $model did not answer in time. " . self::again($shared)), 'timeout'];
         if ($answer === null) {
             return $timedOut ? $timeout : [self::unavailable('OpenRouter could not be reached, so nothing was done. Try again in a few minutes.'), 'unreachable'];
         }
         $status = $answer['status'];
         $body = $answer['body'];
         $message = is_string($body['error']['message'] ?? null) ? $body['error']['message'] : '';
-        $empty = [self::unavailable("The model $model sent back an empty answer. Try again. If it keeps happening, an admin can pick another model on the AI assist page."), 'empty_reply'];
+        $empty = [self::unavailable("The model $model sent back an empty answer. " . self::again($shared)), 'empty_reply'];
         if ($status === 200 && !isset($body['error']) && !isset($body['choices'][0]['error'])) {
             $content = $body['choices'][0]['message']['content'] ?? null;
             return is_string($content) && trim($content) !== '' ? null : $empty;
@@ -376,17 +397,17 @@ final class AssistService
         // OpenRouter's words when no provider of the model passes the account's or the request's privacy rules
         $privacy = $message !== '' && preg_match('/data policy|allowed providers|zero data retention|\bzdr\b/i', $message) === 1;
         $namesModel = $message !== '' && (str_contains($message, $model) || preg_match('/\bmodel\b/i', $message) === 1);
-        $noProvider = Failure::unavailable('no_provider', "No provider of $model meets your organisation's privacy setting. An admin can pick another model.");
-        $providerError = [self::unavailable("The provider of the model $model answered with an error (" . ($inside ? 'inside OpenRouter\'s answer, ' : '') . "status $status). Try again. If it keeps happening, an admin can pick another model on the AI assist page."), 'provider_error'];
+        $noProvider = Failure::unavailable('no_provider', "No provider of $model meets $whose privacy setting. $who can pick another model.");
+        $providerError = [self::unavailable("The provider of the model $model answered with an error (" . ($inside ? 'inside OpenRouter\'s answer, ' : '') . "status $status). " . self::again($shared)), 'provider_error'];
         return match (true) {
-            $status === 402 => [Failure::unavailable('provider_credits', 'Your organisation\'s OpenRouter credits are used up. An admin can add credits at OpenRouter.'), 'credits'],
-            $status === 401 => [Failure::unavailable('provider_key', 'OpenRouter refused your organisation\'s key. An admin can replace it in the settings.'), 'key_refused'],
-            $status === 403 => [Failure::unavailable('provider_refused', 'OpenRouter refused this request (a limit or a rule on your organisation\'s account).'), 'refused'],
+            $status === 402 => [Failure::unavailable('provider_credits', ucfirst($whose) . " OpenRouter credits are used up. $who can add credits at OpenRouter."), 'credits'],
+            $status === 401 => [Failure::unavailable('provider_key', "OpenRouter refused $whose key. $who can replace it in the settings."), 'key_refused'],
+            $status === 403 => [Failure::unavailable('provider_refused', "OpenRouter refused this request (a limit or a rule on $whose account)."), 'refused'],
             $status === 429 => [Failure::tooManyRequests('The AI service is busy. Try again in a minute.', $answer['retry_after'] ?? 60, 'rate_limit'), 'busy'],
             $status === 408 || $status === 504 => $timeout,
             $status === 503 || (($status === 404 || $status === 400) && $privacy) => [$noProvider, 'no_provider'],
             // a 404 of the chat address is a model OpenRouter no longer routes, whatever its words
-            $status === 404 || ($status === 400 && $namesModel) => [self::modelGone($model), 'model_unavailable'],
+            $status === 404 || ($status === 400 && $namesModel) => [self::modelGone($model, $shared), 'model_unavailable'],
             default => $providerError,
         };
     }
@@ -416,9 +437,20 @@ final class AssistService
         ], static fn (mixed $v): bool => $v !== null));
     }
 
-    private static function modelGone(string $model): Failure
+    private static function modelGone(string $model, bool $shared): Failure
     {
-        return Failure::unavailable('model_unavailable', "The model $model is no longer offered. An admin can pick another.");
+        return Failure::unavailable('model_unavailable', "The model $model is no longer offered. " . self::who($shared) . ' can pick another.');
+    }
+
+    /** Who can change the setting a call ran on: an admin of the tenant, or on the platform's key its operator (#1880). */
+    private static function who(bool $shared): string
+    {
+        return $shared ? 'The operator of this mail service' : 'An admin';
+    }
+
+    private static function again(bool $shared): string
+    {
+        return 'Try again. If it keeps happening, ' . lcfirst(self::who($shared)) . ' can pick another model' . ($shared ? '.' : ' on the AI assist page.');
     }
 
     /**
@@ -446,12 +478,17 @@ final class AssistService
         return (int) ceil($tokensTimesUsdPerMillion);
     }
 
-    private function mark(int $tenantId, string $error): void
+    /** The error on the status of the setting whose key it was. */
+    private function mark(int $tenantId, string $error, bool $shared): void
     {
+        if ($shared) {
+            $this->db->execute('UPDATE platform_ai_settings SET last_error = ?, last_error_at = ? WHERE id = 1', [$error, $this->db->now()]);
+            return;
+        }
         $this->db->execute('UPDATE tenant_ai_settings SET last_error = ?, last_error_at = ? WHERE tenant_id = ?', [$error, $this->db->now(), $tenantId]);
     }
 
-    private function record(Actor $actor, int $tenantId, string $tenant, string $door, string $operation, string $model, int $charsIn, int $charsOut, int $costMicro, string $outcome): void
+    private function record(Actor $actor, int $tenantId, string $tenant, string $door, string $operation, string $model, int $charsIn, int $charsOut, int $costMicro, string $outcome, bool $shared): void
     {
         $this->audit->record($actor, $tenantId, 'ai.' . $operation, 'tenant', $tenant, [
             'door' => $door,
@@ -461,7 +498,7 @@ final class AssistService
             'chars_out' => $charsOut,
             'cost_micro_usd' => $costMicro,
             'outcome' => $outcome,
-        ]);
+        ] + ($shared ? ['key' => 'platform'] : []));
     }
 
     private function month(): string

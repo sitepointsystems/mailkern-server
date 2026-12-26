@@ -124,8 +124,9 @@ final class MessageRepository extends ResourceRepository
     /**
      * One recipient of a submission; the address is sealed to the new row's public id in the same transaction. $toHash
      * and $toDomainHash are the keyed hashes of the canonical address and of its domain (#872), for the search.
+     * $expiryNotice marks the mail server's expiry notice (#1779).
      */
-    public function addMessage(int $tenantId, int $bodyId, ?int $domainId, ?int $connectionId, string $from, string $to, string $toHash, string $toDomainHash, string $subject, array $tags, string $state, ?string $reason, ?string $scheduledAt, Actor $actor): Message
+    public function addMessage(int $tenantId, int $bodyId, ?int $domainId, ?int $connectionId, string $from, string $to, string $toHash, string $toDomainHash, string $subject, array $tags, string $state, ?string $reason, ?string $scheduledAt, Actor $actor, bool $expiryNotice = false): Message
     {
         $created = $this->create([
             'body_id' => $bodyId,
@@ -137,6 +138,7 @@ final class MessageRepository extends ResourceRepository
             'to_domain_hash' => $toDomainHash,
             'subject' => mb_substr($subject, 0, 998),
             'tags' => $tags === [] ? null : Json::encode($tags),
+            'expiry_notice' => $expiryNotice ? 1 : 0,
             'state' => $state,
             'reason' => $reason,
             'scheduled_at' => $scheduledAt,

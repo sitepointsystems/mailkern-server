@@ -191,6 +191,10 @@ final class UiRoutes
         foreach ($tenantAi->routes() as [$method, $path, $handler]) {
             $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $tenantAi->$handler(...)));
         }
+        $platformAi = new PlatformAiPages($this->pages);
+        foreach ($platformAi->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $platformAi->$handler(...)));
+        }
         $quarantine = new QuarantinePages($this->pages);
         foreach ($quarantine->routes() as [$method, $path, $handler]) {
             $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $quarantine->$handler(...)));

@@ -16,7 +16,8 @@ use Mailkern\Kernel\Time;
  *
  * There is no default model (#1679): a model picked for the tenant can stop answering, and then every AI action fails.
  * The tenant picks one itself; until it has, the row's model is '' (the column is NOT NULL) and $model is null here.
- * AI assist is on for the tenant's mailboxes only with a key kept and a model picked (on()); no key means no AI.
+ * The tenant's own key serves its mailboxes only with a model picked. Without a key of its own the tenant runs on
+ * the platform's, when the operator set one (#1880, AiSource).
  */
 final readonly class TenantAiSettings
 {
@@ -47,6 +48,8 @@ final readonly class TenantAiSettings
         public int $version = 0,
         public ?string $updatedAt = null,
         public ?string $updatedBy = null,
+        /** the tenant's switch (#1880): off means no AI for it, on its own key or the platform's */
+        public bool $enabled = true,
     ) {
     }
 
@@ -72,18 +75,22 @@ final readonly class TenantAiSettings
             version: (int) $row['version'],
             updatedAt: (string) $row['updated_at'],
             updatedBy: (string) $row['updated_by_label'],
+            enabled: (bool) $row['enabled'],
         );
     }
 
-    /** Whether AI assist is on for the tenant's mailboxes: a key kept and a model picked (#1679). */
-    public function on(): bool
+    /** The page's statement for a tenant on the platform's key (#1884): the operator chose the model and pays. */
+    public static function platformStatement(string $provider, bool $zeroRetention): string
     {
-        return $this->keySet && $this->model !== null;
+        return 'When someone in your organisation uses AI assist, Mailkern sends the text they selected or the message they opened, with their instruction, to OpenRouter (USA), which passes it to the model\'s provider (' . $provider . ') to produce the answer. '
+            . 'Nothing is sent in the background. ' . ($zeroRetention ? 'The operator of this mail service lets only providers that keep nothing answer, so the provider does not store it. ' : '')
+            . 'OpenRouter logs the time, the model and the size, not the text. Mailkern stores no text: only who used which action, when, and how many characters. '
+            . 'The operator of this mail service chose the model and pays for each use. OpenRouter\'s terms and privacy policy apply.';
     }
 
     /**
-     * The plain statement of what is sent where (plan 3.2), for the page and, from S3, each user. $provider is the
-     * chosen model's maker.
+     * The plain statement of what is sent where (plan 3.2), for the page of a tenant with, or still without, a key of its
+     * own. $provider is the chosen model's maker.
      */
     public static function statement(string $provider): string
     {
@@ -94,13 +101,15 @@ final readonly class TenantAiSettings
 
     /**
      * The same statement as each mailbox user reads it before the first use (#1467, plan 3.4 and decision 12), in the
-     * JMAP capability: what is sent where when they press an AI button, and that they can turn it off.
+     * JMAP capability: what is sent where when they press an AI button, and that they can turn it off. On the platform's
+     * key ($platform, #1880) its operator, not the organisation, chose the providers and the model, and pays.
      */
-    public static function userStatement(string $provider, bool $zeroRetention): string
+    public static function userStatement(string $provider, bool $zeroRetention, bool $platform = false): string
     {
+        $who = $platform ? 'The operator of this mail service' : 'Your organisation';
         return 'When you use AI assist, Mailkern sends the text you selected or the message you opened, with your instruction, to OpenRouter (USA), which passes it to the model\'s provider (' . $provider . ') to produce the answer. '
-            . ($zeroRetention ? 'Your organisation lets only providers that keep nothing answer, so the provider does not store it. ' : '')
-            . 'Nothing is sent in the background, and nothing is sent before you press a button. Your organisation chose the model and pays for each use. Mailkern stores no text: only that you used an action, when, and how many characters. '
+            . ($zeroRetention ? $who . ' lets only providers that keep nothing answer, so the provider does not store it. ' : '')
+            . 'Nothing is sent in the background, and nothing is sent before you press a button. ' . $who . ' chose the model and pays for each use. Mailkern stores no text: only that you used an action, when, and how many characters. '
             . 'Each answer may contain errors, and nothing is changed until you choose Replace or Use this. You can turn AI assist off for yourself under Settings, AI assist.';
     }
 
@@ -111,15 +120,18 @@ final readonly class TenantAiSettings
 
     /**
      * What the API answers. The key is only "set" or not, with when and by whom: never its value or a part of it.
-     * $usage is this month's row of tenant_ai_usage; $keyCheck what OpenRouter said of a key checked in this very call.
+     * $usage is this month's use, the tenant's own key apart from the platform's, since each cap counts its own key's
+     * spend; $platform the operator's setting, of which the answer says only what concerns the tenant; $keyCheck what OpenRouter said of a key checked in this very call.
      *
-     * @param array{spent_micro_usd: int, actions: int} $usage
+     * @param array{spent_micro_usd: int, actions: int, platform_spent_micro_usd: int, platform_actions: int} $usage
      * @param array{limit_usd: ?float, limit_remaining_usd: ?float, limit_reset: ?string}|null $keyCheck
      * @return array<string, mixed>
      */
-    public function toApi(string $tenantPublicId, \DateTimeImmutable $now, array $usage, ?array $keyCheck = null): array
+    public function toApi(string $tenantPublicId, \DateTimeImmutable $now, array $usage, PlatformAiSettings $platform, ?array $keyCheck = null): array
     {
         $utc = $now->setTimezone(new \DateTimeZone('UTC'));
+        $by = AiSource::providedBy($this, $platform);
+        $active = $platform->active();
         return [
             'object' => 'tenant_ai',
             'tenant_id' => $tenantPublicId,
@@ -129,7 +141,9 @@ final readonly class TenantAiSettings
                 'set_by' => $this->keySetBy,
             ],
             'key_check' => $keyCheck,
-            'on' => $this->on(),
+            'enabled' => $this->enabled,
+            'on' => $by !== null,
+            'provided_by' => $by,
             'model' => $this->model,
             'provider' => $this->model === null ? null : OpenRouterModels::author($this->model),
             'monthly_cap_usd' => self::usd($this->capMicroUsd),
@@ -140,6 +154,16 @@ final readonly class TenantAiSettings
                 'spent_usd' => self::usd($usage['spent_micro_usd']),
                 'actions' => $usage['actions'],
                 'renews_on' => $utc->modify('first day of next month')->format('Y-m-d'),
+            ],
+            'platform' => [
+                'available' => $active,
+                'model' => $active ? $platform->model : null,
+                'provider' => $active ? OpenRouterModels::author((string) $platform->model) : null,
+                'monthly_cap_usd' => $active ? self::usd($platform->tenantCapMicroUsd) : null,
+                'zero_retention' => $active ? $platform->zeroRetention : null,
+                'region' => $active ? $platform->region : null,
+                'spent_usd' => self::usd($usage['platform_spent_micro_usd']),
+                'actions' => $usage['platform_actions'],
             ],
             'status' => [
                 'last_error' => $this->lastError,

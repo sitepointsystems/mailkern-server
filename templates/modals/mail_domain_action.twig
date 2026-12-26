@@ -6,7 +6,7 @@
     <div class="mt-4 flex justify-end"><button type="button" class="btn-secondary" data-modal-close>Close</button></div>
   {% elseif kind == 'rotate' %}
     <h2>Rotate the DKIM keys of "{{ name }}"?</h2>
-    <p class="muted mt-2">Mailkern makes a new RSA and Ed25519 key with new selectors. Publish their two TXT records and check: the mail server switches to them once they are found. The current keys keep signing until then and are removed after seven days, when their records can go too.</p>
+    <p class="muted mt-2">Mailkern makes a new RSA and Ed25519 key with new selectors. Their two TXT records are optional: the keys are for sending without SES, and mail works without them. The current keys are removed after seven days, when their records can go too.</p>
     <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
       <button type="button" class="btn-secondary" data-modal-close>Cancel</button>
@@ -49,7 +49,7 @@
     </form>
   {% else %}
     <h2>Check "{{ name }}" now?</h2>
-    <p class="muted mt-2">Mailkern looks up the domain's DKIM, SPF, DMARC and MX records in DNS. Nothing is sent and nothing changes at your DNS host. It also checks them on its own: every 10 minutes while something is missing, and hourly once all are found.</p>
+    <p class="muted mt-2">Mailkern looks up the domain's MX, SPF and DMARC records in DNS, and the optional ones. Nothing is sent and nothing changes at your DNS host. It also checks them on its own: every 10 minutes while one that mail needs is missing, and hourly otherwise.</p>
     <form method="post" action="{{ action }}" class="mt-4 flex justify-end gap-2">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
       <button type="button" class="btn-secondary" data-modal-close>Cancel</button>

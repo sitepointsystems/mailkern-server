@@ -3,3 +3,6 @@
 services:
   clamav:
     network_mode: none
+    # #2083: bin/test's end time, as in compose.local.yml.
+    labels:
+      nexus.test.until: ${MAILKERN_TEST_UNTIL:-}

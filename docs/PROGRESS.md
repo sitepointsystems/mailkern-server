@@ -2,7 +2,36 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-25
+
+**A signed-out session is gone at once** (this pull request, work item #2033; [MAILSERVER.md](MAILSERVER.md), M4, "The owner's list").
+- **The fault:** when an app or browser made another request during its sign-out, the session could stay usable for up to a minute. Seen in the Mac app, which showed the Inbox again after signing out.
+- **Now:** logout, "Sign out" in the list of signed-in devices, and a password change take effect in `mk-mail` at once, whatever else is under way. An app's cookie is not renewed while its session is being signed out.
+- **No migration, no new setting, nothing to change in the apps.**
+
+## Status, 2026-12-24
+
+**Mailkern's own DKIM records are optional on a mail domain** (this pull request, work item #1863; [MAILSERVER.md](MAILSERVER.md), "DKIM signing").
+- **The fault:** a domain that was set up correctly stayed "Incomplete" until two DKIM records were published that no mail uses. Mail goes out through SES, which signs with its own key.
+- **Now:** MX (where it is shown), SPF and DMARC decide. The two records stay on the domain's page, marked optional, and the API gives them `required: false`. The message after a check says where the DKIM that counts is: "DKIM in SES", under Sending domains.
+- **Connect your DNS** no longer adds the two records (the owner's choice).
+- **Domains that are incomplete only for this** become complete at their next automatic check, within about 10 minutes of the deploy.
+- **No migration, no new setting. Deploy in either order.**
+
 ## Status, 2026-12-23
+
+**AI assist on one key of the platform, the second half: the pages and the API** (this pull request, work item #1884, slice S2 of the plan #1880; [AI-ASSIST.md](AI-ASSIST.md), "The platform's key").
+- **For the platform operator:** a new page, AI assist, in the platform menu, and `platform_ai.*` in the API: the switch, the key (never shown again), the model, the shared cap, the ceiling per tenant, and who spent what this month.
+- **For a tenant:** its AI assist page says when the platform provides AI assist, and has a button that turns AI assist off for everyone in it. Its spend on its own key and on the platform's are shown apart.
+- **For users:** whoever accepted the statement under the tenant's own key reads it again once the tenant is on the platform's key.
+- **It starts only when the operator sets it up:** a key, a model and a shared cap, and the switch on. From then on every tenant without a key of its own has AI assist.
+- **No migration, no new setting.**
+
+**AI assist on one key of the platform, the first half** (this pull request, work item #1880, slice S1 of its plan; [AI-ASSIST.md](AI-ASSIST.md), "The platform's key").
+- **What it will do:** a tenant without an OpenRouter key of its own gets AI assist on the platform operator's key. A tenant's own key always wins, and a tenant can switch AI assist off.
+- **Built:** the setting and its sealed key, which key a call runs on, the shared monthly cap and the ceiling per tenant ($10 to start). The shared cap has no default: until the operator sets it, the key serves no one.
+- **Nothing changes yet for anyone:** the operator's page and API and the tenant's switch on its page are slice S2.
+- **Migration 0071** adds one table and three columns, with a rollback. **No new setting. Deploy in either order.**
 
 **A linked account on this installation's own mail server can be tested and used** (this pull request, work item #1875; [MAILSERVER.md](MAILSERVER.md), "Mailkern as a provider").
 - **The fault:** in production `mk-mail` could not reach its own public address from inside its container, so adding a Mailkern mailbox as a linked account ended with "The mail server could not be asked to test the account".

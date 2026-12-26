@@ -1,0 +1,101 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# AI assist of the platform (#1884): the operator's OpenRouter key (never shown back), which every tenant without a key of its own runs on, with its switch, model, shared cap, ceiling per tenant, privacy and region, and the month's spend by tenant. Platform operators only (platform_ai.*). #}
+{% block content %}
+  {{ ui.page_header('AI assist', 'One OpenRouter key for every tenant without a key of its own. The platform pays for what they use, up to the caps below.', null, null) }}
+
+  <section class="card mb-6" aria-labelledby="h-platform-ai" data-platform-ai data-active="{{ settings.active ? 'yes' : 'no' }}">
+    <div class="card-body">
+      <h2 id="h-platform-ai" class="mb-1">The platform's key</h2>
+      <p class="muted mb-4 text-sm" data-ai-state>
+        {% if settings.active %}
+          On. {{ settings.tenants_on_key }} {{ settings.tenants_on_key == 1 ? 'tenant has' : 'tenants have' }} AI assist on this key.
+        {% elseif settings.enabled %}
+          Switched on, but it serves no one yet: it needs {{ [settings.key.set ? null : 'the OpenRouter key', settings.model is null ? 'a model' : null, settings.monthly_cap_usd is null ? 'a shared monthly cap' : null]|filter(v => v is not null)|join(', ', ' and ') }}.
+        {% else %}
+          Off. A tenant needs an OpenRouter key of its own to have AI assist.
+        {% endif %}
+      </p>
+
+      <div class="alert-info mb-4 text-sm" data-platform-notice>
+        <p>While this is on, every tenant without a key of its own has AI assist, without doing anything. A tenant's own key always wins, and its owners can switch AI assist off. Each user reads what is sent where before the first use, and can turn it off for themselves.</p>
+        <p class="mt-2">The text a user selected or the message they opened goes, with their instruction, to OpenRouter (USA) and from there to the model's provider. Nothing is sent in the background, and Mailkern stores no text. <a class="underline" href="https://openrouter.ai/terms" target="_blank" rel="noopener noreferrer">OpenRouter's terms</a> · <a class="underline" href="https://openrouter.ai/privacy" target="_blank" rel="noopener noreferrer">OpenRouter's privacy policy</a></p>
+      </div>
+
+      {% if errors[''] is defined %}<p class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</p>{% endif %}
+
+      <dl class="mb-4 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-ai-status>
+        <div><dt class="muted">Key</dt><dd data-key-state>{% if settings.key.set %}A key is set, since {{ settings.key.set_at|when }}{% if settings.key.set_by %}, by {{ settings.key.set_by }}{% endif %}.{% else %}No key is set.{% endif %}</dd></div>
+        <div><dt class="muted">This month, all tenants together</dt><dd data-spent>{{ spent }}{% if cap is not null %} of {{ cap }}{% endif %}. The caps start again on {{ renews }}.</dd></div>
+        <div><dt class="muted">Tenants without a key of their own</dt><dd data-tenants-on-key>{{ settings.tenants_on_key }}</dd></div>
+        {% if settings.status.last_error %}<div><dt class="muted">Needs you</dt><dd data-last-error="{{ settings.status.last_error }}">{{ {'providerKey': 'OpenRouter refused the key on ' ~ settings.status.last_error_at|when ~ '. Replace it below.', 'providerCredits': 'The OpenRouter credits were used up on ' ~ settings.status.last_error_at|when ~ '. Add credits at OpenRouter.', 'modelUnavailable': 'The model ' ~ settings.model ~ ' was no longer offered on ' ~ settings.status.last_error_at|when ~ '. Pick another.'}[settings.status.last_error] }}</dd></div>{% endif %}
+      </dl>
+
+      <form method="post" action="{{ base }}" novalidate data-ai-form>
+        <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+        <input type="hidden" name="_version" value="{{ version }}">
+        <div class="field" data-field="enabled">
+          <label class="flex items-center gap-2 font-normal"><input type="checkbox" name="enabled" value="1" {{ form.enabled ? 'checked' : '' }} aria-describedby="h-enabled"> Serve the tenants without a key of their own</label>
+          <p class="muted mt-1 text-xs" id="h-enabled">Off, those tenants have no AI assist. Tenants with their own key notice nothing.</p>
+          <p class="field-error" data-error-for="enabled" {{ errors.enabled is defined ? '' : 'hidden' }}>{{ errors.enabled ?? '' }}</p>
+        </div>
+        <div class="field" data-field="key">
+          <label for="f-key">{{ settings.key.set ? 'Replace the OpenRouter key' : 'OpenRouter key' }}</label>
+          <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="sk-or-…" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
+          <p class="muted mt-1 text-xs" id="h-key">From the <a class="underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter account</a> the platform pays for. It is checked with OpenRouter (free) and kept sealed; it is never shown again. Set a limit on the key at OpenRouter too, as a second guard. {% if settings.key.set %}Leave it empty to keep the key you have.{% endif %}</p>
+          <p class="field-error" id="e-key" data-error-for="key" {{ errors.key is defined ? '' : 'hidden' }}>{{ errors.key ?? '' }}</p>
+        </div>
+        {{ include('tenant_ai/_model.twig') }}
+        <div class="field" data-field="monthly_cap_usd">
+          <label for="f-cap">Shared monthly cap in US dollars, for all tenants on the key together</label>
+          <input id="f-cap" name="monthly_cap_usd" type="text" inputmode="decimal" maxlength="12" autocomplete="off" value="{{ form.monthly_cap_usd }}" aria-describedby="h-cap{{ errors.monthly_cap_usd is defined ? ' e-cap' : '' }}"{% if errors.monthly_cap_usd is defined %} aria-invalid="true"{% endif %}>
+          <p class="muted mt-1 text-xs" id="h-cap">The most the platform pays in a calendar month (UTC), as OpenRouter bills it. It is required. When it is reached, AI assist stops for every tenant on the key until the 1st.</p>
+          <p class="field-error" id="e-cap" data-error-for="monthly_cap_usd" {{ errors.monthly_cap_usd is defined ? '' : 'hidden' }}>{{ errors.monthly_cap_usd ?? '' }}</p>
+        </div>
+        <div class="field" data-field="tenant_monthly_cap_usd">
+          <label for="f-tcap">Monthly ceiling per tenant in US dollars</label>
+          <input id="f-tcap" name="tenant_monthly_cap_usd" type="text" inputmode="decimal" maxlength="12" autocomplete="off" value="{{ form.tenant_monthly_cap_usd }}" aria-describedby="h-tcap{{ errors.tenant_monthly_cap_usd is defined ? ' e-tcap' : '' }}"{% if errors.tenant_monthly_cap_usd is defined %} aria-invalid="true"{% endif %}>
+          <p class="muted mt-1 text-xs" id="h-tcap">The most one tenant may spend of the shared cap, so that none uses it all. Each tenant sees this amount on its AI assist page.</p>
+          <p class="field-error" id="e-tcap" data-error-for="tenant_monthly_cap_usd" {{ errors.tenant_monthly_cap_usd is defined ? '' : 'hidden' }}>{{ errors.tenant_monthly_cap_usd ?? '' }}</p>
+        </div>
+        <div class="field" data-field="zero_retention">
+          <label class="flex items-center gap-2 font-normal"><input type="checkbox" name="zero_retention" value="1" {{ form.zero_retention ? 'checked' : '' }} aria-describedby="h-zdr"> Zero-retention providers only</label>
+          <p class="muted mt-1 text-xs" id="h-zdr">The text goes only to providers that keep nothing of it. Some models then have no provider: pick another model, or turn this off. Providers that may store or train on data are refused either way.</p>
+          <p class="field-error" data-error-for="zero_retention" {{ errors.zero_retention is defined ? '' : 'hidden' }}>{{ errors.zero_retention ?? '' }}</p>
+        </div>
+        <fieldset class="field" data-field="region">
+          <legend>Region</legend>
+          <label class="flex items-center gap-2 font-normal"><input type="radio" name="region" value="global" {{ form.region == 'eu' ? '' : 'checked' }}> Global (openrouter.ai)</label>
+          <label class="mt-1 flex items-center gap-2 font-normal"><input type="radio" name="region" value="eu" {{ form.region == 'eu' ? 'checked' : '' }} aria-describedby="h-region"> Europe (eu.openrouter.ai)</label>
+          <p class="muted mt-1 text-xs" id="h-region">Europe needs OpenRouter's Business plan; without it every use fails.</p>
+          <p class="field-error" data-error-for="region" {{ errors.region is defined ? '' : 'hidden' }}>{{ errors.region ?? '' }}</p>
+        </fieldset>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn-primary" data-save>Save</button>
+        </div>
+      </form>
+      {% if settings.key.set %}
+        <form method="post" action="{{ base }}/key-remove" class="mt-3" data-key-remove-form>
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+          <button class="btn-ghost" data-key-remove>Remove the key</button>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card mb-6" aria-labelledby="h-split" data-split>
+    <div class="card-body">
+      <h2 id="h-split" class="mb-1">This month by tenant</h2>
+      {% if split is empty %}
+        <p class="muted text-sm">No tenant has used the platform's key this month.</p>
+      {% else %}
+        <p class="muted mb-4 text-sm">What each tenant spent on the platform's key, the largest first{{ split|length == 100 ? ' (the first 100)' : '' }}. The spend of an erased tenant is in the total above only.</p>
+        <ul class="text-sm">
+          {% for t in split %}<li class="flex justify-between gap-4 py-1" data-split-tenant="{{ t.tenant_id }}"><a class="underline" href="/tenants/{{ t.tenant_id }}/ai-assist">{{ t.name }}</a><span>{{ t.spent }}, {{ t.actions }} {{ t.actions == 1 ? 'action' : 'actions' }}</span></li>{% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

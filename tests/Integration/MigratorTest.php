@@ -265,6 +265,25 @@ final class MigratorTest extends TestCase
         self::assertSame('YES', (string) $this->db->value("SELECT is_nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_imports' AND column_name = 'source_mailbox'", [self::DATABASE]));
     }
 
+    /** #1880: 0071 adds the platform's AI setting (off, no shared cap), the tenant's switch (on) and the platform's part of the usage; its rollback undoes it. */
+    public function testThePlatformAiSettingsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0071_platform_ai_settings');
+        $row = $this->db->row('SELECT * FROM platform_ai_settings WHERE id = 1');
+        self::assertNotNull($row);
+        self::assertSame([0, null, null, 10_000_000, 1, 0], [(int) $row['enabled'], $row['key_sealed'], $row['cap_micro_usd'], (int) $row['tenant_cap_micro_usd'], (int) $row['zero_retention'], (int) $row['version']]);
+        $default = $this->db->value("SELECT column_default FROM information_schema.columns WHERE table_schema = ? AND table_name = 'tenant_ai_settings' AND column_name = 'enabled'", [self::DATABASE]);
+        self::assertSame('1', trim((string) $default, "'"), 'on for every tenant');
+    }
+
+    /** #1779: 0072 adds the mark of an expiry notice, off for every message from before it; its rollback undoes it. */
+    public function testTheExpiryNoticeMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0072_message_expiry_notice');
+        $column = $this->db->row("SELECT is_nullable AS nullable, column_default AS initial FROM information_schema.columns WHERE table_schema = ? AND table_name = 'messages' AND column_name = 'expiry_notice'", [self::DATABASE]);
+        self::assertSame(['nullable' => 'NO', 'initial' => '0'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), $column ?? []));
+    }
+
     /**
      * #1774: 0069 signs out exactly the sessions the audit log says were converted. A device that signed in with the
      * password, a browser session and another mailbox's sessions stay. Its rollback brings nothing back.

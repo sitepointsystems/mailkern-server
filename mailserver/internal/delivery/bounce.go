@@ -29,8 +29,8 @@ import (
 // and the entry goes.
 //
 // A copy for a mailbox whose tenant is suspended is held instead, and delivered when the suspension ends; it expires
-// thirty days after the message came (#1776). The control plane sends nothing for a suspended tenant, so while it is
-// suspended only a sender with a mailbox here gets the notification; an outside sender's is refused.
+// thirty days after the message came (#1776). The notification to an outside sender is the one message the control
+// plane still sends for a suspended tenant (#1779); it never says that the tenant is suspended.
 //
 //   - Only to an authenticated envelope sender (a login here, or SPF pass for MAIL FROM, as the vacation reply),
 //     never to the null sender, automatic mail (Auto-Submitted other than no) or a report (multipart/report).

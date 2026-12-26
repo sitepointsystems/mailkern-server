@@ -16,10 +16,12 @@ use Mailkern\MailServer\MailDomainRecords;
  * The plan for a domain, from its last check:
  *
  * - **Only what is missing** is asked for, by the template's groups: mx (when the platform names its MX host and the
- *   domain takes mail), spf (merged into an existing SPF record by the provider, never a second one), dkim (the
- *   domain's current pair), dmarc (only when the domain has no DMARC record at all: Cloudflare ignores the template's
- *   conflict matching, so a second record would be added beside a wrong one, and two DMARC records count as none)
- *   and srv (when the platform names its client host). What cannot be fixed this way is listed as by hand.
+ *   domain takes mail), spf (merged into an existing SPF record by the provider, never a second one), dmarc (only when
+ *   the domain has no DMARC record at all: Cloudflare ignores the template's conflict matching, so a second record
+ *   would be added beside a wrong one, and two DMARC records count as none) and srv (when the platform names its
+ *   client host). What cannot be fixed this way is listed as by hand.
+ * - **Mailkern's own DKIM records are never asked for** (#1863, the owner's choice): no mail uses them. The template
+ *   keeps its dkim group, for when mk-mail delivers without SES.
  * - **An existing MX** that points elsewhere is replaced only after the user sees it on the provider's confirmation
  *   page: MX records conflict with each other in the protocol, and the provider shows the conflict.
  * - **The apply URL** carries the zone, the host below it, the groups and their variables, sorted, then the key id and
@@ -50,11 +52,10 @@ final class DomainConnect
     /**
      * The groups to apply and the variables they need, from the domain's records as the API shows them.
      *
-     * @param list<array<string, mixed>> $dkim
      * @param list<array<string, mixed>> $records
      * @return array{groups: list<string>, variables: array<string, string>, by_hand: list<array{purpose: string, reason: string}>}
      */
-    public function needs(MailDomain $domain, array $dkim, array $records): array
+    public function needs(MailDomain $domain, array $records): array
     {
         $by = array_column($records, null, 'purpose');
         $groups = [];
@@ -70,20 +71,6 @@ final class DomainConnect
         }
         if (isset($by['spf']) && $by['spf']['status'] !== 'found') {
             $groups[] = 'spf';
-        }
-        $current = [];
-        foreach ($dkim as $key) {
-            if (($key['retire_after'] ?? null) === null && !isset($current[$key['algorithm']])) {
-                $current[$key['algorithm']] = $key;
-            }
-        }
-        if (isset($current['rsa-sha256'], $current['ed25519-sha256'])
-            && ($current['rsa-sha256']['status'] !== 'found' || $current['ed25519-sha256']['status'] !== 'found')) {
-            $groups[] = 'dkim';
-            $variables['dkimrsa'] = (string) $current['rsa-sha256']['selector'];
-            $variables['dkimrsakey'] = self::publicKey((string) $current['rsa-sha256']['value']);
-            $variables['dkimed'] = (string) $current['ed25519-sha256']['selector'];
-            $variables['dkimedkey'] = self::publicKey((string) $current['ed25519-sha256']['value']);
         }
         $dmarc = $by['dmarc']['status'] ?? 'found';
         if ($dmarc === 'missing') {
@@ -116,20 +103,19 @@ final class DomainConnect
     /**
      * The plan for a domain, as mail_domains.dns_connect answers it.
      *
-     * @param list<array<string, mixed>> $dkim
      * @param list<array<string, mixed>> $records
      * @return array<string, mixed>
      */
-    public function plan(MailDomain $domain, string $tenantPublicId, array $dkim, array $records): array
+    public function plan(MailDomain $domain, string $tenantPublicId, array $records): array
     {
-        $needs = $this->needs($domain, $dkim, $records);
+        $needs = $this->needs($domain, $records);
         try {
             if ($this->signer === null) {
                 throw new DomainConnectUnavailable('not_configured', 'Connecting a DNS provider is not set up on this Mailkern: add the records by hand as listed below.');
             }
             if ($needs['groups'] === []) {
                 throw new DomainConnectUnavailable('nothing_to_apply', $needs['by_hand'] === []
-                    ? 'Every record is in place already: there is nothing to add.'
+                    ? 'Every record mail uses is in place already: there is nothing to add.'
                     : 'Nothing is left that your DNS provider can add for you: the records below need a change by hand.');
             }
             $provider = $this->discovery->discover($domain->domain);
@@ -180,12 +166,6 @@ final class DomainConnect
         return rtrim($urlSyncUx, '/') . '/v2/domainTemplates/providers/' . rawurlencode(DomainConnectTemplate::PROVIDER_ID)
             . '/services/' . rawurlencode(DomainConnectTemplate::SERVICE_ID) . '/apply?' . $query
             . '&key=' . rawurlencode($signer->keyId) . '&sig=' . rawurlencode($signer->sign($query));
-    }
-
-    /** The p= value of a DKIM record: the base64 public key the template's %dkim…key% stands for. */
-    private static function publicKey(string $record): string
-    {
-        return preg_match('/(?:^|;)\s*p=([A-Za-z0-9+\/=]+)\s*(;|$)/', $record, $m) === 1 ? $m[1] : '';
     }
 
     /**

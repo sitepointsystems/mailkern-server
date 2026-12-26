@@ -74,20 +74,20 @@ final class DomainConnectApiTest extends AppTestCase
         }
     }
 
+    /** Every record but Mailkern's own DKIM ones, which no mail uses (#1863): the template has them, the button does not ask. */
     public function testTheTemplateWritesExactlyTheRecordsTheDomainPageAsksFor(): void
     {
         foreach (['example.com' => ['example.com', ''], 'mail.example.com' => ['example.com', 'mail']] as $name => [$zone, $host]) {
             [$tenant, $domain] = $this->domain($name);
             // checked, so DMARC is known to be missing rather than pending
             $this->services->mailDomainService()->check($this->operatorActor(), $tenant->publicId, $domain->publicId);
-            $dkim = $this->services->mailDomainService()->dkimRecords($domain);
             $records = $this->services->mailDomainService()->dnsRecords($domain);
-            $needs = $this->services->domainConnect()->needs($domain, $dkim, $records);
-            self::assertSame(DomainConnectTemplate::GROUPS, $needs['groups'], 'Nothing is published yet: every group');
+            $needs = $this->services->domainConnect()->needs($domain, $records);
+            self::assertSame(array_values(array_diff(DomainConnectTemplate::GROUPS, ['dkim'])), $needs['groups'], 'Nothing is published yet: every group but dkim');
             $rendered = DomainConnectTemplate::load()->render($zone, $host, $needs['groups'], $needs['variables']);
 
             $expected = [];
-            foreach ([...$records, ...$dkim] as $r) {
+            foreach ($records as $r) {
                 $expected[] = $r['type'] . ' ' . $r['name'] . ' ' . ($r['purpose'] === 'spf' ? 'SPF' : $r['value']);
             }
             $written = array_map(static fn (array $r): string => $r['type'] . ' ' . $r['name'] . ' ' . ($r['group'] === 'spf' ? 'SPF' : $r['value']), $rendered);
@@ -109,8 +109,8 @@ final class DomainConnectApiTest extends AppTestCase
         $this->assertMatchesResponseSchema('mail_domains.dns_connect', 200, $answer->data());
         $plan = $answer->data();
         self::assertSame(['ready', null, ['id' => 'dns-provider.example', 'name' => 'Example DNS'], 'example.com', ''], [$plan['status'], $plan['reason'], $plan['provider'], $plan['zone'], $plan['host']]);
-        self::assertSame(['mx', 'spf', 'dkim', 'dmarc', 'srv'], $plan['groups']);
-        self::assertCount(8, $plan['records']);
+        self::assertSame(['mx', 'spf', 'dmarc', 'srv'], $plan['groups']);
+        self::assertCount(6, $plan['records']);
         self::assertSame([], $plan['by_hand']);
         self::assertStringContainsString('MX records are replaced only when you confirm', $plan['detail']);
         $page = "https://app.mailkern.example/tenants/{$tenant->publicId}/mail-domains/{$domain->publicId}/dns-connect/done";
@@ -124,8 +124,7 @@ final class DomainConnectApiTest extends AppTestCase
         self::assertArrayNotHasKey('host', $params, 'the zone itself');
         self::assertArrayNotHasKey('state', $params, 'Cloudflare ignores state');
         self::assertSame(['mx.mailkern.example', 'mail.mailkern.example', $page], [$params['mxhost'], $params['clienthost'], $params['redirect_uri']]);
-        $rsa = array_values(array_filter($this->services->mailDomainService()->dkimRecords($domain), static fn (array $r): bool => $r['algorithm'] === 'rsa-sha256'))[0];
-        self::assertSame([$rsa['selector'], (string) $rsa['value']], [$params['dkimrsa'], 'v=DKIM1; k=rsa; p=' . $params['dkimrsakey']]);
+        self::assertStringNotContainsString('dkim', $url, 'the DKIM records no mail uses are not asked for (#1863)');
         $signer = DomainConnectSigner::fromSetting((string) self::$pem, '_dcpubkeyv1');
         self::assertTrue(DomainConnectSigner::verify(substr($query, 0, (int) strpos($query, '&key=')), (string) $params['sig'], $signer->publicKeyRecords()));
         self::assertMatchesRegularExpression('/&key=_dcpubkeyv1&sig=[^&]+$/', $query);
@@ -138,7 +137,7 @@ final class DomainConnectApiTest extends AppTestCase
         self::assertSame([FakeDomainConnectHttp::IP], array_values(array_unique(array_column($this->provider->requests, 'ip'))));
         self::assertContains('TXT _dmarc.example.com', $this->dns->lookups);
         $audit = json_decode((string) $this->db->value("SELECT detail FROM audit_events WHERE action = 'mail_domain.dns_connect'"), true);
-        self::assertSame(['status' => 'ready', 'reason' => null, 'provider' => 'dns-provider.example', 'groups' => ['mx', 'spf', 'dkim', 'dmarc', 'srv']], $audit);
+        self::assertSame(['status' => 'ready', 'reason' => null, 'provider' => 'dns-provider.example', 'groups' => ['mx', 'spf', 'dmarc', 'srv']], $audit);
 
         // The signing key is in no answer and no row.
         $body = (string) preg_replace('/-----[A-Z ]+-----|\s+/', '', (string) self::$pem);
@@ -168,17 +167,19 @@ final class DomainConnectApiTest extends AppTestCase
         $this->provider->provider($this->dns, 'example.com');
         $this->publishAll($domain, ['dkim', 'srv']);
         $plan = $this->http('POST', $path, $secret)->data();
-        self::assertSame(['dkim', 'srv'], $plan['groups']);
-        self::assertSame(['dkim', 'dkim', 'srv', 'srv', 'srv'], array_column($plan['records'], 'group'));
+        self::assertSame(['srv'], $plan['groups']);
+        self::assertSame(['srv', 'srv', 'srv'], array_column($plan['records'], 'group'));
         parse_str((string) parse_url((string) $plan['apply_url'], PHP_URL_QUERY), $params);
-        self::assertSame('dkim,srv', $params['groupId']);
+        self::assertSame('srv', $params['groupId']);
         self::assertArrayNotHasKey('mxhost', $params, 'only the variables of the groups applied');
 
-        $this->publishAll($domain);
+        // Everything but Mailkern's own DKIM records: nothing to add (#1863).
+        $this->publishAll($domain, ['dkim']);
         $calls = count($this->provider->requests);
         $done = $this->http('POST', $path, $secret);
         $this->assertMatchesResponseSchema('mail_domains.dns_connect', 200, $done->data());
         self::assertSame(['unavailable', 'nothing_to_apply', null], [$done->data()['status'], $done->data()['reason'], $done->data()['apply_url']]);
+        self::assertStringContainsString('nothing to add', $done->data()['detail']);
         self::assertSame($calls, count($this->provider->requests), 'no provider is asked when nothing is missing');
     }
 

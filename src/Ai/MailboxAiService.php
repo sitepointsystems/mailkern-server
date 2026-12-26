@@ -19,10 +19,11 @@ use Mailkern\Tenants\TenantRepository;
 /**
  * A mailbox user's own AI assist setting (work item #1467, plan #1433 S3, decisions 11 and 12), kept on the server so it
  * holds on every device and over every door:
- * - enabled, the user's off switch: on by default, because the tenant's key is the opt-in (the owner's rule). Off means
+ * - enabled, the user's off switch: on by default, on the tenant's own key and on the platform's (#1880). Off means
  *   no AI for the mailbox: AssistService refuses with ai_not_available.
  * - notice_seen_at, when the user read the plain statement and chose "Continue". Until then AssistService sends nothing
- *   (notice_required). It is set once and never taken back.
+ *   (notice_required). It is set once, and taken back only when the tenant moves from its own key
+ *   to the platform's (#1884, TenantAiService::showStatementAgain): the statement they read was of the tenant's.
  * - language, the target language of Translate the user last chose (a BCP 47 tag), or null for the browser's.
  *
  * Only the mailbox's own user changes it, over JMAP (AiSettings/set through the internal API). The tenant's people see
@@ -52,7 +53,7 @@ final class MailboxAiService
 
     /**
      * The setting as the /v1 API shows it to the tenant's people (mailbox_ai.get): the user's switch, whether they saw
-     * the statement, their language, and whether the tenant has AI assist at all (a key set and a model picked, #1679).
+     * the statement, their language, and whether the tenant has AI assist at all, on its own key or the platform's (AiSource).
      *
      * @return array<string, mixed>
      */
@@ -66,11 +67,10 @@ final class MailboxAiService
             throw Failure::notFound('mailbox');
         }
         $s = $this->forMailbox((int) $id);
-        $tenantAi = TenantAiSettings::fromRow($this->db->row('SELECT * FROM tenant_ai_settings WHERE tenant_id = ?', [$tenant->id]));
         return [
             'object' => 'mailbox_ai',
             'mailbox_id' => $mailboxPublicId,
-            'tenant_ai_available' => $tenantAi->on(),
+            'tenant_ai_available' => AiSource::forTenant($this->db, $tenant->id)->on(),
             'enabled' => $s['enabled'],
             'notice_seen_at' => Time::api($s['notice_seen_at']),
             'language' => $s['language'],
@@ -80,7 +80,7 @@ final class MailboxAiService
 
     /**
      * The mailbox's own user changes the setting (AiSettings/set over JMAP). $input may hold enabled (a boolean),
-     * notice_seen (true: the user chose "Continue" now; it is kept once and never taken back) and language (a BCP 47
+     * notice_seen (true: the user chose "Continue" now; it is kept once) and language (a BCP 47
      * tag, or null for the browser's). What is the same as before changes nothing.
      *
      * @param array<string, mixed> $input

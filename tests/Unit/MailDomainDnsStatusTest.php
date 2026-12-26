@@ -11,34 +11,31 @@ use PHPUnit\Framework\TestCase;
 final class MailDomainDnsStatusTest extends TestCase
 {
     /** @return array<string, mixed> */
-    private static function dkim(string $status, ?string $retireAfter = null): array
+    private static function record(string $purpose, string $status, bool $required = true): array
     {
-        return ['purpose' => 'dkim', 'status' => $status, 'retire_after' => $retireAfter];
+        return ['purpose' => $purpose, 'status' => $status, 'required' => $required];
     }
 
-    /** @return array<string, mixed> */
-    private static function record(string $purpose, string $status): array
-    {
-        return ['purpose' => $purpose, 'status' => $status];
-    }
-
-    public function testEveryRecordFoundIsCompleteAndAnyOtherIsIncomplete(): void
+    public function testEveryRequiredRecordFoundIsCompleteAndAnyOtherIsIncomplete(): void
     {
         $found = [self::record('spf', 'found'), self::record('dmarc', 'found')];
-        self::assertSame('complete', MailDomainService::dnsStatus([self::dkim('found'), self::dkim('found')], $found));
+        self::assertSame('complete', MailDomainService::dnsStatus($found));
         foreach (['missing', 'mismatch', 'pending'] as $status) {
-            self::assertSame('incomplete', MailDomainService::dnsStatus([self::dkim('found'), self::dkim($status)], $found), $status);
-            self::assertSame('incomplete', MailDomainService::dnsStatus([self::dkim('found')], [self::record('spf', 'found'), self::record('dmarc', $status)]), $status);
+            self::assertSame('incomplete', MailDomainService::dnsStatus([self::record('spf', 'found'), self::record('dmarc', $status)]), $status);
+            self::assertSame('incomplete', MailDomainService::dnsStatus([self::record('spf', $status), self::record('dmarc', 'found')]), $status);
         }
-        self::assertSame('incomplete', MailDomainService::dnsStatus([self::dkim('found')], [self::record('mx', 'missing'), ...$found]), 'MX counts when the platform shows it.');
+        self::assertSame('incomplete', MailDomainService::dnsStatus([self::record('mx', 'missing'), ...$found]), 'MX counts when the platform shows it.');
     }
 
-    public function testARetiringKeyDoesNotCountAndNothingKnownIsUnchecked(): void
+    public function testAnOptionalRecordDoesNotCountAndNothingKnownIsUnchecked(): void
     {
         $found = [self::record('spf', 'found'), self::record('dmarc', 'found')];
-        self::assertSame('complete', MailDomainService::dnsStatus([self::dkim('found'), self::dkim('missing', '2026-12-10T00:00:00.000Z')], $found));
-        self::assertSame('incomplete', MailDomainService::dnsStatus([self::dkim('missing'), self::dkim('found', '2026-12-10T00:00:00.000Z')], $found), 'The new key must be found, not only the old one.');
-        self::assertSame('unchecked', MailDomainService::dnsStatus([self::dkim('pending')], [self::record('spf', 'pending'), self::record('dmarc', 'pending')]));
-        self::assertSame('unchecked', MailDomainService::dnsStatus([], []));
+        foreach (['missing', 'mismatch', 'pending'] as $status) {
+            self::assertSame('complete', MailDomainService::dnsStatus([...$found, self::record('srv_imaps', $status, false)]), $status);
+        }
+        $pending = [self::record('spf', 'pending'), self::record('dmarc', 'pending')];
+        self::assertSame('unchecked', MailDomainService::dnsStatus($pending));
+        self::assertSame('unchecked', MailDomainService::dnsStatus([...$pending, self::record('srv_imaps', 'found', false)]));
+        self::assertSame('unchecked', MailDomainService::dnsStatus([]));
     }
 }
