@@ -284,6 +284,15 @@ final class MigratorTest extends TestCase
         self::assertSame(['nullable' => 'NO', 'initial' => '0'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), $column ?? []));
     }
 
+    /** #2240: 0073 adds the platform's limit of linked accounts a mailbox, none until it is set; its rollback undoes it. */
+    public function testTheLinkedAccountsLimitMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0073_platform_linked_accounts');
+        $row = $this->db->row('SELECT max_per_mailbox, version FROM platform_linked_accounts WHERE id = 1');
+        self::assertNotNull($row);
+        self::assertSame([null, 0], [$row['max_per_mailbox'], (int) $row['version']]);
+    }
+
     /**
      * #1774: 0069 signs out exactly the sessions the audit log says were converted. A device that signed in with the
      * password, a browser session and another mailbox's sessions stay. Its rollback brings nothing back.

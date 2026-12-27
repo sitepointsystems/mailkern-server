@@ -2886,7 +2886,8 @@ paths:
         then its SRV records. 422 under /address: servers_not_found when there are none, address_refused when one is
         on a private address.
 
-        At most 10 linked accounts a mailbox (409 limit_reached), one per address (409 already_linked), never the
+        At most as many linked accounts a mailbox as the platform's limit, when its operators set one (409
+        limit_reached; platform_linked_accounts.get), one per address (409 already_linked), never the
         mailbox's own address or an alias of it (422 own_address); not for a deleted mailbox (409 deleted). The
         mail server pulls the mail (from history_months back), writes reading, flagging, moving and deleting back, and
         the person sends as the address through the account's SMTP server. Owners only:
@@ -5282,6 +5283,42 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/linked-accounts:
+    get:
+      operationId: platform_linked_accounts.get
+      summary: The most linked accounts a mailbox may have, and how many the mail server syncs (operators only)
+      description: |
+        #2240. max_per_mailbox is null while there is no limit, which it is until an operator sets one. sync is how many
+        accounts of all mailboxes the mail server syncs now, how many it syncs at once at most (its own setting,
+        MK_MAIL_LINKED_MAX_SYNCED) and how many active ones wait for a place; null when it does not say. The ETag is
+        the version. Platform operators only.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_linked_accounts_get
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformLinkedAccounts" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: platform_linked_accounts.update
+      summary: Set the most linked accounts a mailbox may have, or take the limit away (operators only)
+      description: |
+        #2240. It counts from the next account linked (409 limit_reached at the limit). A lower limit removes and stops
+        nothing: accounts linked already keep working. Send the version you saw as If-Match. Audited as
+        platform_linked_accounts.limit_changed. Platform operators only.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_linked_accounts_update
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformLinkedAccountsUpdate" } } } }
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformLinkedAccounts" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+
   /v1/platform/mail-traces:
     get:
       operationId: platform_mail_traces.search
@@ -6589,6 +6626,31 @@ components:
       required: [domain]
       properties:
         domain: { type: string, minLength: 3, maxLength: 253, description: "A full domain name like in.example.com; no IP address, no wildcard" }
+    PlatformLinkedAccounts:
+      type: object
+      additionalProperties: false
+      required: [object, max_per_mailbox, sync, version, updated_at, updated_by]
+      properties:
+        object: { type: string, enum: [platform_linked_accounts] }
+        max_per_mailbox: { type: [integer, "null"], minimum: 1, maximum: 10000, description: "Null is no limit" }
+        sync:
+          type: [object, "null"]
+          description: "Null when there is no mail server, it does not answer, or it does not say"
+          additionalProperties: false
+          required: [max_synced, synced, waiting]
+          properties:
+            max_synced: { type: integer, minimum: 1, description: "The most accounts synced at once, all mailboxes together" }
+            synced: { type: integer, minimum: 0 }
+            waiting: { type: integer, minimum: 0, description: "Active accounts that wait for a place" }
+        version: { type: integer, minimum: 0, description: "0 is never saved" }
+        updated_at: { type: [string, "null"] }
+        updated_by: { type: [string, "null"] }
+    PlatformLinkedAccountsUpdate:
+      type: object
+      additionalProperties: false
+      required: [max_per_mailbox]
+      properties:
+        max_per_mailbox: { type: [integer, "null"], description: "1 to 10000, or null for no limit" }
     ForwardToInput:
       type: [string, "null"]
       maxLength: 254

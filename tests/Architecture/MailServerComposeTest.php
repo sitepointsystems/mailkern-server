@@ -92,7 +92,7 @@ final class MailServerComposeTest extends TestCase
     public function testPop3AndJmapArePassedThroughOffByDefault(): void
     {
         $env = (array) self::compose()['services']['mk-mail']['environment'];
-        foreach (['MK_MAIL_POP3S_ADDR', 'MK_MAIL_POP3_ADDR', 'MK_MAIL_JMAP_ADDR', 'MK_MAIL_JMAP_URL', 'MK_MAIL_CALDAV_ADDR', 'MK_MAIL_CARDDAV_ADDR', 'MK_MAIL_M365_CLIENT_ID', 'MK_MAIL_M365_TENANT'] as $name) {
+        foreach (['MK_MAIL_POP3S_ADDR', 'MK_MAIL_POP3_ADDR', 'MK_MAIL_JMAP_ADDR', 'MK_MAIL_JMAP_URL', 'MK_MAIL_CALDAV_ADDR', 'MK_MAIL_CARDDAV_ADDR', 'MK_MAIL_M365_CLIENT_ID', 'MK_MAIL_M365_TENANT', 'MK_MAIL_LINKED_MAX_SYNCED'] as $name) {
             self::assertSame('${' . $name . ':-}', $env[$name] ?? null, "mk-mail: $name passed through, empty unless set");
         }
         // The SMTP page (#707) reads POP3's listener and published port in the app containers.

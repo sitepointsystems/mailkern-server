@@ -1,0 +1,30 @@
+{# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+   SPDX-License-Identifier: AGPL-3.0-only #}
+{% extends 'layout.twig' %}
+{% import 'components/macros.twig' as ui %}
+{# How many linked accounts a mailbox may have, and how many the mail server syncs (#2240), for operators (platform_linked_accounts.*). #}
+{% block content %}
+  {{ ui.page_header('Linked accounts', 'The outside mailboxes, such as Gmail, that people link to their own mailbox here.', null, null) }}
+
+  <div class="card mb-6 max-w-2xl"><div class="card-body">
+    {% if errors[''] is defined %}<p class="alert-error mb-4" role="alert" data-form-error>{{ errors[''] }}</p>{% endif %}
+    <form method="post" action="{{ base }}" novalidate data-linked-limit-form>
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="_once" value="{{ form_once() }}">
+      <input type="hidden" name="_version" value="{{ version }}">
+      {{ ui.field({name: 'max_per_mailbox', label: 'Most linked accounts per mailbox', type: 'text', max: 9, placeholder: 'No limit', help: 'Empty for no limit. A lower limit removes nothing: accounts linked already keep working, and only new ones are refused.'}, form, errors) }}
+      <button class="btn-primary">Save</button>
+    </form>
+  </div></div>
+
+  <section class="card mb-6 max-w-2xl" aria-labelledby="h-linked-sync" data-linked-sync><div class="card-body">
+    <h2 id="h-linked-sync" class="mb-1">Synced by the mail server</h2>
+    {% if sync is null %}
+      <p class="muted text-sm" data-sync-unknown>The mail server did not say how many linked accounts it syncs.</p>
+    {% else %}
+      {% if sync.waiting > 0 %}
+        <p class="alert-warn mb-4 text-sm" role="status" data-sync-waiting="{{ sync.waiting }}">{{ sync.waiting|number_format }} active linked {{ sync.waiting == 1 ? 'account waits' : 'accounts wait' }} for a place and {{ sync.waiting == 1 ? 'gets' : 'get' }} no new mail until then. Raise MK_MAIL_LINKED_MAX_SYNCED on the mail server and restart it.</p>
+      {% endif %}
+      <p class="text-sm" data-sync-count>{{ sync.synced|number_format }} of at most {{ sync.max_synced|number_format }} at once, all mailboxes together.</p>
+    {% endif %}
+  </div></section>
+{% endblock %}

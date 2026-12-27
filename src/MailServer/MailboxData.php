@@ -33,6 +33,8 @@ interface MailboxData
         'linked-accounts/remove',
         // how far each linked account of a mailbox has got (#1155, S4): the mailbox's store ids
         'linked-accounts/progress',
+        // how many linked accounts the mail server syncs, and how many wait for a place (#2240): counts only
+        'linked-accounts/status',
         // what the mailboxes hold, for their quota use (#945): one tenant's store id and up to 200 mailboxes' store ids
         'mailboxes/usage',
         // what a tenant holds over all its mailboxes, for its storage cap (#1550): one tenant's store id

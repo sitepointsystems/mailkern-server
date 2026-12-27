@@ -4,6 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
+**Linked accounts: no limit, unless the platform sets one** (this pull request, work item #2240; [MAILSERVER.md](MAILSERVER.md), "How many linked accounts").
+- **The fault:** a mailbox could have 10 linked accounts and no more, and nothing but a code change could raise it.
+- **Now:** any number. A new page, Linked accounts, in the platform menu sets a limit for every mailbox, or none. It counts at once. A lower limit keeps the accounts there are; only new ones are refused.
+- **The mail server** syncs up to 500 linked accounts at once, all mailboxes together (100 before): `MK_MAIL_LINKED_MAX_SYNCED`. Active accounts past it wait; the page shows how many and the mail server logs it.
+- **A second limit found on the way:** the mail server read at most 64 KiB of the list of accounts, about 100 to 150 of them on the whole server. Past that no change of any linked account would have reached it. It now reads all 10,000 the list can hold.
+- **Migration 0073**, additive. **Deploy the mail server (`mk-mail`) before the control plane:** an older one refuses the answer without a number, and the webmail then loses its Linked accounts until it is updated.
+
 **Domain icons: the platform's key serves every tenant that never chose** (this pull request, work item #2227; [MAILSERVER.md](MAILSERVER.md), "One icon store per logo.dev account").
 - **The fault:** the platform's domain icons were on with a key, but no tenant got any, as each owner had to switch them on first.
 - **Now:** a tenant that never chose counts as switched on, as with AI assist. Without a key of its own it runs on the platform's key while that is on. From then on the domain names of its senders and contacts go to logo.dev.

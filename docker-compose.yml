@@ -201,6 +201,8 @@ services:
       # The Microsoft 365 import source (Graph): the Entra application id and the tenant. Empty: imports stay off.
       MK_MAIL_M365_CLIENT_ID: ${MK_MAIL_M365_CLIENT_ID:-}
       MK_MAIL_M365_TENANT: ${MK_MAIL_M365_TENANT:-}
+      # The linked accounts synced at once, all mailboxes together (#2240). Empty: 500.
+      MK_MAIL_LINKED_MAX_SYNCED: ${MK_MAIL_LINKED_MAX_SYNCED:-}
       # Virus scanning (#1098, docs/VIRUS-SCANNING.md section 5): the scanner's address, tcp://clamav:3310 for the
       # clamav service below, and the limits of a scan. Empty address: no mail is scanned. mk-mail does not wait for the
       # scanner at its start; while it is away each tenant's policy decides (451 by default).

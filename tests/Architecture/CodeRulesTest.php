@@ -29,6 +29,7 @@ final class CodeRulesTest extends TestCase
         'platform_domain_icons' => 'the platform operator\'s logo.dev key for the domain icons (work item #1498): one server-wide row, set by platform operators only, which every tenant without a key of its own runs on; it names no tenant',
         'platform_ai_settings' => 'the platform operator\'s OpenRouter key for AI assist (work item #1880): one server-wide row, set by platform operators only, which every tenant without a key of its own runs on; it names no tenant',
         'mail_forward_domains' => 'the domains a mailbox may forward its mail to (work item #1754): one list for the whole platform, kept by platform operators only; it names no tenant',
+        'platform_linked_accounts' => 'the most linked accounts a mailbox may have (work item #2240): one server-wide row, set by platform operators only; it names no tenant',
         'mail_connection_events' => 'trace events of the mail server before they are known to reach a tenant (work item #415): connections and mail refused before any accepted recipient; platform operators only, kept 30 days, and the rows of a message move to mail_trace_events, per tenant, as soon as it reaches one',
     ];
 
