@@ -2,6 +2,16 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-27
+
+**Domain icons: the platform's key serves every tenant that never chose** (this pull request, work item #2227; [MAILSERVER.md](MAILSERVER.md), "One icon store per logo.dev account").
+- **The fault:** the platform's domain icons were on with a key, but no tenant got any, as each owner had to switch them on first.
+- **Now:** a tenant that never chose counts as switched on, as with AI assist. Without a key of its own it runs on the platform's key while that is on. From then on the domain names of its senders and contacts go to logo.dev.
+- **What stays:** a tenant that switched icons off stays off. A key of its own stays on its own account, also when logo.dev refused it.
+- **Before the platform's key is set:** the tenant's page shows the switch as on, and says that nothing is looked up without a key.
+- **A tenant's permanent erase** now asks the mail server to remove its icons first for every tenant, once the platform's setting was ever saved.
+- **No migration, no new setting.** It starts at the next run after the deploy, within about 15 minutes.
+
 ## Status, 2026-12-25
 
 **A signed-out session is gone at once** (this pull request, work item #2033; [MAILSERVER.md](MAILSERVER.md), M4, "The owner's list").
