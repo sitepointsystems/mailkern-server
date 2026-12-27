@@ -7,14 +7,14 @@
 #   test                             the same runtime plus dev dependencies, runs php bin/test
 
 # 1. Composer dependencies, built with the official Composer image (this repository needs Composer 2.2+).
-FROM composer:2 AS vendor-prod
+FROM composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e AS vendor-prod
 WORKDIR /build
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --ignore-platform-reqs
 COPY src ./src
 RUN composer dump-autoload --no-dev --optimize --classmap-authoritative
 
-FROM composer:2 AS vendor-dev
+FROM composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e AS vendor-dev
 WORKDIR /build
 COPY composer.json composer.lock ./
 RUN composer install --no-scripts --no-autoloader --prefer-dist --no-interaction --ignore-platform-reqs
@@ -24,7 +24,7 @@ RUN composer dump-autoload --optimize
 
 # 2. The admin UI's assets: Tailwind builds the stylesheet from the templates; the script is copied as is.
 # Node exists only in this stage; nothing from it runs in production.
-FROM node:24-alpine AS assets
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS assets
 WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund --ignore-scripts
@@ -39,7 +39,7 @@ RUN mkdir -p public/assets \
 # sodium and PDO are compiled into the official image; pdo_mysql, pcntl (clean shutdown of the worker
 # and scheduler on SIGTERM), gd (decoding and re-encoding profile pictures, work item #737: PNG, JPEG and
 # WebP only) and redis are added here.
-FROM php:8.5-fpm-alpine AS runtime
+FROM php:8.5-fpm-alpine@sha256:5773ad51c021843cfb14c27c52b65ac090eb246ff49e46431379dee1b4cefe9c AS runtime
 RUN apk add --no-cache nginx supervisor libpng libjpeg-turbo libwebp \
  && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS linux-headers libpng-dev libjpeg-turbo-dev libwebp-dev \
  && docker-php-ext-configure gd --with-jpeg --with-webp \

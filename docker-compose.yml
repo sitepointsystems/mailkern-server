@@ -310,7 +310,7 @@ services:
     restart: unless-stopped
 
   mariadb:
-    image: mariadb:12.3
+    image: mariadb:12.3@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
     environment:
       MARIADB_DATABASE: ${DB_NAME:-mailkern}
       MARIADB_USER: ${DB_USER:-mailkern}
@@ -328,7 +328,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:8.10-alpine
+    image: redis:8.10-alpine@sha256:2a58d42216369bf49c5054fd0c6dd01586c1805f84af3ec93a3bcb88f8d119cd
     command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD (generate with openssl rand -hex 24)}
