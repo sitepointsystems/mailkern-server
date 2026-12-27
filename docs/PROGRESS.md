@@ -4,6 +4,12 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
+**AI assist and Domain icons say it when a key was not saved** (this pull request, work item #2228), on the platform's pages and the tenants' own.
+- **The fault:** a refused save emptied the key field without a word, so the next save could switch the setting on without a key.
+- **Now:** after a refused save that carried a key, the key field says that the key was not saved and must be typed again. The key is never sent back to the page.
+- **On, but serving no one** is a warning on the page that names what is missing, no longer a muted line.
+- **No migration, no new setting.**
+
 **Domain icons: the platform's key serves every tenant that never chose** (this pull request, work item #2227; [MAILSERVER.md](MAILSERVER.md), "One icon store per logo.dev account").
 - **The fault:** the platform's domain icons were on with a key, but no tenant got any, as each owner had to switch them on first.
 - **Now:** a tenant that never chose counts as switched on, as with AI assist. Without a key of its own it runs on the platform's key while that is on. From then on the domain names of its senders and contacts go to logo.dev.

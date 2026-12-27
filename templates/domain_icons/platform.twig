@@ -9,7 +9,7 @@
   <section class="card mb-6" aria-labelledby="h-operator-key" data-operator-icons data-active="{{ settings.active ? 'yes' : 'no' }}">
     <div class="card-body">
       <h2 id="h-operator-key" class="mb-1">The operator key</h2>
-      <p class="muted mb-4 text-sm" data-icons-state>
+      <p class="{{ settings.enabled and not settings.active ? 'alert-warning' : 'muted' }} mb-4 text-sm" data-icons-state{% if settings.enabled and not settings.active %} role="status" data-serves-no-one{% endif %}>
         {% if settings.active %}
           On. {{ settings.tenants_on_key }} {{ settings.tenants_on_key == 1 ? 'tenant runs' : 'tenants run' }} on this account.
         {% elseif settings.enabled and settings.key.refused_at %}
@@ -60,9 +60,10 @@
         <div class="field" data-field="key">
           {% set kind = form.source == 'cdn_test' ? 'publishable key' : 'secret key' %}
           <label for="f-key">{{ settings.key.set ? 'Replace the logo.dev ' ~ kind : 'logo.dev ' ~ kind }}</label>
-          <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="{{ form.source == 'cdn_test' ? 'pk_…' : 'sk_…' }}" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
+          <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="{{ form.source == 'cdn_test' ? 'pk_…' : 'sk_…' }}" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}{{ key_not_saved ? ' e-key-not-saved' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
           <p class="muted mt-1 text-xs" id="h-key">From the <a class="underline" href="https://www.logo.dev/dashboard/api-keys" target="_blank" rel="noopener noreferrer">logo.dev dashboard</a> of the account the platform pays for. It is checked with logo.dev and kept sealed; it is never shown again. {% if settings.key.set %}Leave it empty to keep the key you have.{% endif %}</p>
           <p class="field-error" id="e-key" data-error-for="key" {{ errors.key is defined ? '' : 'hidden' }}>{{ errors.key ?? '' }}</p>
+          {{ ui.key_not_saved(key_not_saved, settings.key.set) }}
         </div>
         <div class="field" data-field="monthly_credit_cap">
           <label for="f-cap">Monthly credit cap, for all the tenants on the key together</label>
