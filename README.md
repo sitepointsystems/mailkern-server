@@ -24,6 +24,10 @@ Status: in development; [docs/PROGRESS.md](docs/PROGRESS.md) says what is done. 
 
   On Windows in Git Bash, put `MSYS_NO_PATHCONV=1` in front of `docker` commands that contain container paths.
 
+## Pinned images and actions
+
+Every base image, service image and workflow action is pinned by digest or commit, with its tag beside it, and a test fails on one without. `php bin/image-pins` shows which pins are behind their tag; `--write` moves them, all or the ones named. It needs Docker, git and the network, and it does not look for a newer tag than the one written. `docker-compose.yml` and `compose.local.yml` keep the same MariaDB and Redis pin. A moved pin of either restarts that container at the next deploy, so take a fresh database backup first.
+
 ## Running the tests
 
 ```sh

@@ -114,7 +114,7 @@ services:
 
   mariadb:
     labels: *test-labels
-    image: mariadb:12.3
+    image: mariadb:12.3@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
     environment:
       MARIADB_DATABASE: mailkern
       MARIADB_USER: mailkern
@@ -132,7 +132,7 @@ services:
 
   redis:
     labels: *test-labels
-    image: redis:8.10-alpine
+    image: redis:8.10-alpine@sha256:2a58d42216369bf49c5054fd0c6dd01586c1805f84af3ec93a3bcb88f8d119cd
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "local-only-redis-password"]
     volumes:
       - redis-data:/data
@@ -144,7 +144,7 @@ services:
     restart: unless-stopped
 
   mailpit:
-    image: axllent/mailpit:v1.27
+    image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
     ports:
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"

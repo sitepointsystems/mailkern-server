@@ -1,0 +1,74 @@
+#!/usr/bin/env php
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+/*
+ * Shows which pins of the container images and workflow actions are behind their tag, and moves them when asked
+ * (PKG-1). The Mailkern agent looks every day: once a month it opens a pull request with the new pins, and at once for
+ * a security fix.
+ *
+ *   php bin/image-pins                        look
+ *   php bin/image-pins --write                move every pin that is behind
+ *   php bin/image-pins --write composer:2     move only the named ones
+ *
+ * Needs the network, Docker with buildx (images) and git (actions). Exit code 0: nothing left behind; 1: a pin is
+ * behind or missing; 2: not everything could be looked up, which never counts as current. It sees a tag that was
+ * rebuilt, not a newer tag: where the tag is an exact version (golang, clamav), a new release is found elsewhere.
+ * A moved MariaDB or Redis pin restarts that container at the next deploy.
+ */
+
+use Mailkern\Testing\ImagePins;
+
+$root = dirname(__DIR__);
+require $root . '/src/Testing/ImagePins.php';
+
+/** Runs a command without a shell; stderr goes to this process's own. */
+function output(string ...$command): string
+{
+    $process = @proc_open($command, [1 => ['pipe', 'w'], 2 => STDERR], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException("$command[0] did not start");
+    }
+    $output = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    if (proc_close($process) !== 0) {
+        throw new RuntimeException("$command[0] failed");
+    }
+    return $output;
+}
+
+$current = static function (string $kind, string $name, string $tag): string {
+    // Neither a name nor a tag may read as an option.
+    if (str_starts_with($name, '-') || str_starts_with($tag, '-')) {
+        throw new RuntimeException('not a name');
+    }
+    if ($kind === 'image') {
+        preg_match('/^Digest:\s+(\S+)/m', output('docker', 'buildx', 'imagetools', 'inspect', $name), $m);
+        return $m[1] ?? throw new RuntimeException('the registry gave no digest');
+    }
+    $repository = implode('/', array_slice(explode('/', $name), 0, 2));
+    $refs = output('git', 'ls-remote', "https://github.com/$repository", "refs/tags/$tag", "refs/tags/$tag^{}");
+    // An annotated tag is listed twice; the line ending in ^{} names the commit.
+    if (preg_match('/^([0-9a-f]{40})\t\S+\^\{\}$/m', $refs, $m) === 1 || preg_match('/^([0-9a-f]{40})\t/m', $refs, $m) === 1) {
+        return $m[1];
+    }
+    throw new RuntimeException("no tag $tag");
+};
+
+$arguments = array_slice($argv, 1);
+$write = in_array('--write', $arguments, true);
+$names = array_values(array_diff($arguments, ['--write']));
+foreach ($names as $name) {
+    if (str_starts_with($name, '-')) {
+        fwrite(STDERR, "usage: php bin/image-pins [--write] [name ...]\n");
+        exit(2);
+    }
+}
+
+[$code, $lines] = ImagePins::run($root, $current, $write, $names);
+echo implode(PHP_EOL, $lines) . PHP_EOL;
+exit($code);
