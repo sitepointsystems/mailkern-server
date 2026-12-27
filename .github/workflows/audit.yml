@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The dependency audit (PKG-2): `php bin/dependency-audit`, the same command a developer runs. On every pull request,
+# documentation included (a fault can be published while nothing in the lock files changes), and by hand. The daily
+# look is the Mailkern agent's, not a schedule here. The runner's own PHP, Composer and npm are enough: nothing is
+# installed.
+name: Dependency audit
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: php bin/dependency-audit
+        run: php bin/dependency-audit
