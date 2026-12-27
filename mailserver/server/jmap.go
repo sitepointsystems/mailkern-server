@@ -356,6 +356,25 @@ func (c controlPlaneCopyRules) Call(ctx context.Context, acc jmapd.Account, meth
 	return jmapd.LinkedAnswer{Response: a.Response}, nil
 }
 
+// controlPlaneSettings is a mailbox's settings document over its own JMAP session (#2236): the control plane's
+// /internal/v1/mailbox-settings call, in jmapd's terms.
+type controlPlaneSettings struct{ client *controlplane.Client }
+
+func (c controlPlaneSettings) Call(ctx context.Context, acc jmapd.Account, method string, args json.RawMessage) (jmapd.LinkedAnswer, error) {
+	a, err := c.client.SettingsCall(ctx, acc.Address, acc.Mailbox, method, args)
+	var refused *controlplane.Refused
+	switch {
+	case errors.As(err, &refused):
+		return jmapd.LinkedAnswer{}, &jmapd.Refused{Reason: refused.Code}
+	case err != nil:
+		return jmapd.LinkedAnswer{}, err
+	case a.Error != nil:
+		e := a.Error
+		return jmapd.LinkedAnswer{Error: &jmapd.LinkedError{Type: e.Type, Description: e.Description, Properties: e.Properties, RetryAfter: e.RetryAfter}}, nil
+	}
+	return jmapd.LinkedAnswer{Response: a.Response}, nil
+}
+
 // jmapSubmitter sends JMAP's EmailSubmissions down the SMTP submission path (M4.4): an smtpd submission server
 // that never listens, with SMTP's recipients and spool and the outbound path, so a message sent over JMAP is
 // handled exactly as one sent on 587.

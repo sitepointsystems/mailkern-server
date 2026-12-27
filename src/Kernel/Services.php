@@ -133,6 +133,7 @@ use Mailkern\MailServer\MailboxWebSessions;
 use Mailkern\MailServer\MailboxReports;
 use Mailkern\MailServer\MailboxRepository;
 use Mailkern\MailServer\MailboxService;
+use Mailkern\MailServer\MailboxSettingsJmap;
 use Mailkern\MailServer\MailboxSettingsService;
 use Mailkern\MailServer\SharedMailboxRepository;
 use Mailkern\MailServer\SharedMailboxService;
@@ -1144,6 +1145,7 @@ final class Services
             new AiJmap($this->db(), $this->assistService(), $this->mailboxAiService()),
             $this->mailChanges(),
             new \Mailkern\MailServer\CalendarCopyRuleJmap($this->calendarCopyRuleService()),
+            new MailboxSettingsJmap($this->mailboxSettingsService()),
         );
     }
 

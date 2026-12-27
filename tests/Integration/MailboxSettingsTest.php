@@ -61,41 +61,41 @@ final class MailboxSettingsTest extends AppTestCase
     public function testADocumentIsReplacedWholeAndItsVersionGoesUpWithEachChange(): void
     {
         $me = self::as($this->one);
-        $first = $this->settings->save($me, MailboxSettingsRulesTest::full());
+        $first = $this->settings->save($me, 0, MailboxSettingsRulesTest::full());
         self::assertSame([1, MailboxSettingsRulesTest::full()], [$first->version, self::plain($first)]);
         self::assertEquals($first, $this->settings->get($me));
 
         $this->tick();
-        self::assertEquals($first, $this->settings->save($me, array_reverse(MailboxSettingsRulesTest::full(), true)), 'the same settings change nothing');
+        self::assertEquals($first, $this->settings->save($me, 1, array_reverse(MailboxSettingsRulesTest::full(), true)), 'the same settings change nothing');
 
-        $second = $this->settings->save($me, ['theme' => 'light', 'listOrders' => []]);
+        $second = $this->settings->save($me, 1, ['theme' => 'light', 'listOrders' => []]);
         self::assertSame(2, $second->version);
         self::assertEquals((object) ['theme' => 'light', 'listOrders' => new \stdClass()], $second->settings, 'what was left out is gone, and an empty object is an object');
         self::assertGreaterThan($first->updatedAt, $second->updatedAt);
 
-        $emptied = $this->settings->save($me, []);
+        $emptied = $this->settings->save($me, 2, []);
         self::assertSame([3, []], [$emptied->version, self::plain($emptied)], 'emptied is not the same as never saved');
         self::assertSame(1, $this->documents(), 'one document per mailbox');
     }
 
     public function testAMailboxHasOnlyItsOwnDocument(): void
     {
-        $this->settings->save(self::as($this->one), ['theme' => 'dark']);
+        $this->settings->save(self::as($this->one), 0, ['theme' => 'dark']);
         self::assertSame(0, $this->settings->get(self::as($this->two))->version);
-        $this->settings->save(self::as($this->two), ['theme' => 'light']);
+        $this->settings->save(self::as($this->two), 0, ['theme' => 'light']);
         self::assertSame(['theme' => 'dark'], self::plain($this->settings->get(self::as($this->one))));
 
         // the mailbox's id with another tenant finds nothing and saves nothing
         $other = $this->tenant('Other tenant');
         $foreign = Actor::mailbox($this->one->id, $this->one->publicId, $this->one->address, $other->id, $other->publicId);
         self::assertSame(0, $this->settings->get($foreign)->version);
-        $this->assertRefused(fn () => $this->settings->save($foreign, ['theme' => 'light']), 404, 'not_found');
+        $this->assertRefused(fn () => $this->settings->save($foreign, 0, ['theme' => 'light']), 404, 'not_found');
         self::assertSame(['theme' => 'dark'], self::plain($this->settings->get(self::as($this->one))));
     }
 
     public function testOnlyAMailboxReachesASettingsDocument(): void
     {
-        foreach ([fn () => $this->settings->get($this->operatorActor()), fn () => $this->settings->save($this->operatorActor(), [])] as $call) {
+        foreach ([fn () => $this->settings->get($this->operatorActor()), fn () => $this->settings->save($this->operatorActor(), 0, [])] as $call) {
             try {
                 $call();
                 self::fail('Expected a refusal.');
@@ -108,9 +108,9 @@ final class MailboxSettingsTest extends AppTestCase
     public function testARefusedDocumentLeavesTheSavedOneAsItWas(): void
     {
         $me = self::as($this->one);
-        $saved = $this->settings->save($me, ['theme' => 'dark']);
-        $this->assertRefused(fn () => $this->settings->save($me, ['theme' => 'light', 'password' => 'x']), 422, 'validation_failed');
-        $this->assertRefused(fn () => $this->settings->save($me, ['imageSenders' => array_fill(0, 1_000, str_repeat('a', 100))]), 422, 'validation_failed');
+        $saved = $this->settings->save($me, 0, ['theme' => 'dark']);
+        $this->assertRefused(fn () => $this->settings->save($me, 1, ['theme' => 'light', 'password' => 'x']), 422, 'validation_failed');
+        $this->assertRefused(fn () => $this->settings->save($me, 1, ['imageSenders' => array_fill(0, 1_000, str_repeat('a', 100))]), 422, 'validation_failed');
         self::assertEquals($saved, $this->settings->get($me));
     }
 
@@ -118,7 +118,7 @@ final class MailboxSettingsTest extends AppTestCase
     {
         $senders = array_fill(0, 256, str_repeat('a', 252));
         $senders[] = str_repeat('a', MailboxSettingsRules::MAX_BYTES - strlen(MailboxSettingsRules::clean(['imageSenders' => $senders])) - 3);
-        $this->settings->save(self::as($this->one), ['imageSenders' => $senders]);
+        $this->settings->save(self::as($this->one), 0, ['imageSenders' => $senders]);
         self::assertSame(MailboxSettingsRules::MAX_BYTES, (int) $this->db->value('SELECT OCTET_LENGTH(settings) FROM mailbox_settings'));
         self::assertSame(['imageSenders' => $senders], self::plain($this->settings->get(self::as($this->one))));
     }
@@ -126,20 +126,20 @@ final class MailboxSettingsTest extends AppTestCase
     public function testASaveIsNotAudited(): void
     {
         $before = (int) $this->db->value('SELECT COUNT(*) FROM audit_events');
-        $this->settings->save(self::as($this->one), ['imageSenders' => ['news@example.com']]);
+        $this->settings->save(self::as($this->one), 0, ['imageSenders' => ['news@example.com']]);
         self::assertSame($before, (int) $this->db->value('SELECT COUNT(*) FROM audit_events'));
     }
 
     public function testADeletedMailboxKeepsItsDocumentUntilItIsErased(): void
     {
-        $saved = $this->settings->save(self::as($this->one), ['theme' => 'dark']);
-        $kept = $this->settings->save(self::as($this->two), ['theme' => 'light']);
+        $saved = $this->settings->save(self::as($this->one), 0, ['theme' => 'dark']);
+        $kept = $this->settings->save(self::as($this->two), 0, ['theme' => 'light']);
         $mailboxes = $this->services->mailboxService();
         $operator = $this->operatorActor();
         [$t, $id] = [$this->tenant->publicId, $this->one->publicId];
 
         $mailboxes->delete($operator, $t, $id);
-        $this->assertRefused(fn () => $this->settings->save(self::as($this->one), ['theme' => 'light']), 404, 'not_found');
+        $this->assertRefused(fn () => $this->settings->save(self::as($this->one), 1, ['theme' => 'light']), 404, 'not_found');
         $mailboxes->restore($operator, $t, $id);
         self::assertEquals($saved, $this->settings->get(self::as($this->one)), 'a restored mailbox has its settings again');
 
@@ -153,8 +153,8 @@ final class MailboxSettingsTest extends AppTestCase
 
     public function testTheDocumentsGoWithTheirTenant(): void
     {
-        $this->settings->save(self::as($this->one), ['theme' => 'dark']);
-        $this->settings->save(self::as($this->two), ['theme' => 'light']);
+        $this->settings->save(self::as($this->one), 0, ['theme' => 'dark']);
+        $this->settings->save(self::as($this->two), 0, ['theme' => 'light']);
         $tenants = $this->services->tenantService();
         $operator = $this->operatorActor();
         $tenants->delete($operator, $this->tenant->publicId);
@@ -171,8 +171,8 @@ final class MailboxSettingsTest extends AppTestCase
     public function testADocumentIsWholeAgainFromItsRowInADump(): void
     {
         $me = self::as($this->one);
-        $this->settings->save($me, ['theme' => 'dark']);
-        $saved = $this->settings->save($me, MailboxSettingsRulesTest::full());
+        $this->settings->save($me, 0, ['theme' => 'dark']);
+        $saved = $this->settings->save($me, 1, MailboxSettingsRulesTest::full());
         $mailbox = $this->db->row('SELECT * FROM mailboxes WHERE id = ?', [$this->one->id]);
         $document = $this->db->row('SELECT * FROM mailbox_settings WHERE mailbox_id = ?', [$this->one->id]);
         self::assertNotNull($mailbox);
@@ -185,6 +185,6 @@ final class MailboxSettingsTest extends AppTestCase
         $this->db->insert('mailbox_settings', $document);
 
         self::assertEquals($saved, $this->settings->get($me));
-        self::assertSame(3, $this->settings->save($me, ['theme' => 'light'])->version, 'and the versions go on from there');
+        self::assertSame(3, $this->settings->save($me, 2, ['theme' => 'light'])->version, 'and the versions go on from there');
     }
 }

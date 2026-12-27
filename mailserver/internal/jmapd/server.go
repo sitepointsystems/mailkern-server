@@ -164,6 +164,8 @@ type Server struct {
 	ai     AI
 	copyRules CopyRules // the calendar copy rules (copyrules.go, #1144 S2)
 	aiCaps aiCaps
+	// mailboxSettings: SetMailboxSettings (mailboxsettings.go, #2236); nil without the control plane.
+	mailboxSettings MailboxSettings
 }
 
 // reservedPaths are the paths this listener serves itself, which no extension may mount (Mount).
@@ -501,6 +503,9 @@ func (s *Server) sessionState(acc Account) string {
 	if v, ok := s.aiCapability(context.Background(), acc); ok {
 		list = append(list, map[string]any{CapAI: v})
 	}
+	if s.mailboxSettings != nil {
+		list = append(list, map[string]any{CapMailboxSettings: settingsCapability()})
+	}
 	if s.copyRulesOffered() {
 		list = append(list, CapCalendarCopyRules)
 	}
@@ -542,6 +547,10 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, acc Account) {
 	// AI assist (ai.go, #1467): the mailbox's own session, while its tenant has a key
 	if v, ok := s.aiCapability(r.Context(), acc); ok {
 		caps[CapAI], accountCaps[CapAI], primary[CapAI] = map[string]any{}, v, id
+	}
+	// the settings document (mailboxsettings.go, #2236): the mailbox's own session
+	if s.mailboxSettings != nil {
+		caps[CapMailboxSettings], accountCaps[CapMailboxSettings], primary[CapMailboxSettings] = map[string]any{}, settingsCapability(), id
 	}
 	// the calendar copy rules (copyrules.go, #1144 S2): the mailbox's own session, with the calendars
 	if s.copyRulesOffered() {

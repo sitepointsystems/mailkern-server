@@ -417,6 +417,7 @@ type mailSetup struct {
 	linked     jmapd.LinkedAccounts // the linked accounts over the mailbox's session (#1060); only with the control plane
 	ai         jmapd.AI             // AI assist over the mailbox's session (#1467); only with the control plane
 	copyRules  jmapd.CopyRules      // the calendar copy rules over the mailbox's session (#1144 S2); only with the control plane
+	settings   jmapd.MailboxSettings // the settings document over the mailbox's session (#2236); only with the control plane
 	dav        davauth.Checker      // the same accounts, for CalDAV
 	calDir     caldav.Directory     // the calendar users: the same map of mailboxes as SMTP's
 	outbound   smtpd.Outbound       // submission's recipients on other domains; only with the control plane (M2.3)
@@ -484,6 +485,7 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 	ms.linked = linkedAccounts
 	ms.ai = controlPlaneAI{client}
 	ms.copyRules = controlPlaneCopyRules{client}
+	ms.settings = controlPlaneSettings{client}
 	ms.dav = controlPlaneDAVLogins{client}
 	ms.calDir = calDirectory{dir}
 	ms.client = client
@@ -922,6 +924,9 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		}
 		if mail.ai != nil {
 			jmap.server.SetAI(mail.ai)
+		}
+		if mail.settings != nil {
+			jmap.server.SetMailboxSettings(mail.settings)
 		}
 		if mail.copyRules != nil {
 			jmap.server.SetCopyRules(mail.copyRules)

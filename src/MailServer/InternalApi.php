@@ -35,7 +35,7 @@ use Mailkern\Tenancy\Scope;
  *   internal API does not exist.
  * - Bodies are JSON of at most 16 KiB, checked against the schema before anything else happens; the one exception is
  *   the outbound call (M2.3), whose body is the message itself, at most 10 MiB, and an AI assist call (#1467), at most
- *   512 KiB because its text may be a whole thread. A refusal never repeats a password;
+ *   512 KiB because its text may be a whole thread, and a mailbox's settings (#2236), at most 512 KiB. A refusal never repeats a password;
  *   nothing here logs an address, a password or a message.
  */
 final class InternalApi
@@ -48,6 +48,10 @@ final class InternalApi
      * UTF-8 and six where JSON escapes it, with the instruction and the envelope beside it.
      */
     public const int MAX_AI_BODY = 524288;
+    /** A mailbox's settings (#2236): at most 64 KiB as stored, and up to six times that where JSON escapes it. */
+    public const int MAX_SETTINGS_BODY = 524288;
+    /** How deep a settings body may nest: past what a document needs, so its rules say what is wrong with one. */
+    private const int SETTINGS_DEPTH = 64;
 
     private Router $router;
 
@@ -79,6 +83,8 @@ final class InternalApi
         private readonly ?MailChanges $changes = null,
         /** The copy rules between a mailbox's calendars over its JMAP session (#1144 S2); null where it is not wired. */
         private readonly ?CalendarCopyRuleJmap $copyRules = null,
+        /** A mailbox's settings document over its JMAP session (#2236); null where it is not wired. */
+        private readonly ?MailboxSettingsJmap $settings = null,
     ) {
         if (strlen($token) < self::MIN_TOKEN || preg_match('/^[\x21-\x7e]+$/', $token) !== 1) {
             throw new ConfigException('MAILSERVER_SERVICE_TOKEN must be at least ' . self::MIN_TOKEN . ' printable characters without spaces (generate with: openssl rand -hex 32).');
@@ -164,6 +170,7 @@ final class InternalApi
             ])->withHeader('Cache-Control', 'no-store')),
             'internalAiCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalAiCall', fn (\stdClass $b): Response => $this->aiCall($b), self::MAX_AI_BODY),
             'internalCalendarCopyRulesCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalCalendarCopyRulesCall', fn (\stdClass $b): Response => $this->copyRulesCall($b)),
+            'internalMailboxSettingsCall' => fn (Request $r, array $p): Response => $this->web($r, 'internalMailboxSettingsCall', fn (\stdClass $b): Response => $this->settingsCall($b), self::MAX_SETTINGS_BODY, self::SETTINGS_DEPTH),
             'internalLinkedAccountsPull' => fn (Request $r, array $p): Response => Response::json(200, ['linked_accounts' => $this->linkedPull?->listed() ?? []]),
             'internalLinkedAccountSecret' => fn (Request $r, array $p): Response => $this->linkedSecret((string) $p['id']),
             'internalDomainIconKey' => fn (Request $r, array $p): Response => $this->domainIconKey((string) $p['tenant']),
@@ -253,7 +260,7 @@ final class InternalApi
      *
      * @param \Closure(\stdClass): Response $do
      */
-    private function web(Request $r, string $operation, \Closure $do, int $max = self::MAX_BODY): Response
+    private function web(Request $r, string $operation, \Closure $do, int $max = self::MAX_BODY, int $depth = 8): Response
     {
         if (strlen($r->body) > $max) {
             return Problem::response(413, 'too_large', 'Too large', 'The body is larger than ' . intdiv($max, 1024) . ' KiB.');
@@ -261,7 +268,7 @@ final class InternalApi
         if (!$r->isJson()) {
             return Problem::response(415, 'unsupported_media_type', 'Unsupported media type', 'Send the body as application/json.');
         }
-        $body = json_decode($r->body, false, 8);
+        $body = json_decode($r->body, false, $depth);
         if (json_last_error() !== JSON_ERROR_NONE) {
             return Problem::response(400, 'invalid_json', 'Invalid JSON', 'The request body is not valid JSON.');
         }
@@ -318,6 +325,20 @@ final class InternalApi
         $owner = $this->jmapMailbox($b->mailbox, 'may_not_use_calendars', 'This mailbox may not keep calendar copy rules.');
         $args = json_decode((string) json_encode($b->arguments), true);
         return Response::json(200, $this->copyRules->call($owner, (string) $b->method, is_array($args) ? $args : []));
+    }
+
+    /**
+     * A settings method of a mailbox's own JMAP session (#2236): the mailbox is checked as for linked accounts, then it
+     * is the actor and reaches its own document only.
+     */
+    private function settingsCall(\stdClass $b): Response
+    {
+        if ($this->settings === null) {
+            return Problem::response(404, 'unavailable', 'Not available', 'This installation keeps no mailbox settings.');
+        }
+        $owner = $this->jmapMailbox($b->mailbox, 'may_not_keep_settings', 'This mailbox may not keep settings.');
+        \assert($b->arguments instanceof \stdClass);
+        return Response::json(200, $this->settings->call($owner, (string) $b->method, $b->arguments));
     }
 
     /**
