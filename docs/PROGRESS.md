@@ -4,6 +4,12 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
+**Settings sync, the server's first step: one settings document per mailbox** (this pull request, work item #2235; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
+- **What it is for:** the look and layout choices of the webmail and the apps will follow the mailbox from device to device. Today each device keeps its own.
+- **Now:** the server can store them, with known keys only and at most 64 KB. **Nothing uses it yet:** the client API is #2236, the webmail and the apps are #2234.
+- **Deleting:** a deleted mailbox keeps its settings for a restore; erasing it erases them. They are in the database's backup.
+- **Migration 0074** only adds an empty table, with `database/rollbacks/0074_mailbox_settings.sql`.
+
 **Linked accounts: no limit, unless the platform sets one** (this pull request, work item #2240; [MAILSERVER.md](MAILSERVER.md), "How many linked accounts").
 - **The fault:** a mailbox could have 10 linked accounts and no more, and nothing but a code change could raise it.
 - **Now:** any number. A new page, Linked accounts, in the platform menu sets a limit for every mailbox, or none. It counts at once. A lower limit keeps the accounts there are; only new ones are refused.

@@ -19,7 +19,7 @@ Everything `mk-mail` keeps is on its volume, mounted at `/var/lib/mailkern-mail`
 
 One part of `tenants/` is not in a backup: each mailbox's `search/`, its word index, which is made again from the messages.
 
-Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB database, which the host's six-hourly backup already dumps (plan decision 12). A restore of mail needs that database restored to the same point or later, so the logins find their mailboxes.
+Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB database, which the host's six-hourly backup already dumps (plan decision 12). A restore of mail needs that database restored to the same point or later, so the logins find their mailboxes. The same dump holds each mailbox's settings document (`mailbox_settings`, #2235): it needs no backup of its own, and restoring an older dump brings back the settings of that time.
 
 ## Backups (decision D6)
 
