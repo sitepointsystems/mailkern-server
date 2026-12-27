@@ -4,6 +4,12 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
+**Settings sync, the server's first step: one settings document per mailbox** (this pull request, work item #2235; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
+- **What it is for:** the look and layout choices of the webmail and the apps will follow the mailbox from device to device. Today each device keeps its own.
+- **Now:** the server can store them, with known keys only and at most 64 KB. **Nothing uses it yet:** the client API is #2236, the webmail and the apps are #2234.
+- **Deleting:** a deleted mailbox keeps its settings for a restore; erasing it erases them. They are in the database's backup.
+- **Migration 0074** only adds an empty table, with `database/rollbacks/0074_mailbox_settings.sql`. Number 0073 belongs to another open pull request (#2240); the two can merge in either order.
+
 **AI assist and Domain icons say it when a key was not saved** (this pull request, work item #2228), on the platform's pages and the tenants' own.
 - **The fault:** a refused save emptied the key field without a word, so the next save could switch the setting on without a key.
 - **Now:** after a refused save that carried a key, the key field says that the key was not saved and must be typed again. The key is never sent back to the page.

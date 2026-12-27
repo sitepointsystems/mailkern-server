@@ -133,6 +133,7 @@ use Mailkern\MailServer\MailboxWebSessions;
 use Mailkern\MailServer\MailboxReports;
 use Mailkern\MailServer\MailboxRepository;
 use Mailkern\MailServer\MailboxService;
+use Mailkern\MailServer\MailboxSettingsService;
 use Mailkern\MailServer\SharedMailboxRepository;
 use Mailkern\MailServer\SharedMailboxService;
 use Mailkern\MailServer\MailDirectory;
@@ -595,6 +596,12 @@ final class Services
     public function mailboxService(): MailboxService
     {
         return new MailboxService($this->db(), new MailboxRepository($this->db(), $this->clock), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->sendLimits(), $this->mailTrace(), $this->mailServerExtensions(), $this->mailStoreErasures());
+    }
+
+    /** The settings document that follows a mailbox from device to device (#2235). */
+    public function mailboxSettingsService(): MailboxSettingsService
+    {
+        return new MailboxSettingsService($this->db());
     }
 
     /** Shared mailboxes and their members (M8.2b). */

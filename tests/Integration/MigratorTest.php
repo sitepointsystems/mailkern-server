@@ -7,6 +7,7 @@ namespace Mailkern\Tests\Integration;
 use Mailkern\Db\Connection;
 use Mailkern\Db\Migrator;
 use Mailkern\Kernel\FrozenClock;
+use Mailkern\MailServer\MailboxSettingsRules;
 use PHPUnit\Framework\TestCase;
 
 /** The migration runner against a database of its own, created and dropped by each test. */
@@ -282,6 +283,15 @@ final class MigratorTest extends TestCase
         $this->assertAddsAndRollsBack('0072_message_expiry_notice');
         $column = $this->db->row("SELECT is_nullable AS nullable, column_default AS initial FROM information_schema.columns WHERE table_schema = ? AND table_name = 'messages' AND column_name = 'expiry_notice'", [self::DATABASE]);
         self::assertSame(['nullable' => 'NO', 'initial' => '0'], array_map(static fn (mixed $v): string => trim((string) $v, "'"), $column ?? []));
+    }
+
+    /** #2235: 0074 only adds the mailboxes' settings documents, empty at first and at most 64 KB each; its rollback takes them away. */
+    public function testTheMailboxSettingsMigrationAndItsRollback(): void
+    {
+        $this->assertAddsAndRollsBack('0074_mailbox_settings');
+        self::assertSame(0, (int) $this->db->value('SELECT COUNT(*) FROM mailbox_settings'));
+        $limit = $this->db->value("SELECT character_octet_length FROM information_schema.columns WHERE table_schema = ? AND table_name = 'mailbox_settings' AND column_name = 'settings'", [self::DATABASE]);
+        self::assertSame(MailboxSettingsRules::MAX_BYTES, (int) $limit);
     }
 
     /**

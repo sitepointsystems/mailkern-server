@@ -1869,6 +1869,21 @@ The IMAP import's check and the linked account's check, create, update of its co
 - **One answer on another port:** there every failure but `address_refused` (decided on the host's address before anything is dialled, so it says nothing about the port) is the one reason `check_failed`: not reached, no TLS, a certificate for another name and a refused login look alike, in the answer, in `last_check` and in the audit. On the usual ports the reasons are told as before. The mail server itself not answering is 503 on any port: it is not the dial's outcome. What remains is the time an answer takes, bounded by the limit.
 - **Audit:** every dial is in the tenant's audit with the outcome as it was told: `mailbox.import_check_failed` (the account and the outcome) beside `mailbox.import_created` (now with outcome `ok`); `mailbox.linked_account_tested` for a test that kept nothing (a check before saving, a refused create or update: the address, the servers, `outcome` and each server's outcome); `mailbox.linked_account_checked` gains `outcome`.
 
+### A mailbox's settings document (#2233, step one: #2235)
+
+The owner's go: 2026-12-27, the plan "Mailkern: settings sync across the webmail and the apps". The look and layout choices of the webmail and the apps follow the mailbox from device to device. The control plane keeps them as one document per mailbox in `mailbox_settings` (migration 0074).
+
+- **Built:** the table, the document's rules (`MailServer\MailboxSettingsRules`) and reading and saving it (`MailServer\MailboxSettingsService`). **Not built yet:** the client API and its refusal of a save made from an older version (#2236), then the webmail and the apps (#2234). Until then nothing writes a document.
+- **Whose:** the signed-in mailbox's own, found by who asks. The tenant's people cannot see it, as it says whom the user reads and what they search for.
+- **Known keys only, at every level:** `theme`, `palettes`, `fonts`, `messageBackground`, `mailLayout`, `listOrders`, `swipe`, `readDelayMs`, `undoSendMs`, `favourites`, `sectionOrder`, `labelsTitle`, `savedSearches`, `allInboxes`, `unreadView`, `calendarOptions`, `senderPaneOptions`, `remoteImages`, `imageSenders`, `signatureOptions`. Another key is 422 `unknown_field`: there is no key for a password, a token or a linked account, nor for what stays on the device (pane sizes, folded sections, notifications, snoozed reminders, the last view).
+- **A choice from a fixed set** (a palette, a font, a swipe action) is checked as a short word, not against the set: the apps read a word they do not know as their default, so a new palette needs no new server.
+- **Limits:** 65,535 bytes for the whole document (422 `too_large`), which is also what the column holds; 1,000 senders whose images load, 500 favourites, 200 list orders, 20 saved searches of 30 conditions.
+- **Version:** 0 while nothing was saved, 1 for the first document, one higher with each change. A save replaces the whole document; the same settings again change nothing.
+- **Deletion:** a deleted mailbox keeps its document, so a restore brings it back. Erasing the mailbox, its domain or its tenant erases it, and the mailbox's erase preview names it.
+- **Backup:** it is in the dump of the control plane's database ([`OPERATIONS.md`](OPERATIONS.md)).
+- **Not audited, not logged.**
+- **Tests:** `Unit\MailboxSettingsRulesTest`, `Integration\MailboxSettingsTest`, and the migration with its rollback in `Integration\MigratorTest`.
+
 ### Extensions in the control plane (#1427 S4, item #1487)
 
 The control plane offers what the mail server's extensions add only while the mail server has them. It reads mk-mail's `GET /internal/v1/extensions` (the manifests: name, version, protocols with their label and statement, internal calls) with the service token (`MailServer\Extensions\MailServerExtensions`, `CurlExtensionSource`).
