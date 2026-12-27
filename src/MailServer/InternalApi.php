@@ -247,10 +247,11 @@ final class InternalApi
             throw Failure::validation(array_map(static fn (array $e): array => ['pointer' => $e['pointer'], 'code' => $e['code'], 'message' => 'Not valid here.'], $errors));
         }
         \assert($body instanceof \stdClass);
-        if ($body->protocol === 'smtp' && ($key = $this->keyLogin((string) $body->password, isset($body->remote_ip) ? (string) $body->remote_ip : null)) !== null) {
+        $appOnly = ($body->app_password_only ?? false) === true; // the mailbox over MCP (#2268)
+        if (!$appOnly && $body->protocol === 'smtp' && ($key = $this->keyLogin((string) $body->password, isset($body->remote_ip) ? (string) $body->remote_ip : null)) !== null) {
             return $key;
         }
-        $mailbox = $this->directory->authenticate((string) $body->username, (string) $body->password, (string) $body->protocol);
+        $mailbox = $this->directory->authenticate((string) $body->username, (string) $body->password, (string) $body->protocol, ownPassword: !$appOnly);
         return Response::json(200, $mailbox->toInternal());
     }
 

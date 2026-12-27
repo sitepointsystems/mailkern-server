@@ -131,11 +131,21 @@ func (f fileJMAPLogins) Authenticate(_ context.Context, username, password strin
 type controlPlaneJMAPLogins struct{ client *controlplane.Client }
 
 func (c controlPlaneJMAPLogins) Authenticate(ctx context.Context, username, password string, remote netip.Addr) (jmapd.Account, error) {
+	return jmapLogin(ctx, c.client.Auth, username, password, remote)
+}
+
+// AuthenticateAppPassword is the sign-in of the mailbox over MCP (#2268): protocol "jmap" too, with an app password only.
+func (c controlPlaneJMAPLogins) AuthenticateAppPassword(ctx context.Context, username, password string, remote netip.Addr) (jmapd.Account, error) {
+	return jmapLogin(ctx, c.client.AppPasswordAuth, username, password, remote)
+}
+
+func jmapLogin(ctx context.Context, check func(ctx context.Context, username, password, protocol, remoteIP string) (controlplane.Mailbox, error),
+	username, password string, remote netip.Addr) (jmapd.Account, error) {
 	ip := ""
 	if remote.IsValid() {
 		ip = remote.String()
 	}
-	m, err := c.client.Auth(ctx, username, password, "jmap", ip)
+	m, err := check(ctx, username, password, "jmap", ip)
 	var refused *controlplane.Refused
 	switch {
 	case err == nil && m.Paused:

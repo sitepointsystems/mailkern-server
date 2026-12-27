@@ -306,6 +306,26 @@ func TestAuth(t *testing.T) {
 	}
 }
 
+// AppPasswordAuth (#2268) asks for an app password only, and a login that Auth cached with the same password is not
+// taken for one, nor the other way round.
+func TestAppPasswordAuthHasItsOwnCache(t *testing.T) {
+	f, c := newFake(t)
+	for _, step := range []struct {
+		auth  func(context.Context, string, string, string, string) (Mailbox, error)
+		calls int
+	}{{c.Auth, 1}, {c.AppPasswordAuth, 2}, {c.Auth, 2}, {c.AppPasswordAuth, 2}} {
+		if _, err := step.auth(ctx, "one@mail.example.com", "mailkern-right-password", "imap", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.count("POST /internal/v1/auth"); got != step.calls {
+			t.Fatalf("%d calls, want %d", got, step.calls)
+		}
+	}
+	if strings.Contains(f.bodies[0], "app_password_only") || !strings.Contains(f.bodies[1], `"app_password_only":true`) {
+		t.Fatalf("%q", f.bodies)
+	}
+}
+
 // A right login that is refused later (a password changed) drops its cache entry.
 func TestARefusedLoginDropsItsCacheEntry(t *testing.T) {
 	f, c := newFake(t)

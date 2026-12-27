@@ -248,8 +248,11 @@ final class MailDirectory
      *
      * Without $appPasswords only the mailbox's own password counts (#687, a browser sign-in): an app password given to
      * one device must not reach the account page, where the password is changed and app passwords are made.
+     *
+     * Without $ownPassword only an app password counts (#2268, the mailbox over MCP): the mailbox's own password is then
+     * a wrong one, with the same answer at the same cost.
      */
-    public function authenticate(string $username, string $password, string $protocol, bool $appPasswords = true): Mailbox
+    public function authenticate(string $username, string $password, string $protocol, bool $appPasswords = true, bool $ownPassword = true): Mailbox
     {
         $mailbox = strlen($username) <= 254 ? $this->mailbox($username) : null;
         if ($mailbox !== null && $mailbox->shared) {
@@ -271,7 +274,7 @@ final class MailDirectory
             }
         }
         if (!$ok) {
-            $hash = $mailbox === null ? null : $this->db->value('SELECT password_hash FROM mailboxes WHERE id = ?', [$mailbox->id]);
+            $hash = $mailbox === null || !$ownPassword ? null : $this->db->value('SELECT password_hash FROM mailboxes WHERE id = ?', [$mailbox->id]);
             $this->unknownHash ??= password_hash(bin2hex(random_bytes(16)), PASSWORD_ARGON2ID);
             $ok = password_verify($password, is_string($hash) ? $hash : $this->unknownHash);
             if (!$ok || $mailbox === null || !is_string($hash)) {

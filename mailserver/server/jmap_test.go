@@ -311,3 +311,41 @@ func TestControlPlaneJMAPLogins(t *testing.T) {
 		t.Fatalf("down: %v", err)
 	}
 }
+
+// The mailbox over MCP (#2268) asks the control plane for an app password only; a mailbox file has none, so there the
+// path does not exist.
+func TestTheMailboxOverMCPTakesAppPasswordsOnly(t *testing.T) {
+	cp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"app_password_only":true`) || !strings.Contains(string(body), `"protocol":"jmap"`) || !strings.Contains(string(body), `"password":"mailkern-app-pw"`) {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(401)
+			io.WriteString(w, `{"type":"x","title":"x","status":401,"code":"unauthenticated"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"address":"one@example.com","tenant_id":"tnt_01KBQ8ZJ2M4V7T0E9XW5Y3N6RA","mailbox_id":"mbx_01KBQ8ZJ3N5W8V1F0YX6Z4P7SB",`+
+			`"store":{"tenant":"`+mbOne.Tenant+`","mailbox":"`+mbOne.ID+`"},"quota":{"bytes":0,"messages":0},"protocols":["jmap"],"state":"active","accepts_mail":true}`)
+	}))
+	defer cp.Close()
+	client, err := controlplane.New(controlplane.Config{BaseURL: cp.URL, Token: testServiceToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logins jmapd.Authenticator = controlPlaneJMAPLogins{client}
+	app, ok := logins.(jmapd.AppPasswords)
+	if !ok {
+		t.Fatal("the control plane's logins take no app passwords")
+	}
+	ip := netip.MustParseAddr("192.0.2.7")
+	if acc, err := app.AuthenticateAppPassword(context.Background(), "one@example.com", "mailkern-app-pw", ip); err != nil || acc.Mailbox != mbOne {
+		t.Fatalf("%+v %v", acc, err)
+	}
+	if _, err := app.AuthenticateAppPassword(context.Background(), "one@example.com", "mailkern-own-pw", ip); !errors.Is(err, jmapd.ErrBadLogin) {
+		t.Fatalf("own password: %v", err)
+	}
+	var file jmapd.Authenticator = fileJMAPLogins{}
+	if _, ok := file.(jmapd.AppPasswords); ok {
+		t.Fatal("a mailbox file takes app passwords")
+	}
+}

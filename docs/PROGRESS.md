@@ -4,7 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
-**Settings sync, the server's second step: the client API** (this pull request, work item #2236; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
+**A mailbox over MCP, the first step: sign in and read mail** (this pull request, work item #2268; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+- **Now:** an assistant can list the folders of one mailbox, search its mail and read a message, at `/jmap/mcp` on the mail host. It changes nothing, and reading does not mark a message read.
+- **Sign-in:** the mailbox's address and an app password. The mailbox's own password and API keys do not work there.
+- **One mailbox only:** not a colleague's, not a shared one, not a linked account.
+- **Not yet:** writing mail, the calendar, to-dos and contacts.
+- **No migration, no new setting, no new proxy route.** Deploy the control plane before the mail server; the other way round, only this new path fails until both are there.
+
+**Settings sync, the server's second step: the client API** (work item #2236; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
 - **Now:** a signed-in mailbox can read and save its own settings document over JMAP: `MailboxSettings/get` and `MailboxSettings/set`, with the capability `urn:mailkern:params:jmap:mailboxsettings`. No call reaches another mailbox's document.
 - **Two devices:** a save names the version it was made from. If another device saved since, it is refused and nothing changes.
 - **Nothing uses it yet:** the webmail and the apps are #2234. No migration.

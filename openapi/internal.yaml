@@ -49,6 +49,7 @@ paths:
                 password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
                 protocol: { type: string, pattern: "^[a-z][a-z0-9]{0,31}$", description: "imap, pop3, smtp, jmap, caldav, or a protocol one of the extensions declares (GET /internal/v1/extensions)" }
                 remote_ip: { type: string, maxLength: 45 }
+                app_password_only: { type: boolean, description: "#2268, the mailbox over MCP: only one of the mailbox's app passwords counts. Its own password and an API key are then a wrong password (401). Left out: false." }
       responses:
         '200':
           description: The login is right.
