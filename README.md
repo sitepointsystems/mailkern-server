@@ -53,6 +53,14 @@ php bin/test --go-fuzz ./internal/depspolicy FuzzParseGoMod 30   # fuzzes one ta
 - `.github/workflows/ci.yml` runs every PHP suite, by hand.
 - `.github/workflows/go.yml` runs `php bin/test --go` on every pull request that changes more than documentation, and by hand.
 - `.github/workflows/go-fuzz.yml` fuzzes every target for 30 s, weekly (Sunday 02:17 UTC) and by hand. It keeps a failing input as a workflow artifact.
+- `.github/workflows/audit.yml` runs `php bin/dependency-audit` on every pull request, and by hand.
+
+**The dependency audit:** `php bin/dependency-audit` runs `composer audit --locked` and `npm audit` on the lock files.
+
+- It fails on a fault rated high or critical that has a fix. A lower or unrated one, or one without a fix, is shown and does not fail.
+- An exception is a line in `dependency-audit-exceptions.txt`: the advisory's number, an end date and the reason. After that date the audit fails again.
+- When an advisory service cannot be reached, the audit fails and says so (exit code 2).
+- It needs the network and npm, and Composer 2.4 or newer; without one it runs the Composer image of the `Dockerfile` with Docker.
 
 `php bin/test --go` runs `go test -json ./...` in the `tests-go` service of `compose.local.yml`, profile `mailserver`. That service is the `toolchain` stage of `mailserver/Dockerfile`: the official Go image, pinned by tag and digest in that file and nowhere else. The run:
 

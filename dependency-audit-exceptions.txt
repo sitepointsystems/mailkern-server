@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Faults that bin/dependency-audit does not fail on, for a time. One per line:
+#
+#   <advisory number> <last day it holds, YYYY-MM-DD> <reason>
+#
+# The number is the one the audit prints (PKSA-..., GHSA-..., or the CVE). After that day the audit fails again.
