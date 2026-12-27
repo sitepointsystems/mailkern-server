@@ -234,6 +234,7 @@ func TestMCPMessages(t *testing.T) {
 		hints := map[string]string{ // read only, destructive, open world; those not named only read
 			"mail_drafts_create": "false false false", "mail_messages_reply": "false false false", "mail_drafts_send": "false true true",
 			"mail_messages_mark": "false false false", "mail_messages_move": "false false false", "mail_messages_trash": "false true false",
+			"calendar_events_create": "false false false", "calendar_events_change": "false false false", "calendar_events_delete": "false true false",
 		}
 		want, writes := hints[tool["name"].(string)]
 		if !writes {
@@ -250,7 +251,8 @@ func TestMCPMessages(t *testing.T) {
 		}
 	}
 	if !slices.Equal(names, []string{"mail_folders_list", "mail_messages_search", "mail_messages_get", "mail_drafts_create",
-		"mail_messages_reply", "mail_drafts_send", "mail_messages_mark", "mail_messages_move", "mail_messages_trash"}) {
+		"mail_messages_reply", "mail_drafts_send", "mail_messages_mark", "mail_messages_move", "mail_messages_trash",
+		"calendar_calendars_list", "calendar_events_search", "calendar_events_get", "calendar_events_create", "calendar_events_change", "calendar_events_delete"}) {
 		t.Errorf("%v", names)
 	}
 }

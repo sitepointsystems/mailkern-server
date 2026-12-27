@@ -4,12 +4,20 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
-**A mailbox over MCP, the second step: write mail** (this pull request, work item #2269; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+**A mailbox over MCP, the third step: the calendar** (this pull request, work item #2270; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+- **Now:** an assistant can list the mailbox's calendars, find and read events, and create, change and delete them. In a repeating event it can change or delete one occurrence.
+- **Alerts:** an event it creates carries an alert 15 minutes before it starts, or at the times it is told. The alert is stored in the event as any calendar program stores one, so a phone that syncs the calendar gets it. **Not tried on a real iPhone yet.**
+- **Deleting is for good** (the owner's answer of 2026-12-27), as the calendars have no Trash. It asks first, as sending does: a preview with a token, then the deletion.
+- **Nobody is mailed.** An event with other people in it can be read, but not changed or deleted this way; so can a copy that a calendar copy rule keeps.
+- **Not yet:** inviting people, making an event that repeats, moving a whole series in time, to-dos and contacts.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A mailbox over MCP, the second step: write mail** (work item #2269; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
 - **Now:** an assistant can write a draft or a reply, send it, flag messages, mark them read or unread, move them, and move them to Trash.
 - **Sending and Trash ask first:** the first call only shows what would happen and gives a token; the second, with the token, does it. A token works once, for 10 minutes. The server cannot see whether the assistant asked the person, so its own program should ask as well.
-- **No tool deletes for good.** Trash is emptied by the tenant's retention, as before.
+- **No tool deletes mail for good.** Trash is emptied by the tenant's retention, as before.
 - **One mailbox only**, as for reading, and mail goes out only as its own address or an alias.
-- **Not yet:** attachments and formatted text in a draft, the calendar, to-dos and contacts.
+- **Not yet:** attachments and formatted text in a draft.
 - **No migration, no new setting.** Only the mail server changes.
 
 **A mailbox over MCP, the first step: sign in and read mail** (work item #2268; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").

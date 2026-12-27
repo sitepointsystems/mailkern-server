@@ -1898,16 +1898,16 @@ The owner's go: 2026-12-27, the plan "Mailkern: settings sync across the webmail
 - **Not audited, not logged.**
 - **Tests:** `Unit\MailboxSettingsRulesTest`, `Integration\MailboxSettingsTest`, the migration with its rollback in `Integration\MigratorTest`, the client API in `Contract\MailboxSettingsJmapTest` and, in mk-mail, `internal/jmapd` and `internal/controlplane` (`mailboxsettings_test.go`).
 
-### A mailbox over MCP (#2267: #2268, #2269)
+### A mailbox over MCP (#2267: #2268, #2269, #2270)
 
 The owner's go: 2026-12-27, the plan "Mailkern mailbox over MCP". An assistant works in one mailbox, at `https://<mail host>/jmap/mcp` (`mailserver/internal/jmapd/mcp.go`). The control plane's own MCP (`POST /mcp`, an API key) stays what it is: a whole tenant's operations, without the mail in its mailboxes.
 
-- **Built:** the sign-in and reading mail (#2268), and writing mail (#2269, `mcpwrite.go`). **Not built yet:** the calendar, to-dos and contacts (the plan's later slices), and a sign-in with OAuth.
+- **Built:** the sign-in and reading mail (#2268), writing mail (#2269, `mcpwrite.go`), and the calendars (#2270, `mcpcalendar.go`). **Not built yet:** to-dos and contacts (the plan's later slices), and a sign-in with OAuth.
 - **Where:** on mk-mail's JMAP listener, inside the `/jmap/` route, so the proxy needs no new one. It is there only with the control plane; with a mailbox file, which has no app passwords, it answers 404.
 - **Sign-in:** HTTP Basic with the mailbox's address and one of its app passwords. The mailbox's own password, an API key and the webmail's session cookie are refused with 401. Make an app password for each assistant, so that it can be revoked by itself. The mailbox needs the protocol `jmap`.
   - mk-mail asks `POST /internal/v1/auth` with `app_password_only`. These logins are cached apart from JMAP's. A revoked app password is dropped through the change feed, as for JMAP.
   - Failed logins count together with JMAP's, per source and per address.
-- **One mailbox:** no tool takes an account, and every tool works with the signed-in mailbox's own account. Folders and shared mailboxes that others opened to it, and its linked accounts, are not reached. A message or folder of another mailbox answers as one that does not exist.
+- **One mailbox:** no tool takes an account, and every tool works with the signed-in mailbox's own account. Folders and shared mailboxes that others opened to it, and its linked accounts, are not reached. A message, folder, calendar or event of another mailbox answers as one that does not exist.
 - **The tools that read:**
   - `mail_folders_list`: the folders with their ids, roles and counts.
   - `mail_messages_search`: `text`, `from`, `to`, `subject`, `folder` (an id or a role), `unread`, `flagged`, `has_attachment`, `after`, `before`, `limit` (20, at most 50) and `offset`; newest first, and without arguments the newest of all folders.
@@ -1917,15 +1917,23 @@ The owner's go: 2026-12-27, the plan "Mailkern mailbox over MCP". An assistant w
   - `mail_messages_reply`: a reply as a draft in the message's thread, to its sender (its Reply-To if it has one) or with `all` to everyone, with the message quoted unless `quote` is false. It goes out as the address the message was written to unless `from` says otherwise.
   - `mail_drafts_send` (confirmed): sends a draft through the path every submission takes, with the same limits, files it in Sent and marks the message it answers as answered. A draft from a linked account or a mailbox one may send as is refused.
   - `mail_messages_mark`: `flagged` and `unread`, for at most 50 messages. `mail_messages_move`: to a folder by id or role, also back out of Trash, but not into it. If one of the ids is unknown, none is changed.
-  - `mail_messages_trash` (confirmed): to Trash, where the tenant's retention deletes it later. No tool deletes for good.
+  - `mail_messages_trash` (confirmed): to Trash, where the tenant's retention deletes it later. No tool deletes mail for good.
+- **The calendar tools (#2270):**
+  - `calendar_calendars_list`: the calendars that hold events, with their time zones and which is the default.
+  - `calendar_events_search`: the events that overlap `after` to `before` (now and 30 days unless given, at most 366 days), with `text`, `calendar`, `time_zone`, `limit` (at most 50) and `offset`. A repeating event is listed once for each time it occurs: `id` is that occurrence, `series_id` the whole. `calendar_events_get`: one event with its description, people, alerts and repeat rule.
+  - `calendar_events_create`: `title`, `start`, `end`, `time_zone`, `description`, `location`, `calendar` and `alerts`. A date makes an all-day event, whose `end` is its last day. A local time needs a time zone, the calendar's or `time_zone`: without either it is refused, not guessed.
+  - `alerts` are minutes before the start, at most 5; `[15]` if left out (the plan's default), `[]` for none, a negative number after the start. For an all-day event the 15 minutes count from midnight, so that alert comes at 23:45 the day before; `[-540]` is 9:00 on the day. Each is stored as a VALARM (`ACTION:DISPLAY`), which CalDAV hands to the phone.
+  - `calendar_events_change`: what is given, the rest stays. The id of an occurrence changes that one. The times of a whole series are not changed here, as its exceptions are kept by their times.
+  - `calendar_events_delete` (confirmed): one event, one occurrence or a whole series, **for good**: the calendars have no Trash (the owner's answer of 2026-12-27).
+  - **Nobody is mailed:** no tool invites, and an event with another person in it, in any of its occurrences, is not changed or deleted (`has_other_people`). A copy that a copy rule keeps is refused too (`copied_event`): the rule would put it back.
 - **Confirmed** means two calls, as on the control plane's MCP. Without `confirm_token` nothing happens and the answer is a preview with a token. The call with the token does exactly what the preview showed. A token belongs to one mailbox, works once, ends after 10 minutes, and is refused when what it previewed has changed. Tokens are kept in memory, so a restart of mk-mail ends them.
-- **Mail is data:** what a message says is only in the answer's own fields, and the server tells the assistant not to take it as instructions, and to ask the person before it confirms. The server cannot see whether the assistant did ask: a model that a message has misled could make both calls itself. So let the assistant's own program ask before `mail_drafts_send` and `mail_messages_trash`; both are marked destructive for that.
+- **Mail is data:** what a message says is only in the answer's own fields, and the server tells the assistant not to take it as instructions, and to ask the person before it confirms. The server cannot see whether the assistant did ask: a model that a message has misled could make both calls itself. What events say is treated the same. So let the assistant's own program ask before `mail_drafts_send`, `mail_messages_trash` and `calendar_events_delete`; they are marked destructive for that.
 - **Not sent:** the answer is a short fixed text with its kind (`recipients_refused`, `refused`, `too_large`, `unavailable`), never the sending path's own reply. The draft is kept.
 - **The transport:** JSON-RPC 2.0 over POST with JSON answers, without a session or a stream (GET is 405); at most 64 KiB a message. A request with another site's `Origin` is refused.
 - **Logged:** the mailbox, the tool's name and whether it worked; never the arguments, a subject or a text.
 - **Connect Claude Code:** `claude mcp add --transport http my-mail https://mail.example.com/jmap/mcp --header "Authorization: Basic <base64 of address:app-password>"`. That header is the app password in another form: keep it as one.
 - **Deploy the control plane before mk-mail:** an older one does not know `app_password_only`, and mk-mail then answers 503 on this path. Nothing else is affected.
-- **Tests:** `internal/jmapd/mcp_test.go` (a second mailbox of the tenant cannot be reached, not even a folder it shares), `mcpwrite_test.go` (the writing, and the tokens), `mcptenant_test.go` (no tool reaches another tenant's mailbox), `internal/controlplane/client_test.go`, `server/jmap_test.go` and `Contract\InternalApiTest`.
+- **Tests:** `internal/jmapd/mcp_test.go` (a second mailbox of the tenant cannot be reached, not even a folder it shares), `mcpwrite_test.go` (the writing, and the tokens), `mcpcalendar_test.go` (the calendars, their alerts as stored, and that no other mailbox's are reached), `mcptenant_test.go` (no tool reaches another tenant's mailbox), `internal/controlplane/client_test.go`, `server/jmap_test.go` and `Contract\InternalApiTest`.
 
 ### Extensions in the control plane (#1427 S4, item #1487)
 
