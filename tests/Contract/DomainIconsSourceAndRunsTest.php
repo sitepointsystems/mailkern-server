@@ -104,7 +104,7 @@ final class DomainIconsSourceAndRunsTest extends AppTestCase
             self::assertStringNotContainsString($this->publishable, $body, "body $i");
             self::assertStringNotContainsString(substr($this->publishable, 3, 12), $body, "a part of the key in body $i");
         }
-        self::assertSame(['domain_icons.enabled', 'domain_icons.source_changed', 'domain_icons.request_cap_changed', 'domain_icons.key_set', 'domain_icons.source_changed', 'domain_icons.key_replaced'],
+        self::assertSame(['domain_icons.source_changed', 'domain_icons.request_cap_changed', 'domain_icons.key_set', 'domain_icons.source_changed', 'domain_icons.key_replaced'],
             $this->db->column("SELECT action FROM audit_events WHERE action LIKE 'domain_icons.%' ORDER BY id"));
     }
 
@@ -129,7 +129,7 @@ final class DomainIconsSourceAndRunsTest extends AppTestCase
         }
         self::assertSame(200, $this->http('PATCH', "/v1/tenants/{$api->publicId}/domain-icons", $this->iconKey($api), ['enabled' => true, 'key' => $this->secretKey], ['If-Match' => '"v0"'])->status);
         self::assertSame(200, $this->http('PATCH', "/v1/tenants/{$cdn->publicId}/domain-icons", $this->iconKey($cdn), ['enabled' => true, 'source' => 'cdn_test', 'key' => $this->publishable], ['If-Match' => '"v0"'])->status);
-        self::assertSame(200, $this->http('PATCH', "/v1/tenants/{$off->publicId}/domain-icons", $this->iconKey($off), ['key' => $this->secretKey], ['If-Match' => '"v0"'])->status);
+        self::assertSame(200, $this->http('PATCH', "/v1/tenants/{$off->publicId}/domain-icons", $this->iconKey($off), ['enabled' => false, 'key' => $this->secretKey], ['If-Match' => '"v0"'])->status);
 
         $list = $this->internal('GET', '/internal/v1/domain-icons/tenants');
         self::assertSame(200, $list->status, $list->body);

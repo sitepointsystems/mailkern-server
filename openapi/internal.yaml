@@ -1208,9 +1208,9 @@ paths:
         source. mk-mail takes a list without it (a control plane from before #1492) as no list.
 
         #1498, one icon store per logo.dev account: account is whose key the tenant runs on. `tenant` is its own key
-        (as above). `operator` is the platform operator's key, for a tenant with the setting on and no key of its own
-        while the operator key is on and not refused; then source, monthly_cap, spent_this_month and the pause are the
-        operator key's, the same on every such tenant, and mk-mail runs them as one job on one shared store, asking
+        (as above). `operator` is the platform operator's key, for a tenant without a key of its own that did not switch
+        domain icons off, one that never chose too (#2227), while the operator key is on and not refused; then
+        source, monthly_cap, spent_this_month and the pause are the operator key's, the same on every such tenant, and mk-mail runs them as one job on one shared store, asking
         the key with the operator key call. A tenant whose own key logo.dev refused is not put on the operator key.
         mk-mail takes a tenant without account (a control plane from before #1498) as on its own key.
       x-mailkern-access: service
@@ -1259,8 +1259,8 @@ paths:
         logo.dev's credits are used up until they renew; `cap`: the tenant's monthly cap; `rate`: logo.dev's rate
         limit; `backoff`: logo.dev or the network failing), whether logo.dev refused the key (401 or 403: the key is
         marked refused, and the tenant is not listed again until an owner replaces it), and for the API what the free
-        `GET /v2/account` answered. The setting's version does not move. 204; 404 `not_found` for a tenant without the
-        setting.
+        `GET /v2/account` answered. The setting's version does not move: a tenant that never chose stays at version 0
+        (#2227). 204; 404 `not_found` for a tenant without the setting while no operator setting was ever saved.
       x-mailkern-access: service
       parameters:
         - { name: tenant, in: path, required: true, schema: { type: string, maxLength: 40 } }

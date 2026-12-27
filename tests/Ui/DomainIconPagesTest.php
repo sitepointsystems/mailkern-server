@@ -45,14 +45,14 @@ final class DomainIconPagesTest extends AppTestCase
         $page = $this->dom($this->browser($owner, 'GET', $at));
         self::assertSame(['Domain icons'], $this->values($page, '//*[@data-tenant-tabs]/a[@aria-current="page"]'));
         self::assertSame(['no'], $this->values($page, '//*[@data-domain-icons]/@data-active'));
-        self::assertStringStartsWith('Off. Nothing is sent to logo.dev', $this->values($page, '//*[@data-icons-state]')[0]);
+        self::assertStringStartsWith('On, but nothing is looked up until you add your logo.dev secret key', $this->values($page, '//*[@data-icons-state]')[0]);
         $privacy = $this->values($page, '//*[@data-privacy]')[0];
         foreach (['sends the domain names of the people you get mail from and of your contacts to logo.dev', 'in the USA', 'records each domain looked up with the time', 'No address, name or message is sent', "Logo.dev's DPA"] as $words) {
             self::assertStringContainsString($words, $privacy);
         }
         self::assertSame(['https://www.logo.dev/legal/dpa'], $this->values($page, '//*[@data-privacy]//a[contains(., "DPA")]/@href'));
         self::assertStringContainsString('free Community plan, commercial use needs a public link to logo.dev', $this->values($page, '//*[@data-attribution]')[0]);
-        self::assertSame(0, $page->query('//input[@name="enabled"][@checked]')->length, 'off by default');
+        self::assertSame(1, $page->query('//input[@name="enabled"][@checked]')->length, 'on until an owner turns it off (#2227)');
         self::assertSame(['400'], $this->values($page, '//input[@name="monthly_credit_cap"]/@value'));
         self::assertSame(['password'], $this->values($page, '//input[@name="key"]/@type'));
         self::assertSame(0, $page->query('//button[@data-key-remove]')->length, 'no key to remove yet');
