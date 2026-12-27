@@ -223,6 +223,10 @@ final class UiRoutes
         foreach ($forwardDomains->routes() as [$method, $path, $handler]) {
             $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $forwardDomains->$handler(...)));
         }
+        $platformLinkedAccounts = new PlatformLinkedAccountPages($this->pages);
+        foreach ($platformLinkedAccounts->routes() as [$method, $path, $handler]) {
+            $router->add($method, $path, fn (Request $r, array $params): Response => $this->signedIn($r, $params, $platformLinkedAccounts->$handler(...)));
+        }
     }
 
     /**

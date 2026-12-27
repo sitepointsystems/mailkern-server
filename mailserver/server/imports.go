@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/controlplane"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
@@ -52,10 +54,31 @@ func openImports(getenv func(string) string, client *controlplane.Client, st *st
 	return openImportsWith(getenv, client, st, graph.Config{}, imap.Options{}, linkedOpts, log)
 }
 
+// envLinkedMaxSynced is the most linked accounts synced at once, all mailboxes together (#2240).
+const envLinkedMaxSynced = "MK_MAIL_LINKED_MAX_SYNCED"
+
+// linkedMaxSynced reads it: 1 to controlplane.MaxLinkedPull, linked.DefaultMaxWorkers when it is not set. Anything else
+// stops the daemon.
+func linkedMaxSynced(getenv func(string) string) (int, error) {
+	v := strings.TrimSpace(getenv(envLinkedMaxSynced))
+	if v == "" {
+		return linked.DefaultMaxWorkers, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > controlplane.MaxLinkedPull {
+		return 0, fmt.Errorf("%s: a whole number from 1 to %d is needed", envLinkedMaxSynced, controlplane.MaxLinkedPull)
+	}
+	return n, nil
+}
+
 // openLinkedPull makes the linked accounts' pull (#1032) over the control plane, and has the store take each linked
 // account's quota from it (the allowance its mailbox's copies share, #1199), every other mailbox's from quotas. nil
-// without a store.
-func openLinkedPull(client *controlplane.Client, st *store.Store, quotas store.QuotaSource, opts imap.Options, log *slog.Logger) (*linked.Puller, error) {
+// without a store; a bad MK_MAIL_LINKED_MAX_SYNCED is refused either way.
+func openLinkedPull(getenv func(string) string, client *controlplane.Client, st *store.Store, quotas store.QuotaSource, opts imap.Options, log *slog.Logger) (*linked.Puller, error) {
+	maxSynced, err := linkedMaxSynced(getenv)
+	if err != nil {
+		return nil, err
+	}
 	if st == nil {
 		return nil, nil
 	}
@@ -63,6 +86,7 @@ func openLinkedPull(client *controlplane.Client, st *store.Store, quotas store.Q
 	if err != nil {
 		return nil, err
 	}
+	p.MaxWorkers = maxSynced
 	p.IMAP, p.SMTP = opts, opts
 	st.SetQuotas(linkedQuotas{pull: p, others: quotas})
 	return p, nil

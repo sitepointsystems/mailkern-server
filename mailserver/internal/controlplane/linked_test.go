@@ -59,6 +59,19 @@ func TestLinkedCapability(t *testing.T) {
 			t.Fatalf("%s: %v", bad, err)
 		}
 	}
+	// #2240: no number is no limit, and a limit may be above 100
+	for _, good := range []string{`{"authMethods":["password"],"presets":[]}`, `{"maxLinkedAccounts":101,"authMethods":["password"],"presets":[]}`, `{"maxLinkedAccounts":10000,"authMethods":["password"],"presets":[]}`} {
+		c, _ = newLinkedFake(t, 200, good)
+		if v, err := c.LinkedCapability(context.Background()); err != nil || string(v) != good {
+			t.Fatalf("%s: %v %s", good, err, v)
+		}
+	}
+	for _, bad := range []string{`{"maxLinkedAccounts":-1,"authMethods":["password"],"presets":[]}`, `{"maxLinkedAccounts":10001,"authMethods":["password"],"presets":[]}`} {
+		c, _ = newLinkedFake(t, 200, bad)
+		if _, err := c.LinkedCapability(context.Background()); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
 	// #1036: Google sign-in's part is passed on as it is
 	withOAuth := `{"maxLinkedAccounts":10,"authMethods":["password","oauth"],"presets":[],"oauth":{"google":{"preset":"gmail","redirectUri":"https://mail.example.com/oauth/google/callback","scope":"https://mail.google.com/","signInMinutes":10,"guide":{"steps":["One."],"workspace":[],"notes":[]}}}}`
 	c, _ = newLinkedFake(t, 200, withOAuth)

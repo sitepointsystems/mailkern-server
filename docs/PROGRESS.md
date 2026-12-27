@@ -8,7 +8,14 @@ Short and true. Updated by every pull request.
 - **What it is for:** the look and layout choices of the webmail and the apps will follow the mailbox from device to device. Today each device keeps its own.
 - **Now:** the server can store them, with known keys only and at most 64 KB. **Nothing uses it yet:** the client API is #2236, the webmail and the apps are #2234.
 - **Deleting:** a deleted mailbox keeps its settings for a restore; erasing it erases them. They are in the database's backup.
-- **Migration 0074** only adds an empty table, with `database/rollbacks/0074_mailbox_settings.sql`. Number 0073 belongs to another open pull request (#2240); the two can merge in either order.
+- **Migration 0074** only adds an empty table, with `database/rollbacks/0074_mailbox_settings.sql`.
+
+**Linked accounts: no limit, unless the platform sets one** (this pull request, work item #2240; [MAILSERVER.md](MAILSERVER.md), "How many linked accounts").
+- **The fault:** a mailbox could have 10 linked accounts and no more, and nothing but a code change could raise it.
+- **Now:** any number. A new page, Linked accounts, in the platform menu sets a limit for every mailbox, or none. It counts at once. A lower limit keeps the accounts there are; only new ones are refused.
+- **The mail server** syncs up to 500 linked accounts at once, all mailboxes together (100 before): `MK_MAIL_LINKED_MAX_SYNCED`. Active accounts past it wait; the page shows how many and the mail server logs it.
+- **A second limit found on the way:** the mail server read at most 64 KiB of the list of accounts, about 100 to 150 of them on the whole server. Past that no change of any linked account would have reached it. It now reads all 10,000 the list can hold.
+- **Migration 0073**, additive. **Deploy the mail server (`mk-mail`) before the control plane:** an older one refuses the answer without a number, and the webmail then loses its Linked accounts until it is updated.
 
 **AI assist and Domain icons say it when a key was not saved** (this pull request, work item #2228), on the platform's pages and the tenants' own.
 - **The fault:** a refused save emptied the key field without a word, so the next save could switch the setting on without a key.

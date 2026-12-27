@@ -1486,9 +1486,9 @@ components:
     LinkedAccountsCapability:
       type: object
       additionalProperties: false
-      required: [maxLinkedAccounts, authMethods, presets]
+      required: [authMethods, presets]
       properties:
-        maxLinkedAccounts: { type: integer, minimum: 1, maximum: 100 }
+        maxLinkedAccounts: { type: integer, minimum: 1, maximum: 10000, description: "The platform's limit a mailbox (#2240); left out while there is none" }
         authMethods: { type: array, items: { type: string, enum: [password, oauth] } }
         presets:
           type: array

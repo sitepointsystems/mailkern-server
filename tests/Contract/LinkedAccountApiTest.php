@@ -266,14 +266,32 @@ final class LinkedAccountApiTest extends AppTestCase
         self::assertSame([422, '/address', 'own_address'], $this->fieldAnswer($this->http('POST', $base, $secret, self::gmail(['address' => 'ONE@mail.example.com']))));
         self::assertSame(201, $this->http('POST', $base, $secret, self::gmail())->status);
         self::assertSame([409, 'already_linked'], $this->answer($this->http('POST', $base, $secret, self::gmail(['address' => self::ADDRESS]))));
-        for ($i = 2; $i <= 10; $i++) {
+        $link = function (int $i) use ($base, $secret): \Mailkern\Http\Response {
             $this->tick();
             $address = "person$i@example.net";
             $this->check->logins["imap.example.net:993/$address"] = self::APP_PASSWORD;
             $this->check->logins["smtp.example.net:587/$address"] = self::APP_PASSWORD;
-            self::assertSame(201, $this->http('POST', $base, $secret, self::ownServers(['address' => $address]))->status, "account $i");
+            return $this->http('POST', $base, $secret, self::ownServers(['address' => $address]));
+        };
+        // #2240: no limit unless an operator sets one, so an 11th account links
+        for ($i = 2; $i <= 11; $i++) {
+            self::assertSame(201, $link($i)->status, "account $i");
         }
-        self::assertSame([409, 'limit_reached'], $this->answer($this->http('POST', $base, $secret, self::ownServers(['address' => 'person11@example.net']))));
+        $limit = $this->services->linkedAccountLimit();
+        $limit->update($this->operatorActor(), 0, ['max_per_mailbox' => 11]);
+        self::assertSame([409, 'limit_reached'], $this->answer($link(12)), 'a set limit refuses the next one');
+
+        // a lower limit keeps the accounts there are, working: they are listed for the pull, paused and resumed
+        $limit->update($this->operatorActor(), 1, ['max_per_mailbox' => 1]);
+        self::assertSame([409, 'limit_reached'], $this->answer($link(12)));
+        self::assertSame(11, (int) $this->db->value("SELECT COUNT(*) FROM linked_accounts WHERE state = 'active'"));
+        $id = (string) $this->db->value('SELECT public_id FROM linked_accounts ORDER BY id DESC LIMIT 1');
+        self::assertSame('paused', $this->http('POST', "$base/$id/pause", $secret)->data()['state'] ?? null);
+        self::assertSame('active', $this->http('POST', "$base/$id/resume", $secret)->data()['state'] ?? null);
+
+        // and taking the limit away lets the next one in at once
+        $limit->update($this->operatorActor(), 2, ['max_per_mailbox' => null]);
+        self::assertSame(201, $link(12)->status);
 
         // a shared mailbox never logs in, and has no linked accounts
         $shared = $this->services->sharedMailboxService()->create($this->operatorActor(), $tenant->publicId, ['address' => 'team@mail.example.com'])->publicId;

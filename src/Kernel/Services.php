@@ -777,7 +777,13 @@ final class Services
     /** The linked accounts of the mailboxes at other providers (#1031). */
     public function linkedAccountService(): LinkedAccountService
     {
-        return new LinkedAccountService($this->db(), $this->clock, $this->linkedAccountRepository(), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountTokens(), $this->linkedAccountRemoval(), $this->linkedServersLookup());
+        return new LinkedAccountService($this->db(), $this->clock, $this->linkedAccountRepository(), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountLimit(), $this->linkedAccountTokens(), $this->linkedAccountRemoval(), $this->linkedServersLookup());
+    }
+
+    /** The most linked accounts a mailbox may have, and how many the mail server syncs (#2240). */
+    public function linkedAccountLimit(): \Mailkern\MailServer\Linked\LinkedAccountLimit
+    {
+        return new \Mailkern\MailServer\Linked\LinkedAccountLimit($this->db(), $this->audit(), $this->mailboxData());
     }
 
     /** The OAuth tokens of the linked accounts that sign in with Google (#1036). */
@@ -1561,6 +1567,7 @@ final class Services
             (new AssistController($this->assistService()))->handlers(),
             (new MailboxAiController($this->mailboxAiService()))->handlers(),
             (new LinkedAccountController($this->linkedAccountService()))->handlers(),
+            (new \Mailkern\Api\MailServer\LinkedAccountLimitController($this->linkedAccountLimit()))->handlers(),
             (new SharedMailboxController($this->sharedMailboxService()))->handlers(),
             (new MailboxSetupController($this->setupProfiles(), $this->clientPorts()))->handlers(),
             (new MailTraceController($this->mailTrace(), $this->tenantRepository()))->handlers(),
