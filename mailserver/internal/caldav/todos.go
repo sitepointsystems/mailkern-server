@@ -92,6 +92,8 @@ type Todo struct {
 	Created   time.Time // zero when it is not known
 	Updated   time.Time
 	Recurring bool
+	// Reminders are the moments it rings at, the earliest first (todoreminders.go).
+	Reminders []time.Time
 
 	Subtasks, OpenSubtasks int
 	Comments               int
@@ -722,6 +724,7 @@ func todoOf(cal, m *ical.Component) Todo {
 		Completed:   utcValue(m, "COMPLETED"),
 		Recurring:   m.Prop("RRULE") != nil || m.Prop("RDATE") != nil || m.Prop("RECURRENCE-ID") != nil || len(cal.ChildrenNamed("VTODO")) > 1,
 		due:         readDue(cal, m, "DUE"),
+		Reminders:   readReminders(cal, m),
 	}
 	if p := m.Prop("UID"); p != nil {
 		t.UID = ical.UnescapeText(p.Value)
@@ -863,7 +866,7 @@ func (c *todoCache) get(mb store.Mailbox) map[string]*Todo {
 func (c *todoCache) put(mb store.Mailbox, todos map[string]*Todo) {
 	e := &todoCacheEntry{todos: todos}
 	for _, t := range todos {
-		e.bytes += 512 + int64(len(t.UID)+len(t.Title)+len(t.Description)+len(t.parentUID))
+		e.bytes += 512 + int64(len(t.UID)+len(t.Title)+len(t.Description)+len(t.parentUID)+24*len(t.Reminders))
 		for _, tag := range t.Tags {
 			e.bytes += 16 + int64(len(tag))
 		}

@@ -84,7 +84,7 @@ func TestTodosSession(t *testing.T) {
 	ts, _ := newCalendarsServer(t)
 	s := sessionOf(t, ts, userOne, passOne)
 	id := acct(mbOne)
-	const want = `{"maxCommentBytes":16384,"maxCommentsPerTodo":1000,"maxDescriptionBytes":65536,"maxSubtasks":200,"maxTagBytes":255,"maxTags":50,"maxTitleBytes":1024,` +
+	const want = `{"maxCommentBytes":16384,"maxCommentsPerTodo":1000,"maxDescriptionBytes":65536,"maxReminders":20,"maxSubtasks":200,"maxTagBytes":255,"maxTags":50,"maxTitleBytes":1024,` +
 		`"todoQuerySortOptions":["due","priority","created","updated","completed","title"],"views":["open","today","overdue","tomorrow","coming","noDeadline","done"]}`
 	if got := asJSON(path(s, "accounts", id, "accountCapabilities", CapTodos)); got != want || asJSON(path(s, "capabilities", CapTodos)) != "{}" || path(s, "primaryAccounts", CapTodos) != id {
 		t.Errorf("session: %s", got)
@@ -166,7 +166,7 @@ func TestTodoSetAndGet(t *testing.T) {
 	delete(obj, "created")
 	delete(obj, "updated")
 	if want := `{"commentCount":0,"completed":null,"description":"line one\nline two","done":false,"due":"2026-12-14T14:00:00Z","id":"` + ids["z"] +
-		`","isRecurring":false,"lastCommentAt":null,"openSubtaskCount":1,"parentId":null,"priority":"high","subtaskCount":1,"tags":["Work","Home"],"title":"Report","uid":"report-1"}`; asJSON(obj) != want {
+		`","isRecurring":false,"lastCommentAt":null,"openSubtaskCount":1,"parentId":null,"priority":"high","reminders":[],"subtaskCount":1,"tags":["Work","Home"],"title":"Report","uid":"report-1"}`; asJSON(obj) != want {
 		t.Errorf("got  %s\nwant %s", asJSON(obj), want)
 	}
 	if snap, err := cal.Snapshot(accOne); err != nil || len(snap.Tasks) != 2 || snap.Task(ids["z"]) == nil {

@@ -47,6 +47,7 @@ The names are JMAP's. The API has the same fields in snake_case (see [The API an
 | `subtaskCount`, `openSubtaskCount` | UnsignedInt | server | | Its direct subtasks, and those not done. |
 | `commentCount` | UnsignedInt | server | | Its comments. |
 | `lastCommentAt` | UTCDate or null | server | | When the newest comment was made; null for none. An edit does not change it. With it a client can mark a todo whose comments were not opened since. |
+| `reminders` | UTCDate[] | client | VALARM | The moments it rings at, the earliest first. `[]` for none ([below](#reminders)). |
 
 ### Deadline
 
@@ -89,6 +90,20 @@ A todo is done when its STATUS is COMPLETED or it has a COMPLETED time, the rule
 - They are compared exactly: `Work` and `work` are two tags.
 - A tag exists while a todo has it. There is no tag object, so renaming or removing a tag is an update of each todo that has it.
 - A subtask has tags of its own. It does not inherit its parent's.
+
+### Reminders
+
+`reminders` (work item #2271) are the moments a phone or a calendar program that syncs the to-do rings at. mk-mail rings for none itself.
+
+- **A deadline alone is silent.** An iPhone rings for a to-do only when it has an alarm, so each reminder is stored as one: a VALARM with `ACTION:DISPLAY` and a `TRIGGER` that is a moment in UTC, the form an iPhone's Reminders writes itself.
+- A client writes the whole list: at most `maxReminders` UTCDates with whole seconds. In an update `null` is `[]`.
+- **They do not follow the deadline.** A client that moves `due` moves the reminders too, if they should. An alarm another program made relative to the deadline does follow it.
+- An alarm relative to the start or the deadline reads as the moment it stands for. One relative to a date or a wall time has no moment: it is not in the list, and a change of the list leaves it.
+- An alarm for a place (`X-APPLE-PROXIMITY`) and one with `ACTION:NONE` are neither shown nor changed.
+- An alarm at a moment that stays in the list is left as it is, its sound included.
+- **Over JMAP and the MCP of one mailbox only.** The `/v1` API and its MCP tools do not have `reminders` yet.
+
+**Whether an iPhone rings for one: seen in others' reports, not tried here.** In [a report on Nextcloud Tasks](https://github.com/nextcloud/tasks/issues/1059) from 2020, the to-do an iPad made over CalDAV had such an alarm and rang, and one with only a DUE did not. The test on a real iPhone with this server is in [TEST-SHEET.md](TEST-SHEET.md).
 
 ### Recurring todos
 
@@ -194,6 +209,7 @@ In the session's `capabilities` it is `{}`. `primaryAccounts` names the mailbox'
   "maxSubtasks": 200,
   "maxCommentBytes": 16384,
   "maxCommentsPerTodo": 1000,
+  "maxReminders": 20,
   "views": ["open", "today", "overdue", "tomorrow", "coming", "noDeadline", "done"],
   "todoQuerySortOptions": ["due", "priority", "created", "updated", "completed", "title"]
 }
@@ -232,8 +248,8 @@ All methods take `accountId` and are RFC 8620's standard ones (section 5) except
 **`Todo/queryChanges`** always answers `cannotCalculateChanges`, since a view changes with the clock and without any todo changing. A client queries again when the Todo state changes, and when the person's day turns.
 
 **`Todo/set`.**
-- **Create:** `title` (required), `description`, `priority`, `due`, `tags`, `parentId`, `done`, `uid`. `parentId` may be a creation reference (`#k1`) to a todo of the same call, so a todo and its subtasks can be made at once.
-- **Update:** the same without `uid`. `tags` is given whole. As in any PatchObject, `null` sets the default (`""`, `none`, `[]`, `false`, no deadline, no parent; a title has none), and a property set by the server may be given with the value it has, so a client may send the whole object back.
+- **Create:** `title` (required), `description`, `priority`, `due`, `tags`, `parentId`, `done`, `reminders`, `uid`. `parentId` may be a creation reference (`#k1`) to a todo of the same call, so a todo and its subtasks can be made at once.
+- **Update:** the same without `uid`. `tags` is given whole. As in any PatchObject, `null` sets the default (`""`, `none`, `[]`, `false`, no deadline, no parent, no reminders; a title has none), and a property set by the server may be given with the value it has, so a client may send the whole object back.
 - **Destroy:** the todo and its comments.
 - **Two extra arguments** say what becomes of subtasks. They apply to the whole call:
   - `onCompleteSubtasks`: `"complete"` or `"leave"`
@@ -321,7 +337,8 @@ A Todo in the answer:
   "subtaskCount": 2,
   "openSubtaskCount": 1,
   "commentCount": 1,
-  "lastCommentAt": "2026-12-13T10:05:42.118Z"
+  "lastCommentAt": "2026-12-13T10:05:42.118Z",
+  "reminders": ["2026-12-14T14:00:00Z"]
 }
 ```
 
@@ -428,6 +445,7 @@ They follow the rule of `calendars:read` and `calendars:write`, since todos are 
 | Comments of a todo | 1000 |
 | Todos of a mailbox | the calendar storage's own limits: 10,000 objects a calendar, 1 MiB an object, 256 MiB a mailbox, events and comments included |
 | Deadline | years 1 to 9999 |
+| Reminders of a todo | 20 |
 | `q`, `text` | 200 characters |
 | API page | 200, 50 by default |
 | JMAP | the session's core limits, and 1000 ids a query |
@@ -518,4 +536,4 @@ Slice T3: `mailserver/internal/jmapd/todos.go` and `todocomments.go`, and the st
 
 ## Not in v1
 
-Left out by the plan: reminders at the deadline (an alarm in the VTODO is kept, nothing fires it), editing recurring todos, attachments, sharing a todo, assignees, sections and boards, and an import from another todo service.
+Left out by the plan: a reminder made for every deadline ([reminders](#reminders) are set by the client, and the phone rings), editing recurring todos, attachments, sharing a todo, assignees, sections and boards, and an import from another todo service.

@@ -4,12 +4,21 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
-**A mailbox over MCP, the third step: the calendar** (this pull request, work item #2270; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+**A mailbox over MCP, the fourth step: to-dos and contacts** (this pull request, work item #2271; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+- **Now:** an assistant can find, read, make, change, complete and delete to-dos, with their tags, subtasks and comments; and find, read, make and change contacts.
+- **Reminders:** a to-do with a time it is due gets a reminder at that time. It is stored as an alarm in the to-do, in the form an iPhone writes itself. For a to-do due on a day, the assistant must say when to remind, or that it should not.
+- **Not tried on a real iPhone yet.** Public reports say it rings for such an alarm, and not for a deadline alone. The test is step 6 of part 9 in [TEST-SHEET.md](TEST-SHEET.md).
+- **Deleting a to-do is for good**, after a preview and a token, as for an event. No tool deletes a contact.
+- **New in the JMAP to-dos too:** the property `reminders` ([TODOS.md](TODOS.md), "Reminders"). The API of the control plane does not have it yet.
+- **Not yet:** changing or deleting a comment, changing a to-do that repeats, a choice of address book.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A mailbox over MCP, the third step: the calendar** (work item #2270; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
 - **Now:** an assistant can list the mailbox's calendars, find and read events, and create, change and delete them. In a repeating event it can change or delete one occurrence.
 - **Alerts:** an event it creates carries an alert 15 minutes before it starts, or at the times it is told. The alert is stored in the event as any calendar program stores one, so a phone that syncs the calendar gets it. **Not tried on a real iPhone yet.**
 - **Deleting is for good** (the owner's answer of 2026-12-27), as the calendars have no Trash. It asks first, as sending does: a preview with a token, then the deletion.
 - **Nobody is mailed.** An event with other people in it can be read, but not changed or deleted this way; so can a copy that a calendar copy rule keeps.
-- **Not yet:** inviting people, making an event that repeats, moving a whole series in time, to-dos and contacts.
+- **Not yet:** inviting people, making an event that repeats, moving a whole series in time.
 - **No migration, no new setting.** Only the mail server changes.
 
 **A mailbox over MCP, the second step: write mail** (work item #2269; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").

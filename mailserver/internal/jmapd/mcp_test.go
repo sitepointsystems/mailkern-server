@@ -235,6 +235,8 @@ func TestMCPMessages(t *testing.T) {
 			"mail_drafts_create": "false false false", "mail_messages_reply": "false false false", "mail_drafts_send": "false true true",
 			"mail_messages_mark": "false false false", "mail_messages_move": "false false false", "mail_messages_trash": "false true false",
 			"calendar_events_create": "false false false", "calendar_events_change": "false false false", "calendar_events_delete": "false true false",
+			"todos_create": "false false false", "todos_change": "false false false", "todos_delete": "false true false", "todos_comments_create": "false false false",
+			"contacts_create": "false false false", "contacts_change": "false false false",
 		}
 		want, writes := hints[tool["name"].(string)]
 		if !writes {
@@ -252,7 +254,9 @@ func TestMCPMessages(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"mail_folders_list", "mail_messages_search", "mail_messages_get", "mail_drafts_create",
 		"mail_messages_reply", "mail_drafts_send", "mail_messages_mark", "mail_messages_move", "mail_messages_trash",
-		"calendar_calendars_list", "calendar_events_search", "calendar_events_get", "calendar_events_create", "calendar_events_change", "calendar_events_delete"}) {
+		"calendar_calendars_list", "calendar_events_search", "calendar_events_get", "calendar_events_create", "calendar_events_change", "calendar_events_delete",
+		"todos_search", "todos_get", "todos_create", "todos_change", "todos_delete", "todos_tags_list", "todos_comments_list", "todos_comments_create",
+		"contacts_search", "contacts_get", "contacts_create", "contacts_change"}) {
 		t.Errorf("%v", names)
 	}
 }

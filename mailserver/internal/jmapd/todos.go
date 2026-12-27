@@ -57,17 +57,17 @@ func todosCapability() map[string]any {
 	return map[string]any{
 		"maxTitleBytes": caldav.MaxTitleBytes, "maxDescriptionBytes": caldav.MaxDescriptionBytes, "maxTags": caldav.MaxTags,
 		"maxTagBytes": caldav.MaxTagBytes, "maxSubtasks": caldav.MaxSubtasks, "maxCommentBytes": caldav.MaxCommentBytes,
-		"maxCommentsPerTodo": caldav.MaxCommentsPerTodo, "views": views, "todoQuerySortOptions": caldav.TodoSorts,
+		"maxCommentsPerTodo": caldav.MaxCommentsPerTodo, "maxReminders": caldav.MaxReminders, "views": views, "todoQuerySortOptions": caldav.TodoSorts,
 	}
 }
 
 var (
 	todoProperties = []string{
 		"id", "uid", "title", "description", "priority", "due", "tags", "parentId", "done", "completed", "created",
-		"updated", "isRecurring", "subtaskCount", "openSubtaskCount", "commentCount", "lastCommentAt",
+		"updated", "isRecurring", "subtaskCount", "openSubtaskCount", "commentCount", "lastCommentAt", "reminders",
 	}
 	// todoClientSet are the properties an update may change; a create may give uid too.
-	todoClientSet = []string{"title", "description", "priority", "due", "tags", "parentId", "done"}
+	todoClientSet = []string{"title", "description", "priority", "due", "tags", "parentId", "done", "reminders"}
 )
 
 // todosOf checks the accountId and gives the store of the todos.
@@ -90,11 +90,16 @@ func utcText(t time.Time) any {
 }
 
 func todoObject(t *caldav.Todo) map[string]any {
+	reminders := make([]any, len(t.Reminders))
+	for i, at := range t.Reminders {
+		reminders[i] = utcText(at)
+	}
 	return map[string]any{
 		"id": t.ID, "uid": t.UID, "title": t.Title, "description": t.Description, "priority": t.Priority,
 		"due": nilIf(t.Due == "", t.Due), "tags": orEmpty(t.Tags), "parentId": nilIf(t.Parent == "", t.Parent), "done": t.Done,
 		"completed": utcText(t.Completed), "created": utcText(t.Created), "updated": utcText(t.Updated), "isRecurring": t.Recurring,
 		"subtaskCount": t.Subtasks, "openSubtaskCount": t.OpenSubtasks, "commentCount": t.Comments, "lastCommentAt": utcText(t.LastComment),
+		"reminders": reminders,
 	}
 }
 
@@ -505,6 +510,8 @@ func todoPropertyOf(e *caldav.InvalidTodo) (name, rule string) {
 		return "due", "due is a date such as 2026-12-14, a UTCDate with whole seconds, or null."
 	case "tags":
 		return "tags", "tags are at most " + strconv.Itoa(caldav.MaxTags) + ", each one line of at most " + strconv.Itoa(caldav.MaxTagBytes) + " bytes."
+	case "reminders":
+		return "reminders", "reminders are at most " + strconv.Itoa(caldav.MaxReminders) + " UTCDates with whole seconds."
 	case "parent":
 		return "parentId", "parentId is a todo that is not a subtask itself, and a todo with subtasks has none."
 	}
@@ -585,6 +592,19 @@ func (c *call) todoPatch(obj map[string]json.RawMessage, update bool) (caldav.To
 			tags := []string{}
 			err = json.Unmarshal(raw, &tags)
 			p.Tags = &tags
+		case "reminders":
+			var given []string
+			err = json.Unmarshal(raw, &given)
+			list := []time.Time{}
+			for _, v := range given {
+				at, ok := utcDate(v)
+				if !ok {
+					_, rule := todoPropertyOf(&caldav.InvalidTodo{Property: k})
+					return p, badProps(rule, k)
+				}
+				list = append(list, at)
+			}
+			p.Reminders = &list
 		case "parentId":
 			if err == nil && !null {
 				if s, _ = c.resolveID(s); s == "" {
