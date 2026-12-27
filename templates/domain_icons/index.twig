@@ -10,7 +10,8 @@
   <section class="card mb-6" aria-labelledby="h-icons" data-domain-icons data-active="{{ settings.active ? 'yes' : 'no' }}">
     <div class="card-body">
       <h2 id="h-icons" class="mb-1">Icons from logo.dev</h2>
-      <p class="muted mb-4 text-sm" data-icons-state>
+      {% set serves_no_one = settings.enabled and not settings.active and not settings.shared_account %}
+      <p class="{{ serves_no_one ? 'alert-warning' : 'muted' }} mb-4 text-sm" data-icons-state{% if serves_no_one %} role="status" data-serves-no-one{% endif %}>
         {% if settings.active %}
           On. The mail server looks up the icons of the domains it has none for, a few at a time.
         {% elseif settings.shared_account %}
@@ -65,9 +66,10 @@
           <div class="field" data-field="key">
             {% set kind = form.source == 'cdn_test' ? 'publishable key' : 'secret key' %}
             <label for="f-key">{{ settings.key.set ? 'Replace the logo.dev ' ~ kind : 'logo.dev ' ~ kind }}</label>
-            <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="{{ form.source == 'cdn_test' ? 'pk_…' : 'sk_…' }}" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
+            <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="{{ form.source == 'cdn_test' ? 'pk_…' : 'sk_…' }}" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}{{ key_not_saved ? ' e-key-not-saved' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
             <p class="muted mt-1 text-xs" id="h-key">From your <a class="underline" href="https://www.logo.dev/dashboard/api-keys" target="_blank" rel="noopener noreferrer">logo.dev dashboard</a>: the secret key (sk_) for the API, or the publishable key (pk_) for the CDN test mode. It is checked with logo.dev and kept sealed; it is never shown again. {% if settings.key.set %}Leave it empty to keep the key you have.{% endif %}</p>
             <p class="field-error" id="e-key" data-error-for="key" {{ errors.key is defined ? '' : 'hidden' }}>{{ errors.key ?? '' }}</p>
+            {{ ui.key_not_saved(key_not_saved, settings.key.set) }}
           </div>
           <div class="field" data-field="monthly_credit_cap">
             <label for="f-cap">Monthly credit cap</label>

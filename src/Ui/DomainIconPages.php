@@ -86,13 +86,13 @@ final class DomainIconPages
         $version = (int) $r->formString('_version');
         $result = $ctx->call('platform_domain_icons.update', [], [], $body, ['if-match' => '"v' . $version . '"']);
         if ($result->status === 422) {
-            return $this->renderPlatform($ctx, $form, self::errors($result), $version, 422);
+            return $this->renderPlatform($ctx, $form, self::errors($result), $version, 422, $key !== '');
         }
         if ($result->status === 412) {
-            return $this->renderPlatform($ctx, errors: ['' => self::STALE], status: 412);
+            return $this->renderPlatform($ctx, errors: ['' => self::STALE], status: 412, keyTyped: $key !== '');
         }
         if ($result->status === 429 || $result->status === 503) {
-            return $this->renderPlatform($ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status);
+            return $this->renderPlatform($ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status, $key !== '');
         }
         if (!$result->ok()) {
             return $this->pages->failure($ctx, $result);
@@ -100,6 +100,7 @@ final class DomainIconPages
         $this->pages->notify($ctx, 'ok', match (true) {
             !$result->body['enabled'] => 'Operator key saved. It is off: tenants without a key of their own look nothing up.',
             !$result->body['key']['set'] => 'Operator key saved. It is on, but nothing is looked up until you add the logo.dev key.',
+            !$result->body['active'] => 'Operator key saved. It is on, but nothing is looked up until you replace the key that logo.dev refused.',
             default => 'Operator key saved. Tenants that turn domain icons on without a key of their own now share this logo.dev account.',
         });
         return Response::redirect(self::PLATFORM);
@@ -119,8 +120,9 @@ final class DomainIconPages
     /**
      * @param array{enabled: bool, source: string, monthly_credit_cap: string, monthly_request_cap: string}|null $form
      * @param array<string, string> $errors
+     * @param bool $keyTyped whether the refused save carried a key: the page says it was not saved, never the key
      */
-    private function renderPlatform(UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200): Response
+    private function renderPlatform(UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200, bool $keyTyped = false): Response
     {
         $settings = $ctx->call('platform_domain_icons.get');
         if (!$settings->ok()) {
@@ -141,6 +143,7 @@ final class DomainIconPages
                 'monthly_request_cap' => $requestCap === null ? '' : (string) $requestCap,
             ],
             'errors' => $errors,
+            'key_not_saved' => $keyTyped,
         ], $status);
     }
 
@@ -196,13 +199,13 @@ final class DomainIconPages
         $result = $ctx->call('domain_icons.update', ['tenant' => $tenant], [], $body, ['if-match' => '"v' . (int) $r->formString('_version') . '"']);
         $version = (int) $r->formString('_version');
         if ($result->status === 422) {
-            return $this->render($tenant, $ctx, $form, self::errors($result), $version, 422);
+            return $this->render($tenant, $ctx, $form, self::errors($result), $version, 422, $key !== '');
         }
         if ($result->status === 412) {
-            return $this->render($tenant, $ctx, errors: ['' => self::STALE], status: 412);
+            return $this->render($tenant, $ctx, errors: ['' => self::STALE], status: 412, keyTyped: $key !== '');
         }
         if ($result->status === 429 || $result->status === 503 || $result->status === 409) {
-            return $this->render($tenant, $ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status);
+            return $this->render($tenant, $ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status, $key !== '');
         }
         if (!$result->ok()) {
             return $this->pages->failure($ctx, $result);
@@ -210,6 +213,7 @@ final class DomainIconPages
         $this->pages->notify($ctx, 'ok', match (true) {
             !$result->body['enabled'] => 'Domain icons saved. They are off: nothing is sent to logo.dev.',
             !$result->body['key']['set'] => 'Domain icons saved. They are on, but nothing is looked up until you add your logo.dev secret key.',
+            !$result->body['active'] => 'Domain icons saved. They are on, but nothing is looked up until you replace the key that logo.dev refused.',
             default => 'Domain icons saved. The mail server looks up the icons of the domains it has none for, a few at a time.',
         });
         return Response::redirect(self::base($tenant));
@@ -252,8 +256,9 @@ final class DomainIconPages
     /**
      * @param array{enabled: bool, source: string, monthly_credit_cap: string, monthly_request_cap: string, never_look_up: string}|null $form what was sent; null for the setting as saved
      * @param array<string, string> $errors
+     * @param bool $keyTyped whether the refused save carried a key: the page says it was not saved, never the key
      */
-    private function render(string $tenant, UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200): Response
+    private function render(string $tenant, UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200, bool $keyTyped = false): Response
     {
         $parent = $this->pages->tenantContext($ctx, $tenant, 'domain_icons');
         if ($parent === null) {
@@ -281,6 +286,7 @@ final class DomainIconPages
                 'never_look_up' => implode("\n", $settings->body['never_look_up']),
             ],
             'errors' => $errors,
+            'key_not_saved' => $keyTyped,
         ], $status);
     }
 

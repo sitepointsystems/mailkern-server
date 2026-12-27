@@ -2,6 +2,14 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-27
+
+**AI assist and Domain icons say it when a key was not saved** (this pull request, work item #2228), on the platform's pages and the tenants' own.
+- **The fault:** a refused save emptied the key field without a word, so the next save could switch the setting on without a key.
+- **Now:** after a refused save that carried a key, the key field says that the key was not saved and must be typed again. The key is never sent back to the page.
+- **On, but serving no one** is a warning on the page that names what is missing, no longer a muted line.
+- **No migration, no new setting.**
+
 ## Status, 2026-12-25
 
 **A signed-out session is gone at once** (this pull request, work item #2033; [MAILSERVER.md](MAILSERVER.md), M4, "The owner's list").

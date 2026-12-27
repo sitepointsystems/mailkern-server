@@ -115,6 +115,11 @@
   </div>
 {% endmacro %}
 
+{# At a key field, on a page shown again after a refused save that carried a key (#2228): the field is empty, since a key is never written back, so the page says that the key was not saved. #}
+{% macro key_not_saved(typed, kept) %}
+  {% if typed %}<p class="field-error" id="e-key-not-saved" role="alert" data-key-not-saved>The key you typed was not saved. Type it again before you save.{% if kept %} The key set before is still kept.{% endif %}</p>{% endif %}
+{% endmacro %}
+
 {% macro badge(value, label = null) %}
   {% set colour = {'active': 'badge-green', 'suspended': 'badge-amber', 'owner': 'badge-blue', 'member': 'badge-green',
     'ready': 'badge-green', 'sandbox': 'badge-blue', 'feedback_pending': 'badge-amber', 'paused': 'badge-amber',
