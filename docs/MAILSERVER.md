@@ -1877,11 +1877,17 @@ The IMAP import's check and the linked account's check, create, update of its co
 - **One answer on another port:** there every failure but `address_refused` (decided on the host's address before anything is dialled, so it says nothing about the port) is the one reason `check_failed`: not reached, no TLS, a certificate for another name and a refused login look alike, in the answer, in `last_check` and in the audit. On the usual ports the reasons are told as before. The mail server itself not answering is 503 on any port: it is not the dial's outcome. What remains is the time an answer takes, bounded by the limit.
 - **Audit:** every dial is in the tenant's audit with the outcome as it was told: `mailbox.import_check_failed` (the account and the outcome) beside `mailbox.import_created` (now with outcome `ok`); `mailbox.linked_account_tested` for a test that kept nothing (a check before saving, a refused create or update: the address, the servers, `outcome` and each server's outcome); `mailbox.linked_account_checked` gains `outcome`.
 
-### A mailbox's settings document (#2233, step one: #2235)
+### A mailbox's settings document (#2233: #2235, #2236)
 
 The owner's go: 2026-12-27, the plan "Mailkern: settings sync across the webmail and the apps". The look and layout choices of the webmail and the apps follow the mailbox from device to device. The control plane keeps them as one document per mailbox in `mailbox_settings` (migration 0074).
 
-- **Built:** the table, the document's rules (`MailServer\MailboxSettingsRules`) and reading and saving it (`MailServer\MailboxSettingsService`). **Not built yet:** the client API and its refusal of a save made from an older version (#2236), then the webmail and the apps (#2234). Until then nothing writes a document.
+- **Built:** the table, the document's rules (`MailServer\MailboxSettingsRules`) reading and saving it (`MailServer\MailboxSettingsService`), and the client API over the mailbox's own JMAP session (#2236, below). **Not built yet:** the webmail and the apps (#2234). Until then nothing writes a document.
+- **The client API:** the capability `urn:mailkern:params:jmap:mailboxsettings`, on the mailbox's own session and account, with `maxBytes`. A server without it keeps no settings, and a client then keeps its own as before. Two methods:
+  - `MailboxSettings/get` `{accountId}` answers `{accountId, version, settings, updatedAt}`; with nothing saved, version 0, `{}` and null.
+  - `MailboxSettings/set` `{accountId, version, settings}` saves the whole document, made from `version` (as last read or saved; 0 for the first), and answers `{accountId, version, updatedAt}`.
+- **The version check:** a `set` whose version is not the saved one is `stateMismatch` and changes nothing, also when the settings are the same. The client reads the document again and decides what to keep. The mailbox's row is locked meanwhile, so of two devices that save at once one is refused.
+- **Its refusals** are method errors: `stateMismatch`; `invalidArguments` (an unknown or malformed setting; `properties` says where, as `settings/theme`); `tooLarge`; `accountNotSupportedByMethod` for a shared account; `accountNotFound`; `forbidden`; `serverUnavailable` when the control plane does not answer. Only the last is worth trying again.
+- **The way there:** mk-mail checks the login and the accountId and hands the call to the control plane (`POST /internal/v1/mailbox-settings/jmap`, at most 512 KiB, as JSON may escape a character to six bytes), naming the mailbox that signed in. No argument names a mailbox. A shared mailbox never signs in, so it has no document.
 - **Whose:** the signed-in mailbox's own, found by who asks. The tenant's people cannot see it, as it says whom the user reads and what they search for.
 - **Known keys only, at every level:** `theme`, `palettes`, `fonts`, `messageBackground`, `mailLayout`, `listOrders`, `swipe`, `readDelayMs`, `undoSendMs`, `favourites`, `sectionOrder`, `labelsTitle`, `savedSearches`, `allInboxes`, `unreadView`, `calendarOptions`, `senderPaneOptions`, `remoteImages`, `imageSenders`, `signatureOptions`. Another key is 422 `unknown_field`: there is no key for a password, a token or a linked account, nor for what stays on the device (pane sizes, folded sections, notifications, snoozed reminders, the last view).
 - **A choice from a fixed set** (a palette, a font, a swipe action) is checked as a short word, not against the set: the apps read a word they do not know as their default, so a new palette needs no new server.
@@ -1890,7 +1896,7 @@ The owner's go: 2026-12-27, the plan "Mailkern: settings sync across the webmail
 - **Deletion:** a deleted mailbox keeps its document, so a restore brings it back. Erasing the mailbox, its domain or its tenant erases it, and the mailbox's erase preview names it.
 - **Backup:** it is in the dump of the control plane's database ([`OPERATIONS.md`](OPERATIONS.md)).
 - **Not audited, not logged.**
-- **Tests:** `Unit\MailboxSettingsRulesTest`, `Integration\MailboxSettingsTest`, and the migration with its rollback in `Integration\MigratorTest`.
+- **Tests:** `Unit\MailboxSettingsRulesTest`, `Integration\MailboxSettingsTest`, the migration with its rollback in `Integration\MigratorTest`, the client API in `Contract\MailboxSettingsJmapTest` and, in mk-mail, `internal/jmapd` and `internal/controlplane` (`mailboxsettings_test.go`).
 
 ### Extensions in the control plane (#1427 S4, item #1487)
 

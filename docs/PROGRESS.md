@@ -4,10 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-27
 
-**Settings sync, the server's first step: one settings document per mailbox** (this pull request, work item #2235; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
+**Settings sync, the server's second step: the client API** (this pull request, work item #2236; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
+- **Now:** a signed-in mailbox can read and save its own settings document over JMAP: `MailboxSettings/get` and `MailboxSettings/set`, with the capability `urn:mailkern:params:jmap:mailboxsettings`. No call reaches another mailbox's document.
+- **Two devices:** a save names the version it was made from. If another device saved since, it is refused and nothing changes.
+- **Nothing uses it yet:** the webmail and the apps are #2234. No migration.
+
+**Settings sync, the server's first step: one settings document per mailbox** (work item #2235; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
 - **What it is for:** the look and layout choices of the webmail and the apps will follow the mailbox from device to device. Today each device keeps its own.
-- **Now:** the server can store them, with known keys only and at most 64 KB. **Nothing uses it yet:** the client API is #2236, the webmail and the apps are #2234.
-- **Deleting:** a deleted mailbox keeps its settings for a restore; erasing it erases them. They are in the database's backup.
+- **Now:** the server can store them, with known keys only and at most 64 KB.- **Deleting:** a deleted mailbox keeps its settings for a restore; erasing it erases them. They are in the database's backup.
 - **Migration 0074** only adds an empty table, with `database/rollbacks/0074_mailbox_settings.sql`.
 
 **Linked accounts: no limit, unless the platform sets one** (this pull request, work item #2240; [MAILSERVER.md](MAILSERVER.md), "How many linked accounts").
