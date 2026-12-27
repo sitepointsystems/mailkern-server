@@ -2,10 +2,10 @@
    SPDX-License-Identifier: AGPL-3.0-only #}
 {% extends 'layout.twig' %}
 {% import 'components/macros.twig' as ui %}
-{# Domain icons (#1425): the tenant's opt-in to icons from logo.dev, its own logo.dev secret key (never shown back), the monthly credit cap and its never look up list (#1492). Owners only (the API's scopes). #}
+{# Domain icons (#1425): the tenant's switch for icons from logo.dev (on until its owner turns it off, #2227), its own logo.dev secret key (never shown back), the monthly credit cap and its never look up list (#1492). Owners only (the API's scopes). #}
 {% block content %}
   {{ include('resource/_tenant.twig') }}
-  {{ ui.page_header('Domain icons', 'An icon for the companies ' ~ parent.name ~ ' gets mail from and for its contacts, in place of initials in the webmail. The icons come from logo.dev, with your own logo.dev account.', null, null) }}
+  {{ ui.page_header('Domain icons', 'An icon for the companies ' ~ parent.name ~ ' gets mail from and for its contacts, in place of initials in the webmail. The icons come from logo.dev, with ' ~ (settings.shared_account ? "the server's shared" : 'your own') ~ ' logo.dev account.', null, null) }}
 
   <section class="card mb-6" aria-labelledby="h-icons" data-domain-icons data-active="{{ settings.active ? 'yes' : 'no' }}">
     <div class="card-body">
@@ -15,7 +15,7 @@
         {% if settings.active %}
           On. The mail server looks up the icons of the domains it has none for, a few at a time.
         {% elseif settings.shared_account %}
-          <span data-shared-account>On, with the server's shared logo.dev account: you need no key of your own. Icons another tenant on it already has are not looked up again, and you are shown only those of your own senders and contacts. With a key of your own, your icons are kept apart on your own account.</span>
+          <span data-shared-account>On, with the server's shared logo.dev account: you need no key of your own. Icons another tenant on it already has are not looked up again, and you are shown only those of your own senders and contacts. With a key of your own, your icons are kept apart on your own account. To send nothing to logo.dev, turn the switch off below.</span>
         {% elseif settings.enabled and settings.key.refused_at %}
           On, but logo.dev refused your key on {{ settings.key.refused_at|when }}. Nothing is looked up until you replace it.
         {% elseif settings.enabled %}
@@ -26,7 +26,7 @@
       </p>
 
       <div class="alert-info mb-4 text-sm" data-privacy>
-        <p>Turning this on sends the domain names of the people you get mail from and of your contacts to logo.dev, a service in the USA, which records each domain looked up with the time. No address, name or message is sent. <a class="underline" href="https://www.logo.dev/legal/dpa" target="_blank" rel="noopener noreferrer">Logo.dev's DPA</a> applies.</p>
+        <p>While icons are looked up, Mailkern sends the domain names of the people you get mail from and of your contacts to logo.dev, a service in the USA, which records each domain looked up with the time. No address, name or message is sent. <a class="underline" href="https://www.logo.dev/legal/dpa" target="_blank" rel="noopener noreferrer">Logo.dev's DPA</a> applies.</p>
         <p class="mt-2" data-attribution>On logo.dev's free Community plan, commercial use needs a public link to logo.dev on your website (<a class="underline" href="https://www.logo.dev/docs/platform/attribution" target="_blank" rel="noopener noreferrer">their rules</a>). Paid plans need none.</p>
       </div>
 

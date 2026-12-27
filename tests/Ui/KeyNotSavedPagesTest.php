@@ -83,7 +83,7 @@ final class KeyNotSavedPagesTest extends AppTestCase
         $tenant = $this->tenant('Mail Co');
         $session = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
         $at = "/tenants/{$tenant->publicId}/domain-icons";
-        $form = ['enabled' => '1', 'source' => 'api', 'monthly_credit_cap' => '400', 'monthly_request_cap' => '5000', 'never_look_up' => ''];
+        $form = ['enabled' => '1', 'source' => 'api', 'monthly_credit_cap' => '200', 'monthly_request_cap' => '5000', 'never_look_up' => '']; // not the default cap: a save of only defaults changes nothing
         $this->refusals($session, $at, $form, ['monthly_credit_cap' => 'lots'], $this->iconKey, function (bool $down): void {
             $this->logoDev->down = $down;
         }, '//*[@data-icons-state][@data-serves-no-one]', 'until you add your logo.dev secret key');

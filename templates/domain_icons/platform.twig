@@ -2,9 +2,9 @@
    SPDX-License-Identifier: AGPL-3.0-only #}
 {% extends 'layout.twig' %}
 {% import 'components/macros.twig' as ui %}
-{# Domain icons of the platform (#1498): the operator's logo.dev key (never shown back), which every tenant that turns domain icons on without a key of its own runs on, with the monthly caps of that shared account. Platform operators only (platform_domain_icons.*). #}
+{# Domain icons of the platform (#1498): the operator's logo.dev key (never shown back), which every tenant without a key of its own runs on unless its owner switched domain icons off (#2227), with the monthly caps of that shared account. Platform operators only (platform_domain_icons.*). #}
 {% block content %}
-  {{ ui.page_header('Domain icons', 'One logo.dev account for every tenant that turns domain icons on without a key of its own. Those tenants share one store of icons, one monthly cap and one cost: an icon found for one is not looked up again for another.', null, null) }}
+  {{ ui.page_header('Domain icons', 'One logo.dev account for every tenant without a key of its own, unless its owner switched domain icons off. Those tenants share one store of icons, one monthly cap and one cost: an icon found for one is not looked up again for another.', null, null) }}
 
   <section class="card mb-6" aria-labelledby="h-operator-key" data-operator-icons data-active="{{ settings.active ? 'yes' : 'no' }}">
     <div class="card-body">
@@ -22,7 +22,7 @@
       </p>
 
       <div class="alert-info mb-4 text-sm" data-privacy>
-        <p>A tenant is on this account only once its own owners turn domain icons on; a tenant with the switch off sends nothing to logo.dev. A tenant with a key of its own keeps its own store and its own account. Each tenant is shown only the icons of its own senders and contacts, never what another tenant gets mail from.</p>
+        <p>While this is on, every tenant without a key of its own is on this account, also one whose owners never chose: the domain names of its senders and contacts are sent to logo.dev. Its owners can switch domain icons off, and then nothing is sent for it. A tenant with a key of its own keeps its own store and its own account. Each tenant is shown only the icons of its own senders and contacts, never what another tenant gets mail from.</p>
         <p class="mt-2" data-attribution>On logo.dev's free Community plan, commercial use needs a public link to logo.dev on your website (<a class="underline" href="https://www.logo.dev/docs/platform/attribution" target="_blank" rel="noopener noreferrer">their rules</a>). Paid plans need none.</p>
       </div>
 
