@@ -276,6 +276,16 @@ func parseDuration(s string, signed bool) (span, bool) {
 	return d, true
 }
 
+// OffsetSeconds is a SignedDuration, such as an OffsetTrigger's offset, in seconds; a day counts as 24 hours.
+func OffsetSeconds(s string) (int64, bool) {
+	d, ok := parseDuration(s, true)
+	n := d.days*86400 + d.seconds
+	if d.neg {
+		n = -n
+	}
+	return n, ok
+}
+
 // String writes the duration: PnDTnHnMnS, P0D when it is nothing, and "-" first when negative.
 func (d span) String() string {
 	var b strings.Builder
