@@ -26,7 +26,7 @@ use Mailkern\Tenants\Tenant;
 use Mailkern\Tenants\TenantRepository;
 
 /**
- * A tenant's domain icons from logo.dev (work item #1425, slice S1 of its plan): the opt-in, the tenant's own logo.dev
+ * A tenant's domain icons from logo.dev (work item #1425, slice S1 of its plan): the switch, the tenant's own logo.dev
  * secret key and the monthly credit cap, set by its owners (domain_icons:read and :write), and the key for mk-mail's
  * lookups (S2) over the internal API.
  *
@@ -42,13 +42,13 @@ use Mailkern\Tenants\TenantRepository;
  * - is opened in one place only, keyForMailServer(), for mk-mail's internal call. It is never in an answer, the page,
  *   the audit, a log line or an exception's message; the answers say only whether one is set, since when and by whom.
  *
- * Without the switch on and a key, mk-mail gets no key, and nothing is sent to logo.dev.
+ * With the switch off, or without a key to run on, mk-mail gets no key, and nothing is sent to logo.dev.
  *
  * The operator key (#1498, one icon store per logo.dev account): a platform operator may set one server-wide logo.dev
  * key on the platform's Domain icons page (platform_domain_icons.*), sealed for the platform with the purpose
- * logo_dev_operator_key, with its own switch, source and caps. Every tenant that turns icons on without a key of its
- * own then runs on it, sharing one icon store, one cap and one cost. A tenant with its own key keeps its own store.
- * A tenant with the switch off is on neither: nothing is sent for it.
+ * logo_dev_operator_key, with its own switch, source and caps. Every tenant without a key of its own then runs on it,
+ * one that never chose too (#2227), sharing one icon store, one cap and one cost. A tenant with its own key keeps its
+ * own store. A tenant that turned the switch off is on neither: nothing is sent for it. DomainIconSource decides it.
  */
 final class DomainIconService
 {
@@ -61,9 +61,6 @@ final class DomainIconService
      */
     public const string OPERATOR = 'platform';
     public const string OPERATOR_PURPOSE = 'logo_dev_operator_key';
-    /** Whose key a listed tenant runs on (#1498): its own, or the operator's. */
-    public const string ACCOUNT_TENANT = 'tenant';
-    public const string ACCOUNT_OPERATOR = 'operator';
     /** A secret key as logo.dev's dashboard shows it: sk_ and letters, digits, _ or -. */
     public const string KEY_PATTERN = '/\Ask_[A-Za-z0-9_-]{8,200}\z/';
     /** A publishable key, the only kind the CDN test mode takes (#1480): pk_ and letters, digits, _ or -. */
@@ -98,32 +95,28 @@ final class DomainIconService
 
     public function get(Actor $actor, string $tenantPublicId): DomainIconSettings
     {
-        $settings = $this->forTenant($this->tenant($actor, $tenantPublicId, Scope::DOMAIN_ICONS_READ)->id);
-        return $settings->withSharedAccount($this->onOperatorKey($settings));
+        return $this->shown($this->tenant($actor, $tenantPublicId, Scope::DOMAIN_ICONS_READ)->id);
     }
 
-    /**
-     * Whether a tenant's lookups run on the platform operator's key (#1498, the owner's answer 3 to question 2066):
-     * its setting is on, it keeps no key of its own (a key of its own that logo.dev refused is still its own: it is
-     * not moved onto the operator's account), and the operator key is on and not refused.
-     */
-    private function onOperatorKey(DomainIconSettings $tenant): bool
+    /** A tenant's setting as it is answered: saying whether it runs on the operator key (#1498, DomainIconSource). */
+    private function shown(int $tenantId): DomainIconSettings
     {
-        return $tenant->enabled && !$tenant->keySet && $this->operatorSettings()->active();
+        $settings = $this->forTenant($tenantId);
+        return $settings->withSharedAccount(DomainIconSource::of($settings, $this->operatorSettings()) === DomainIconSource::BY_OPERATOR);
     }
 
     /** The platform operator's domain icon setting (#1498): the operator key, its caps and its status. */
     public function operatorSettings(): DomainIconSettings
     {
-        return DomainIconSettings::fromRow($this->db->row('SELECT * FROM platform_domain_icons WHERE id = 1'));
+        return DomainIconSettings::operatorFromRow($this->db->row('SELECT * FROM platform_domain_icons WHERE id = 1'));
     }
 
-    /** The live tenants with domain icons on and no key of their own: those the operator key serves while active. */
+    /** The live tenants with a mail store that the operator key serves while it is active, those that never chose too (#2227). */
     public function tenantsOnOperatorKey(): int
     {
         return (int) $this->db->value(
-            'SELECT COUNT(*) FROM tenant_domain_icons i JOIN tenants t ON t.id = i.tenant_id LEFT JOIN tenants p ON p.id = t.parent_tenant_id'
-            . " WHERE i.enabled = 1 AND i.key_sealed IS NULL AND t.mail_store_id IS NOT NULL AND t.deleted_at IS NULL AND t.status = 'active'"
+            'SELECT COUNT(*) FROM tenants t LEFT JOIN tenant_domain_icons i ON i.tenant_id = t.id LEFT JOIN tenants p ON p.id = t.parent_tenant_id'
+            . ' WHERE ' . DomainIconSource::OPERATOR_SQL . " AND t.mail_store_id IS NOT NULL AND t.deleted_at IS NULL AND t.status = 'active'"
             . " AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'active'))",
         );
     }
@@ -269,13 +262,13 @@ final class DomainIconService
             }
             [$set, $events] = $this->changes($current, $given, $account, 'domain_icons', fn (#[\SensitiveParameter] string $key): string => $this->secrets->seal(self::AREA, $tenant->publicId, self::PURPOSE, $key), $actor->labelIn($tenant->id));
             if ($set === []) {
-                return $current;
+                return $this->shown($tenant->id);
             }
             $this->write($tenant->id, $actor, $version, $set);
             foreach ($events as [$action, $detail]) {
                 $this->audit->record($actor, $tenant->id, $action, 'tenant', $tenant->publicId, $detail);
             }
-            return $this->forTenant($tenant->id);
+            return $this->shown($tenant->id);
         });
     }
 
@@ -334,7 +327,7 @@ final class DomainIconService
 
     /**
      * Removes the kept key: the sealed value is deleted, and with it what logo.dev said of its account. The switch and
-     * the cap stay; without a key nothing is looked up. No key kept is not an error and changes nothing.
+     * the cap stay; while on, the tenant then runs on the operator key if that is active. No key kept is not an error and changes nothing.
      */
     public function deleteKey(Actor $actor, string $tenantPublicId): DomainIconSettings
     {
@@ -343,7 +336,7 @@ final class DomainIconService
             $this->db->row('SELECT id FROM tenants WHERE id = ? FOR UPDATE', [$tenant->id]);
             $current = $this->forTenant($tenant->id);
             if (!$current->keySet) {
-                return $current;
+                return $this->shown($tenant->id);
             }
             $this->write($tenant->id, $actor, $current->version, [
                 'key_sealed' => null, 'key_set_at' => null, 'key_set_by_label' => null, 'key_refused_at' => null,
@@ -351,7 +344,7 @@ final class DomainIconService
                 'paused_until' => null, 'paused_reason' => null,
             ]);
             $this->audit->record($actor, $tenant->id, 'domain_icons.key_removed', 'tenant', $tenant->publicId, ['was_enabled' => $current->enabled]);
-            return $this->forTenant($tenant->id);
+            return $this->shown($tenant->id);
         });
     }
 
@@ -387,25 +380,33 @@ final class DomainIconService
         $removed = $this->removeOnMailServer($tenant->id);
         return $this->db->transaction(function () use ($actor, $tenant, $removed): DomainIconSettings {
             $this->db->row('SELECT id FROM tenants WHERE id = ? FOR UPDATE', [$tenant->id]);
-            if ($this->forTenant($tenant->id)->version > 0) {
-                $this->db->update('tenant_domain_icons', ['icons_found' => 0, 'domains_without_logo' => 0], ['tenant_id' => $tenant->id]);
-            }
+            $this->db->update('tenant_domain_icons', ['icons_found' => 0, 'domains_without_logo' => 0], ['tenant_id' => $tenant->id]);
             $this->audit->record($actor, $tenant->id, 'domain_icons.removed', 'tenant', $tenant->publicId, ['icons' => $removed]);
-            return $this->forTenant($tenant->id);
+            return $this->shown($tenant->id);
         });
     }
 
     /**
      * A tenant's icons removed before the tenant is erased (#1495): by the same call as Remove icons. Only for a
-     * tenant that ever had the setting, and only where mk-mail is set (MAILSERVER_URL): a 503 when it does not answer,
-     * so the erasure stops and nothing of the tenant is erased.
+     * tenant that may have icons (mayHaveIcons), and only where mk-mail is set (MAILSERVER_URL): a 503 when it does not
+     * answer, so the erasure stops and nothing of the tenant is erased.
      */
     public function removeBeforeErasure(int $tenantId): void
     {
-        if ($this->mail === null || $this->forTenant($tenantId)->version === 0) {
+        if ($this->mail === null || !$this->mayHaveIcons($tenantId)) {
             return;
         }
         $this->removeOnMailServer($tenantId);
+    }
+
+    /**
+     * Whether icons may ever have been looked up for a tenant: it has a row, or the operator's setting was ever saved,
+     * as the operator key serves the tenants that never chose too (#2227).
+     */
+    private function mayHaveIcons(int $tenantId): bool
+    {
+        return $this->db->value('SELECT 1 FROM tenant_domain_icons WHERE tenant_id = ?', [$tenantId]) !== null
+            || $this->operatorSettings()->version > 0;
     }
 
     /** mk-mail's removal of a tenant's icons; the count it removed. A tenant without a mail store has none. */
@@ -543,23 +544,20 @@ final class DomainIconService
      * requests for the CDN test mode), a pause still running, and the tenant's own mail domains and its own never look
      * up list (#1492), which are never looked up.
      *
-     * #1498: account says whose key it runs on. A tenant with the setting on and no key of its own is listed on the
-     * operator key (account operator) while that is on and not refused, with the operator key's source, cap, spend and
+     * #1498, #2227: account says whose key it runs on (DomainIconSource). A tenant without a key of its own that did not
+     * switch icons off, one that never chose too, is listed on the operator key (account operator) while that is on and not refused, with the operator key's source, cap, spend and
      * pause; mk-mail runs those tenants as one job on one shared store.
      *
      * @return list<array<string, mixed>>
      */
     public function tenantsForMailServer(): array
     {
-        // #1498: a tenant with the setting on and no key of its own runs on the operator key while that is active,
-        // with the operator key's source, cap, spend and pause; never one whose own key logo.dev refused.
         $operator = $this->db->row('SELECT * FROM platform_domain_icons WHERE id = 1');
-        $operatorActive = DomainIconSettings::fromRow($operator)->active();
-        $keyed = 'i.key_sealed IS NOT NULL AND i.key_refused_at IS NULL';
+        $operatorActive = DomainIconSettings::operatorFromRow($operator)->active();
         $rows = $this->db->rows(
             'SELECT t.id, t.public_id, t.mail_store_id, i.key_sealed IS NULL AS on_operator, i.source, i.monthly_credit_cap, i.monthly_request_cap, i.credits_month, i.credits_spent, i.requests_month, i.requests_spent, i.paused_until, i.paused_reason, i.never_look_up'
-            . ' FROM tenant_domain_icons i JOIN tenants t ON t.id = i.tenant_id LEFT JOIN tenants p ON p.id = t.parent_tenant_id'
-            . ' WHERE i.enabled = 1 AND (' . ($operatorActive ? "($keyed) OR i.key_sealed IS NULL" : $keyed) . ")"
+            . ' FROM tenants t LEFT JOIN tenant_domain_icons i ON i.tenant_id = t.id LEFT JOIN tenants p ON p.id = t.parent_tenant_id'
+            . ' WHERE (' . DomainIconSource::OWN_SQL . ($operatorActive ? ' OR ' . DomainIconSource::OPERATOR_SQL : '') . ')'
             . " AND t.mail_store_id IS NOT NULL AND t.deleted_at IS NULL AND t.status = 'active'"
             . " AND (p.id IS NULL OR (p.deleted_at IS NULL AND p.status = 'active'))"
             . ' ORDER BY t.id LIMIT ' . self::MAX_LISTED,
@@ -582,7 +580,7 @@ final class DomainIconService
             $out[] = [
                 'tenant' => (string) $r['public_id'],
                 'tenant_store_id' => (string) $r['mail_store_id'],
-                'account' => $onOperator ? self::ACCOUNT_OPERATOR : self::ACCOUNT_TENANT,
+                'account' => $onOperator ? DomainIconSource::BY_OPERATOR : DomainIconSource::BY_TENANT,
                 'source' => $cdn ? DomainIconSettings::SOURCE_CDN_TEST : DomainIconSettings::SOURCE_API,
                 'monthly_cap' => $cap === null ? null : (int) $cap,
                 'spent_this_month' => $spent,
@@ -602,16 +600,18 @@ final class DomainIconService
      * What a run of mk-mail's lookups found (POST /internal/v1/domain-icons/{tenant}/status, #1480): the counts, what
      * it spent (credits or CDN requests, by the tenant's source), a pause and why, a key logo.dev refused, and for the
      * API what /v2/account answered. It does not move the setting's version: an owner's edit is never refused for a
-     * run. False for a tenant without the setting.
+     * run. A tenant that never chose and ran on the operator key gets a row at version 0 for its counts, which is not a
+     * choice (#2227). False for a tenant no run can have been for.
      *
      * @param array{icons_found: int, domains_without_logo: int, spent: int, key_refused: bool, paused_until: ?string, paused_reason: ?string, account: ?array{credits_remaining: ?int, monthly_allowance: ?int, renews_at: ?string}} $report
      */
     public function reportFromMailServer(string $tenantPublicId, array $report): bool
     {
         $tenant = $this->tenants->find($tenantPublicId);
-        if ($tenant === null) {
+        if ($tenant === null || !$this->mayHaveIcons($tenant->id)) {
             return false;
         }
+        $this->ensureRow($tenant->id);
         return $this->applyReport('tenant_domain_icons', ['tenant_id' => $tenant->id], $tenant->publicId, $report);
     }
 
@@ -675,11 +675,21 @@ final class DomainIconService
     {
         $set += ['version' => $version + 1, 'updated_at' => $this->db->now(), 'updated_by_label' => $actor->labelIn($tenantId)];
         if ($version === 0) {
-            // the default cap only where the first save sets none: a cap given wins
-            $this->db->insert('tenant_domain_icons', $set + ['tenant_id' => $tenantId, 'monthly_credit_cap' => DomainIconSettings::DEFAULT_CAP]);
-        } else {
-            $this->db->update('tenant_domain_icons', $set, ['tenant_id' => $tenantId]);
+            $this->ensureRow($tenantId);
         }
+        $this->db->update('tenant_domain_icons', $set, ['tenant_id' => $tenantId]);
+    }
+
+    /**
+     * The row of a tenant that has none yet, at version 0, with what a tenant without a row has: switched on (#2227; the
+     * column's own default is off) and the default cap. A row that is there stays as it is.
+     */
+    private function ensureRow(int $tenantId): void
+    {
+        $this->db->execute(
+            "INSERT IGNORE INTO tenant_domain_icons (tenant_id, enabled, monthly_credit_cap, version, updated_at, updated_by_label) VALUES (?, 1, ?, 0, ?, '')",
+            [$tenantId, DomainIconSettings::DEFAULT_CAP, $this->db->now()],
+        );
     }
 
     /**

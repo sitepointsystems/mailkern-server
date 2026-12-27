@@ -22,10 +22,10 @@ use Mailkern\Tests\Fakes\FakeLogoDev;
 use Mailkern\Tests\Support\AppTestCase;
 
 /**
- * The domain icons from logo.dev, slice S1 (#1425): a tenant's opt-in, its own logo.dev secret key and the monthly
+ * The domain icons from logo.dev, slice S1 (#1425): a tenant's switch, its own logo.dev secret key and the monthly
  * credit cap, over HTTP, MCP and the page, and the key for mk-mail over the internal API.
  *
- * - Off by default, owners only (domain_icons:read and :write), another tenant 404.
+ * - On by default (#2227) but nothing runs without a key, owners only (domain_icons:read and :write), another tenant 404.
  * - A publishable key (pk_) is refused; a secret key is checked with logo.dev's GET /v2/account (a fake: no real call in
  *   any test) and kept only when logo.dev takes it.
  * - The key is sealed, and never in an answer, the page, the MCP tool, the audit or a log line: a random canary key is
@@ -55,7 +55,7 @@ final class DomainIconsApiTest extends AppTestCase
         $this->services->useLogoDevAccount($this->logoDev);
     }
 
-    public function testOffByDefaultAndForOwnersOnly(): void
+    public function testOnByDefaultWithoutAKeyAndForOwnersOnly(): void
     {
         foreach ([Scope::DOMAIN_ICONS_READ, Scope::DOMAIN_ICONS_WRITE] as $scope) {
             self::assertContains($scope, Scope::ALL);
@@ -69,7 +69,7 @@ final class DomainIconsApiTest extends AppTestCase
         $none = $this->http('GET', $path, $this->iconKey($tenant));
         self::assertSame(200, $none->status, $none->body);
         $this->assertMatchesResponseSchema('domain_icons.get', 200, $none->data());
-        self::assertSame([false, false, false, 400, null, 0, '"v0"'], [
+        self::assertSame([true, false, false, 400, null, 0, '"v0"'], [
             $none->data()['enabled'], $none->data()['active'], $none->data()['key']['set'], $none->data()['monthly_credit_cap'],
             $none->data()['account'], $none->data()['version'], $none->headers['ETag'] ?? null,
         ]);
@@ -216,25 +216,24 @@ final class DomainIconsApiTest extends AppTestCase
 
         self::assertSame([428, 'version_required'], $this->answer($this->http('PATCH', $path, $secret, ['enabled' => true])));
         $on = $patch(0, ['enabled' => true]);
-        self::assertSame([true, false, false, 400, 1], [$on->data()['enabled'], $on->data()['active'], $on->data()['key']['set'], $on->data()['monthly_credit_cap'], $on->data()['version']], 'on without a key: nothing runs');
-        self::assertSame(1, $patch(1, ['enabled' => true, 'monthly_credit_cap' => 400])->data()['version'], 'the same again changes nothing');
-        self::assertSame(412, $patch(0, ['enabled' => false])->status);
-        $capped = $patch(1, ['monthly_credit_cap' => null]);
-        self::assertSame([null, 2], [$capped->data()['monthly_credit_cap'], $capped->data()['version']]);
-        $keyed = $patch(2, ['key' => $this->canary, 'monthly_credit_cap' => 100]);
-        self::assertSame([true, true, 100, 3], [$keyed->data()['active'], $keyed->data()['key']['set'], $keyed->data()['monthly_credit_cap'], $keyed->data()['version']]);
+        self::assertSame([true, false, false, 400, 0], [$on->data()['enabled'], $on->data()['active'], $on->data()['key']['set'], $on->data()['monthly_credit_cap'], $on->data()['version']], 'on without a key: nothing runs');
+        self::assertSame(0, $patch(0, ['enabled' => true, 'monthly_credit_cap' => 400])->data()['version'], 'the same again changes nothing');
+        self::assertSame(412, $patch(1, ['enabled' => false])->status);
+        $capped = $patch(0, ['monthly_credit_cap' => null]);
+        self::assertSame([null, 1], [$capped->data()['monthly_credit_cap'], $capped->data()['version']]);
+        $keyed = $patch(1, ['key' => $this->canary, 'monthly_credit_cap' => 100]);
+        self::assertSame([true, true, 100, 2], [$keyed->data()['active'], $keyed->data()['key']['set'], $keyed->data()['monthly_credit_cap'], $keyed->data()['version']]);
         $second = 'sk_' . bin2hex(random_bytes(16));
         $this->logoDev->accounts[$second] = ['plan' => 'pro', 'remaining' => 15000, 'allowance' => 15000, 'renews_at' => '2027-01-01T00:00:00Z'];
         $this->db->execute("UPDATE tenant_domain_icons SET key_refused_at = '2026-12-02 09:00:00', paused_until = '2027-01-01 00:00:00', paused_reason = 'credits' WHERE tenant_id = ?", [$tenant->id]);
         self::assertFalse($this->http('GET', $path, $secret)->data()['active'], 'a refused key does not run');
-        $replaced = $patch(3, ['key' => $second]);
-        self::assertSame([true, null, null, 'pro', 4], [$replaced->data()['active'], $replaced->data()['key']['refused_at'], $replaced->data()['status']['paused_until'], $replaced->data()['account']['plan'], $replaced->data()['version']], 'a new key clears the refusal and the pause of the old one');
-        $off = $patch(4, ['enabled' => false]);
+        $replaced = $patch(2, ['key' => $second]);
+        self::assertSame([true, null, null, 'pro', 3], [$replaced->data()['active'], $replaced->data()['key']['refused_at'], $replaced->data()['status']['paused_until'], $replaced->data()['account']['plan'], $replaced->data()['version']], 'a new key clears the refusal and the pause of the old one');
+        $off = $patch(3, ['enabled' => false]);
         self::assertSame([false, false, true], [$off->data()['enabled'], $off->data()['active'], $off->data()['key']['set']], 'off keeps the key');
 
         $audit = array_map(static fn (array $row): array => [$row['action'], json_decode((string) $row['detail'], true)], $this->db->rows("SELECT action, detail FROM audit_events WHERE tenant_id = ? AND action LIKE 'domain_icons.%' ORDER BY id", [$tenant->id]));
         self::assertSame([
-            ['domain_icons.enabled', ['key_set' => false]],
             ['domain_icons.cap_changed', ['before' => 400, 'after' => null]],
             ['domain_icons.cap_changed', ['before' => null, 'after' => 100]],
             ['domain_icons.key_set', ['plan' => 'community']],
@@ -260,7 +259,7 @@ final class DomainIconsApiTest extends AppTestCase
         self::assertSame([null, null, null], array_values($this->db->row('SELECT key_sealed, key_set_at, account_checked_at FROM tenant_domain_icons WHERE tenant_id = ?', [$tenant->id]) ?? []));
         self::assertSame([404, 'no_key'], $this->answer($this->keyCall($tenant->publicId)));
         self::assertSame(2, $this->http('DELETE', "$path/key", $secret)->data()['version'], 'twice changes nothing');
-        self::assertSame(['domain_icons.enabled', 'domain_icons.key_set', 'domain_icons.key_removed'], $this->db->column("SELECT action FROM audit_events WHERE action LIKE 'domain_icons.%' ORDER BY id"));
+        self::assertSame(['domain_icons.key_set', 'domain_icons.key_removed'], $this->db->column("SELECT action FROM audit_events WHERE action LIKE 'domain_icons.%' ORDER BY id"));
     }
 
     /** A first save keeps the cap it gives, and null in place of the default; only a first save without one gets 400. */
@@ -281,7 +280,7 @@ final class DomainIconsApiTest extends AppTestCase
         $secret = $this->iconKey($tenant);
         $path = "/v1/tenants/{$tenant->publicId}/domain-icons";
         self::assertSame([404, 'no_key'], $this->answer($this->keyCall($tenant->publicId)), 'nothing set');
-        self::assertSame(200, $this->http('PATCH', $path, $secret, ['key' => $this->canary], ['If-Match' => '"v0"'])->status);
+        self::assertSame(200, $this->http('PATCH', $path, $secret, ['enabled' => false, 'key' => $this->canary], ['If-Match' => '"v0"'])->status);
         self::assertSame([404, 'no_key'], $this->answer($this->keyCall($tenant->publicId)), 'a key, but off');
         self::assertSame(200, $this->http('PATCH', $path, $secret, ['enabled' => true], ['If-Match' => '"v1"'])->status);
         self::assertSame(200, $this->keyCall($tenant->publicId)->status);
@@ -340,7 +339,7 @@ final class DomainIconsApiTest extends AppTestCase
             }
         }
         sort($readers);
-        self::assertSame(['src/MailServer/DomainIcons/DomainIconService.php', 'src/MailServer/DomainIcons/DomainIconSettings.php', 'src/MailServer/InternalApi.php'], $readers);
+        self::assertSame(['src/MailServer/DomainIcons/DomainIconService.php', 'src/MailServer/DomainIcons/DomainIconSettings.php', 'src/MailServer/DomainIcons/DomainIconSource.php', 'src/MailServer/InternalApi.php'], $readers);
         // the setting looks at the sealed column only for whether a key is there
         $settings = (string) file_get_contents("$root/src/MailServer/DomainIcons/DomainIconSettings.php");
         self::assertStringNotContainsString('decrypt', $settings);

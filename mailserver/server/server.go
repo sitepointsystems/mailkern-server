@@ -54,6 +54,10 @@
 //	MK_MAIL_M365_TENANT                    the Entra tenant's id or domain that app is registered in; required for
 //	                                       a single-tenant app, which Microsoft refuses at organizations; default
 //	                                       organizations (any work or school account), for a multitenant app only
+//	MK_MAIL_LINKED_MAX_SYNCED              with the control plane: the linked accounts synced at once, all mailboxes
+//	                                       together (#2240), one IMAP connection each; default 500, 1 to 10000. The
+//	                                       active ones past it wait for a place, which is logged and shown on the
+//	                                       platform's Linked accounts page
 //	MK_MAIL_STORE_DIR                     the mail store's root, default /var/lib/mailkern-mail
 //	MK_MAIL_SEARCH_MEMORY                  the memory for the open word indexes of the mailboxes, in bytes, default
 //	                                       256 MiB, 16 MiB to 64 GiB; those used longest ago are dropped from
@@ -413,6 +417,7 @@ type mailSetup struct {
 	linked     jmapd.LinkedAccounts // the linked accounts over the mailbox's session (#1060); only with the control plane
 	ai         jmapd.AI             // AI assist over the mailbox's session (#1467); only with the control plane
 	copyRules  jmapd.CopyRules      // the calendar copy rules over the mailbox's session (#1144 S2); only with the control plane
+	settings   jmapd.MailboxSettings // the settings document over the mailbox's session (#2236); only with the control plane
 	dav        davauth.Checker      // the same accounts, for CalDAV
 	calDir     caldav.Directory     // the calendar users: the same map of mailboxes as SMTP's
 	outbound   smtpd.Outbound       // submission's recipients on other domains; only with the control plane (M2.3)
@@ -480,6 +485,7 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 	ms.linked = linkedAccounts
 	ms.ai = controlPlaneAI{client}
 	ms.copyRules = controlPlaneCopyRules{client}
+	ms.settings = controlPlaneSettings{client}
 	ms.dav = controlPlaneDAVLogins{client}
 	ms.calDir = calDirectory{dir}
 	ms.client = client
@@ -511,7 +517,7 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 		return ms, err
 	}
 	// The linked accounts' pull (#1032): their mail into their own store mailboxes, served over the owner's JMAP.
-	if ms.pull, err = openLinkedPull(client, ms.store, dir, linkedOpts, log); err != nil {
+	if ms.pull, err = openLinkedPull(getenv, client, ms.store, dir, linkedOpts, log); err != nil {
 		return ms, err
 	}
 	if ms.pull != nil {
@@ -521,6 +527,7 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 		ms.store.SetHolds(linked.Holds{Pull: ms.pull, Others: ms.retention}) // a copy is on hold with the mailbox it belongs to
 		ms.signIn = linked.RemovalHandler(ms.signIn, ms.pull, getenv(envServiceToken), log)
 		ms.signIn = linked.ProgressHandler(ms.signIn, ms.pull, getenv(envServiceToken), log) // how far each copy has got (#1155, S4)
+		ms.signIn = linked.StatusHandler(ms.signIn, ms.pull, getenv(envServiceToken), log)   // how many are synced and how many wait (#2240)
 	}
 	// The domain icon lookups (#1480): only for the tenants that turned them on with their own logo.dev key.
 	if ms.store != nil {
@@ -909,6 +916,9 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		if trainer != nil {
 			jmap.server.SetTraining(trainer, traceRec)
 		}
+		if app, ok := mail.jmap.(jmapd.AppPasswords); ok {
+			jmap.server.SetAppPasswords(app) // the mailbox over MCP (#2268); a mailbox file has no app passwords
+		}
 		if mail.web != nil {
 			jmap.server.SetWebSessions(mail.web)
 		}
@@ -917,6 +927,9 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		}
 		if mail.ai != nil {
 			jmap.server.SetAI(mail.ai)
+		}
+		if mail.settings != nil {
+			jmap.server.SetMailboxSettings(mail.settings)
 		}
 		if mail.copyRules != nil {
 			jmap.server.SetCopyRules(mail.copyRules)

@@ -54,7 +54,6 @@ use Mailkern\Tenants\TenantRepository;
 final class LinkedAccountService
 {
     public const string PREFIX = 'lnk';
-    public const int MAX_PER_MAILBOX = 10;
     public const int DEFAULT_HISTORY_MONTHS = 12;
     public const int MAX_HISTORY_MONTHS = 600;
     public const string HISTORY_RANGE = 'How far back the first pull goes, in months: 1 to ' . self::MAX_HISTORY_MONTHS . ', or 0 for all of it.';
@@ -94,6 +93,8 @@ final class LinkedAccountService
         private readonly Encryptor $encryptor,
         private readonly AuditLog $audit,
         private readonly OutboundProbes $probes,
+        /** The most linked accounts a mailbox may have, the platform's setting (#2240). */
+        private readonly LinkedAccountLimit $limit,
         /** The OAuth tokens of the accounts that sign in with Google (#1036); null where Google sign-in is not offered. */
         private readonly ?LinkedAccountTokens $tokens = null,
         /** Removes the mail server's copy of an account's mail (#1033); null without a mail server, where there is none. */
@@ -905,9 +906,16 @@ final class LinkedAccountService
         if ($this->accounts->addressTaken($mailbox->id, $address)) {
             throw Failure::conflict('already_linked', "$address is linked to this mailbox already.");
         }
-        if ($this->accounts->countFor($mailbox->id) >= self::MAX_PER_MAILBOX) {
-            throw Failure::conflict('limit_reached', 'A mailbox can have at most ' . self::MAX_PER_MAILBOX . ' linked accounts. Remove one first.');
+        $max = $this->limit->perMailbox();
+        if ($max !== null && $this->accounts->countFor($mailbox->id) >= $max) {
+            throw Failure::conflict('limit_reached', 'A mailbox can have at most ' . $max . ' linked ' . ($max === 1 ? 'account' : 'accounts') . '. Remove one first.');
         }
+    }
+
+    /** The most linked accounts a mailbox may have now; null for no limit (#2240). */
+    public function maxPerMailbox(): ?int
+    {
+        return $this->limit->perMailbox();
     }
 
     /**

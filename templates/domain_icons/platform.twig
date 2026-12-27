@@ -2,14 +2,14 @@
    SPDX-License-Identifier: AGPL-3.0-only #}
 {% extends 'layout.twig' %}
 {% import 'components/macros.twig' as ui %}
-{# Domain icons of the platform (#1498): the operator's logo.dev key (never shown back), which every tenant that turns domain icons on without a key of its own runs on, with the monthly caps of that shared account. Platform operators only (platform_domain_icons.*). #}
+{# Domain icons of the platform (#1498): the operator's logo.dev key (never shown back), which every tenant without a key of its own runs on unless its owner switched domain icons off (#2227), with the monthly caps of that shared account. Platform operators only (platform_domain_icons.*). #}
 {% block content %}
-  {{ ui.page_header('Domain icons', 'One logo.dev account for every tenant that turns domain icons on without a key of its own. Those tenants share one store of icons, one monthly cap and one cost: an icon found for one is not looked up again for another.', null, null) }}
+  {{ ui.page_header('Domain icons', 'One logo.dev account for every tenant without a key of its own, unless its owner switched domain icons off. Those tenants share one store of icons, one monthly cap and one cost: an icon found for one is not looked up again for another.', null, null) }}
 
   <section class="card mb-6" aria-labelledby="h-operator-key" data-operator-icons data-active="{{ settings.active ? 'yes' : 'no' }}">
     <div class="card-body">
       <h2 id="h-operator-key" class="mb-1">The operator key</h2>
-      <p class="muted mb-4 text-sm" data-icons-state>
+      <p class="{{ settings.enabled and not settings.active ? 'alert-warning' : 'muted' }} mb-4 text-sm" data-icons-state{% if settings.enabled and not settings.active %} role="status" data-serves-no-one{% endif %}>
         {% if settings.active %}
           On. {{ settings.tenants_on_key }} {{ settings.tenants_on_key == 1 ? 'tenant runs' : 'tenants run' }} on this account.
         {% elseif settings.enabled and settings.key.refused_at %}
@@ -22,7 +22,7 @@
       </p>
 
       <div class="alert-info mb-4 text-sm" data-privacy>
-        <p>A tenant is on this account only once its own owners turn domain icons on; a tenant with the switch off sends nothing to logo.dev. A tenant with a key of its own keeps its own store and its own account. Each tenant is shown only the icons of its own senders and contacts, never what another tenant gets mail from.</p>
+        <p>While this is on, every tenant without a key of its own is on this account, also one whose owners never chose: the domain names of its senders and contacts are sent to logo.dev. Its owners can switch domain icons off, and then nothing is sent for it. A tenant with a key of its own keeps its own store and its own account. Each tenant is shown only the icons of its own senders and contacts, never what another tenant gets mail from.</p>
         <p class="mt-2" data-attribution>On logo.dev's free Community plan, commercial use needs a public link to logo.dev on your website (<a class="underline" href="https://www.logo.dev/docs/platform/attribution" target="_blank" rel="noopener noreferrer">their rules</a>). Paid plans need none.</p>
       </div>
 
@@ -60,9 +60,10 @@
         <div class="field" data-field="key">
           {% set kind = form.source == 'cdn_test' ? 'publishable key' : 'secret key' %}
           <label for="f-key">{{ settings.key.set ? 'Replace the logo.dev ' ~ kind : 'logo.dev ' ~ kind }}</label>
-          <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="{{ form.source == 'cdn_test' ? 'pk_…' : 'sk_…' }}" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
+          <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="{{ form.source == 'cdn_test' ? 'pk_…' : 'sk_…' }}" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}{{ key_not_saved ? ' e-key-not-saved' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
           <p class="muted mt-1 text-xs" id="h-key">From the <a class="underline" href="https://www.logo.dev/dashboard/api-keys" target="_blank" rel="noopener noreferrer">logo.dev dashboard</a> of the account the platform pays for. It is checked with logo.dev and kept sealed; it is never shown again. {% if settings.key.set %}Leave it empty to keep the key you have.{% endif %}</p>
           <p class="field-error" id="e-key" data-error-for="key" {{ errors.key is defined ? '' : 'hidden' }}>{{ errors.key ?? '' }}</p>
+          {{ ui.key_not_saved(key_not_saved, settings.key.set) }}
         </div>
         <div class="field" data-field="monthly_credit_cap">
           <label for="f-cap">Monthly credit cap, for all the tenants on the key together</label>

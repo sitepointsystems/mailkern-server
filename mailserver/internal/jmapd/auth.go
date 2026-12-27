@@ -266,19 +266,25 @@ func (c *loginCache) forget(match func(Account) bool) {
 	}
 }
 
+// forgetLogins drops the matching logins of both caches: JMAP's and the mailbox over MCP's (mcp.go).
+func (s *Server) forgetLogins(match func(Account) bool) {
+	s.logins.forget(match)
+	s.appLogins.forget(match)
+}
+
 // ForgetMailbox drops the cached logins of a mailbox, so its next request asks again (the change feed, #1548).
 func (s *Server) ForgetMailbox(m store.Mailbox) {
-	s.logins.forget(func(a Account) bool { return a.Mailbox == m })
+	s.forgetLogins(func(a Account) bool { return a.Mailbox == m })
 }
 
 // ForgetTenant drops the cached logins of every mailbox of the tenant whose store id this is.
 func (s *Server) ForgetTenant(tenant string) {
-	s.logins.forget(func(a Account) bool { return a.Mailbox.Tenant == tenant })
+	s.forgetLogins(func(a Account) bool { return a.Mailbox.Tenant == tenant })
 }
 
 // ForgetAll drops every cached login (the change feed's reset).
 func (s *Server) ForgetAll() {
-	s.logins.forget(func(Account) bool { return true })
+	s.forgetLogins(func(Account) bool { return true })
 }
 
 // SetSessions makes the server keep its event-source streams in reg as open sessions, so the control plane's change

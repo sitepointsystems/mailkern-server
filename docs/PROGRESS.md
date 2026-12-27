@@ -2,6 +2,70 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-27
+
+**A mailbox over MCP, the fourth step: to-dos and contacts** (this pull request, work item #2271; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+- **Now:** an assistant can find, read, make, change, complete and delete to-dos, with their tags, subtasks and comments; and find, read, make and change contacts.
+- **Reminders:** a to-do with a time it is due gets a reminder at that time. It is stored as an alarm in the to-do, in the form an iPhone writes itself. For a to-do due on a day, the assistant must say when to remind, or that it should not.
+- **Not tried on a real iPhone yet.** Public reports say it rings for such an alarm, and not for a deadline alone. The test is step 6 of part 9 in [TEST-SHEET.md](TEST-SHEET.md).
+- **Deleting a to-do is for good**, after a preview and a token, as for an event. No tool deletes a contact.
+- **New in the JMAP to-dos too:** the property `reminders` ([TODOS.md](TODOS.md), "Reminders"). The API of the control plane does not have it yet.
+- **Not yet:** changing or deleting a comment, changing a to-do that repeats, a choice of address book.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A mailbox over MCP, the third step: the calendar** (work item #2270; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+- **Now:** an assistant can list the mailbox's calendars, find and read events, and create, change and delete them. In a repeating event it can change or delete one occurrence.
+- **Alerts:** an event it creates carries an alert 15 minutes before it starts, or at the times it is told. The alert is stored in the event as any calendar program stores one, so a phone that syncs the calendar gets it. **Not tried on a real iPhone yet.**
+- **Deleting is for good** (the owner's answer of 2026-12-27), as the calendars have no Trash. It asks first, as sending does: a preview with a token, then the deletion.
+- **Nobody is mailed.** An event with other people in it can be read, but not changed or deleted this way; so can a copy that a calendar copy rule keeps.
+- **Not yet:** inviting people, making an event that repeats, moving a whole series in time.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A mailbox over MCP, the second step: write mail** (work item #2269; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+- **Now:** an assistant can write a draft or a reply, send it, flag messages, mark them read or unread, move them, and move them to Trash.
+- **Sending and Trash ask first:** the first call only shows what would happen and gives a token; the second, with the token, does it. A token works once, for 10 minutes. The server cannot see whether the assistant asked the person, so its own program should ask as well.
+- **No tool deletes mail for good.** Trash is emptied by the tenant's retention, as before.
+- **One mailbox only**, as for reading, and mail goes out only as its own address or an alias.
+- **Not yet:** attachments and formatted text in a draft.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A mailbox over MCP, the first step: sign in and read mail** (work item #2268; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+- **Now:** an assistant can list the folders of one mailbox, search its mail and read a message, at `/jmap/mcp` on the mail host. Reading does not mark a message read.
+- **Sign-in:** the mailbox's address and an app password. The mailbox's own password and API keys do not work there.
+- **One mailbox only:** not a colleague's, not a shared one, not a linked account.
+- **No migration, no new setting, no new proxy route.** Deploy the control plane before the mail server; the other way round, only this new path fails until both are there.
+
+**Settings sync, the server's second step: the client API** (work item #2236; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
+- **Now:** a signed-in mailbox can read and save its own settings document over JMAP: `MailboxSettings/get` and `MailboxSettings/set`, with the capability `urn:mailkern:params:jmap:mailboxsettings`. No call reaches another mailbox's document.
+- **Two devices:** a save names the version it was made from. If another device saved since, it is refused and nothing changes.
+- **Nothing uses it yet:** the webmail and the apps are #2234. No migration.
+
+**Settings sync, the server's first step: one settings document per mailbox** (work item #2235; [MAILSERVER.md](MAILSERVER.md), "A mailbox's settings document").
+- **What it is for:** the look and layout choices of the webmail and the apps will follow the mailbox from device to device. Today each device keeps its own.
+- **Now:** the server can store them, with known keys only and at most 64 KB.- **Deleting:** a deleted mailbox keeps its settings for a restore; erasing it erases them. They are in the database's backup.
+- **Migration 0074** only adds an empty table, with `database/rollbacks/0074_mailbox_settings.sql`.
+
+**Linked accounts: no limit, unless the platform sets one** (this pull request, work item #2240; [MAILSERVER.md](MAILSERVER.md), "How many linked accounts").
+- **The fault:** a mailbox could have 10 linked accounts and no more, and nothing but a code change could raise it.
+- **Now:** any number. A new page, Linked accounts, in the platform menu sets a limit for every mailbox, or none. It counts at once. A lower limit keeps the accounts there are; only new ones are refused.
+- **The mail server** syncs up to 500 linked accounts at once, all mailboxes together (100 before): `MK_MAIL_LINKED_MAX_SYNCED`. Active accounts past it wait; the page shows how many and the mail server logs it.
+- **A second limit found on the way:** the mail server read at most 64 KiB of the list of accounts, about 100 to 150 of them on the whole server. Past that no change of any linked account would have reached it. It now reads all 10,000 the list can hold.
+- **Migration 0073**, additive. **Deploy the mail server (`mk-mail`) before the control plane:** an older one refuses the answer without a number, and the webmail then loses its Linked accounts until it is updated.
+
+**AI assist and Domain icons say it when a key was not saved** (this pull request, work item #2228), on the platform's pages and the tenants' own.
+- **The fault:** a refused save emptied the key field without a word, so the next save could switch the setting on without a key.
+- **Now:** after a refused save that carried a key, the key field says that the key was not saved and must be typed again. The key is never sent back to the page.
+- **On, but serving no one** is a warning on the page that names what is missing, no longer a muted line.
+- **No migration, no new setting.**
+
+**Domain icons: the platform's key serves every tenant that never chose** (this pull request, work item #2227; [MAILSERVER.md](MAILSERVER.md), "One icon store per logo.dev account").
+- **The fault:** the platform's domain icons were on with a key, but no tenant got any, as each owner had to switch them on first.
+- **Now:** a tenant that never chose counts as switched on, as with AI assist. Without a key of its own it runs on the platform's key while that is on. From then on the domain names of its senders and contacts go to logo.dev.
+- **What stays:** a tenant that switched icons off stays off. A key of its own stays on its own account, also when logo.dev refused it.
+- **Before the platform's key is set:** the tenant's page shows the switch as on, and says that nothing is looked up without a key.
+- **A tenant's permanent erase** now asks the mail server to remove its icons first for every tenant, once the platform's setting was ever saved.
+- **No migration, no new setting.** It starts at the next run after the deploy, within about 15 minutes.
+
 ## Status, 2026-12-25
 
 **A signed-out session is gone at once** (this pull request, work item #2033; [MAILSERVER.md](MAILSERVER.md), M4, "The owner's list").

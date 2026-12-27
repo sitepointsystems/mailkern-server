@@ -24,6 +24,10 @@ Status: in development; [docs/PROGRESS.md](docs/PROGRESS.md) says what is done. 
 
   On Windows in Git Bash, put `MSYS_NO_PATHCONV=1` in front of `docker` commands that contain container paths.
 
+## Pinned images and actions
+
+Every base image, service image and workflow action is pinned by digest or commit, with its tag beside it, and a test fails on one without. `php bin/image-pins` shows which pins are behind their tag; `--write` moves them, all or the ones named. It needs Docker, git and the network, and it does not look for a newer tag than the one written. `docker-compose.yml` and `compose.local.yml` keep the same MariaDB and Redis pin. A moved pin of either restarts that container at the next deploy, so take a fresh database backup first.
+
 ## Running the tests
 
 ```sh
@@ -53,6 +57,14 @@ php bin/test --go-fuzz ./internal/depspolicy FuzzParseGoMod 30   # fuzzes one ta
 - `.github/workflows/ci.yml` runs every PHP suite, by hand.
 - `.github/workflows/go.yml` runs `php bin/test --go` on every pull request that changes more than documentation, and by hand.
 - `.github/workflows/go-fuzz.yml` fuzzes every target for 30 s, weekly (Sunday 02:17 UTC) and by hand. It keeps a failing input as a workflow artifact.
+- `.github/workflows/audit.yml` runs `php bin/dependency-audit` on every pull request, and by hand.
+
+**The dependency audit:** `php bin/dependency-audit` runs `composer audit --locked` and `npm audit` on the lock files.
+
+- It fails on a fault rated high or critical that has a fix. A lower or unrated one, or one without a fix, is shown and does not fail.
+- An exception is a line in `dependency-audit-exceptions.txt`: the advisory's number, an end date and the reason. After that date the audit fails again.
+- When an advisory service cannot be reached, the audit fails and says so (exit code 2).
+- It needs the network and npm, and Composer 2.4 or newer; without one it runs the Composer image of the `Dockerfile` with Docker.
 
 `php bin/test --go` runs `go test -json ./...` in the `tests-go` service of `compose.local.yml`, profile `mailserver`. That service is the `toolchain` stage of `mailserver/Dockerfile`: the official Go image, pinned by tag and digest in that file and nowhere else. The run:
 

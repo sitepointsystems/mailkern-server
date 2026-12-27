@@ -388,6 +388,10 @@ final class MailboxService
         if ($linked > 0) {
             $plan->cascade('linked_account', $linked, 'The accounts at other providers linked to this mailbox; nothing changes at those providers');
         }
+        // Its settings document (#2235) goes with it.
+        if ($this->db->value('SELECT 1 FROM mailbox_settings WHERE mailbox_id = ?', [$mailbox->id]) !== null) {
+            $plan->cascade('mailbox_settings', 1, 'The settings of the webmail and the apps saved for this mailbox');
+        }
         // Its memberships of shared mailboxes (M8.2b) go with it; the shared mailboxes stay.
         $memberships = (int) $this->db->value('SELECT COUNT(*) FROM mailbox_members WHERE member_id = ?', [$mailbox->id]);
         if ($memberships > 0) {

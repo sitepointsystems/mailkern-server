@@ -1,0 +1,95 @@
+#!/usr/bin/env php
+<?php
+
+// SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
+// SPDX-License-Identifier: AGPL-3.0-only
+
+declare(strict_types=1);
+
+/*
+ * Audits the locked packages for known faults (PKG-2): the workflow "Dependency audit" on every pull request, and
+ * the Mailkern agent's daily run.
+ *
+ *   php bin/dependency-audit
+ *
+ * Needs the network and npm, and Composer 2.4 or newer; with an older Composer or none, Docker, to run the Composer
+ * image the Dockerfile names. No vendor/ or node_modules/ directory. Exit code 0: nothing that fails; 1: a high or
+ * critical fault with a fix (or a broken exceptions file); 2: the audit could not be done. The last line says which:
+ *   MAILKERN-AUDIT: status=<passed|failed|unaudited> findings=<n> failing=<n> unaudited=<n>
+ *
+ * What fails, and how an exception is written: src/Testing/DependencyAudit.php and dependency-audit-exceptions.txt.
+ */
+
+use Mailkern\Testing\DependencyAudit;
+
+$root = dirname(__DIR__);
+require $root . '/src/Testing/DependencyAudit.php';
+
+/**
+ * Runs a command in the repository's root, without a shell. stderr goes to this process's own.
+ *
+ * @param list<string> $command
+ * @return array{string, int} stdout and the exit code (-1 when it did not start)
+ */
+function capture(array $command, string $cwd): array
+{
+    $process = @proc_open($command, [1 => ['pipe', 'w'], 2 => STDERR], $pipes, $cwd);
+    if (!is_resource($process)) {
+        return ['', -1];
+    }
+    $output = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return [$output, proc_close($process)];
+}
+
+/**
+ * A tool's command. On Windows it is a batch file, which finds its own files only when it is started by its full path.
+ */
+function tool(string $name, string $batch): string
+{
+    if (PHP_OS_FAMILY !== 'Windows') {
+        return $name;
+    }
+    foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $dir) {
+        if (is_file("$dir\\$batch")) {
+            return "$dir\\$batch";
+        }
+    }
+    return $batch;
+}
+
+$composer = static function () use ($root): array {
+    $command = [tool('composer', 'composer.bat')];
+    // `composer help audit` fails where Composer has no audit command (before 2.4) or is not there.
+    // One pipe for both: an old Composer on a new PHP writes enough warnings to fill a second one that nobody reads yet.
+    $probe = @proc_open([...$command, 'help', 'audit'], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $root);
+    $has = false;
+    if (is_resource($probe)) {
+        stream_get_contents($pipes[1]);
+        $has = proc_close($probe) === 0;
+    }
+    if (!$has) {
+        preg_match('/^FROM (composer:\S+)/m', (string) file_get_contents("$root/Dockerfile"), $image);
+        $command = ['docker', 'run', '--rm', '--volume', "$root:/app:ro", $image[1] ?? 'composer:2', 'composer'];
+    }
+    return capture([...$command, 'audit', '--locked', '--format=json', '--no-interaction', '--no-plugins'], $root);
+};
+
+$npm = static fn (): array => capture([tool('npm', 'npm.cmd'), 'audit', '--json', '--package-lock-only'], $root);
+
+$released = static function (string $package): array {
+    if (preg_match('~^[a-z0-9_.-]+/[a-z0-9_.-]+$~', $package) !== 1) {
+        throw new RuntimeException('a package name that is not one');
+    }
+    $context = stream_context_create(['http' => ['timeout' => 30, 'header' => 'User-Agent: dependency-audit']]);
+    $body = @file_get_contents("https://repo.packagist.org/p2/$package.json", false, $context);
+    $versions = array_column(json_decode((string) $body, true)['packages'][$package] ?? [], 'version');
+    if ($versions === []) {
+        throw new RuntimeException("Packagist did not say which versions of $package exist");
+    }
+    return $versions;
+};
+
+[$code, $lines] = DependencyAudit::run($root, $composer, $npm, $released, gmdate('Y-m-d'));
+echo implode(PHP_EOL, $lines) . PHP_EOL;
+exit($code);

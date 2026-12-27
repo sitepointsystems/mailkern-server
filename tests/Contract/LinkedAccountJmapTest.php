@@ -156,13 +156,19 @@ final class LinkedAccountJmapTest extends AppTestCase
         $r = $this->internal('GET', '/internal/v1/linked-accounts/capability');
         self::assertSame(200, $r->status, $r->body);
         $this->assertMatches('internalLinkedAccountsCapability', 200, $r->body);
-        self::assertSame(10, $r->data()['maxLinkedAccounts']);
+        self::assertArrayNotHasKey('maxLinkedAccounts', $r->data(), 'no limit, no number (#2240)');
         self::assertSame(['password'], $r->data()['authMethods']);
         self::assertSame(['mailkern', 'gmail', 'icloud', 'fastmail'], array_column($r->data()['presets'], 'id'));
         self::assertSame(['id' => 'gmail', 'name' => 'Gmail'], array_intersect_key($r->data()['presets'][1], ['id' => 1, 'name' => 1]));
         self::assertSame(['host' => 'smtp.gmail.com', 'port' => 465, 'security' => 'tls'], $r->data()['presets'][1]['smtp']);
         self::assertNotSame('', $r->data()['presets'][1]['password']);
         self::assertSame(LinkedAccountJmap::capability(), $r->data());
+
+        // #2240: the platform's limit, above 100 too, from the next answer on
+        $this->services->linkedAccountLimit()->update($this->operatorActor(), 0, ['max_per_mailbox' => 250]);
+        $r = $this->internal('GET', '/internal/v1/linked-accounts/capability');
+        $this->assertMatches('internalLinkedAccountsCapability', 200, $r->body);
+        self::assertSame(250, $r->data()['maxLinkedAccounts'] ?? null);
 
         // without a mail server to test with, there is nothing to offer, and no call is taken
         $this->services->useLinkedAccountCheck(null);
@@ -303,7 +309,8 @@ final class LinkedAccountJmapTest extends AppTestCase
         self::assertSame('invalidProperties', $this->jmap($mailbox, 'LinkedAccount/set', ['create' => ['new' => [1, 2]]])['response']['notCreated']['new']['type']);
         self::assertSame(0, $this->rowsIn('linked_accounts'));
 
-        // alreadyLinked and limitReached
+        // alreadyLinked and, with a limit set (#2240), limitReached
+        $this->services->linkedAccountLimit()->update($this->operatorActor(), 0, ['max_per_mailbox' => 10]);
         $id = $this->create($mailbox, self::gmail())['created']['new']['id'];
         self::assertSame('alreadyLinked', $this->create($mailbox, self::gmail())['notCreated']['new']['type']);
         for ($i = 2; $i <= 10; $i++) {

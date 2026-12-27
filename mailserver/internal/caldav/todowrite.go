@@ -63,7 +63,7 @@ var (
 
 // InvalidTodo is a value that breaks the contract's rules.
 type InvalidTodo struct {
-	// Property is title, description, priority, due, tags, parent, uid or text (a comment's).
+	// Property is title, description, priority, due, tags, parent, reminders, uid or text (a comment's).
 	Property string
 	// TooLong: the value is over its limit and would be right otherwise.
 	TooLong bool
@@ -80,6 +80,7 @@ type TodoPatch struct {
 	Tags        *[]string
 	Parent      *string // a todo's id; "" makes it a todo without a parent
 	Done        *bool
+	Reminders   *[]time.Time // all of them; empty for none
 	// Subtasks is what becomes of the open subtasks when Done is true: SubtasksComplete or SubtasksLeave.
 	Subtasks SubtaskMode
 }
@@ -479,6 +480,7 @@ func (p TodoPatch) apply(cal *ical.Component, t *Todo, now time.Time) (bool, err
 		setProp(m, "PRIORITY", n)
 		changed = true
 	}
+	rang := remindersOf(cal, m)
 	if p.Due != nil && *p.Due != t.Due {
 		d, ok := parseDue(*p.Due)
 		if !ok {
@@ -508,6 +510,12 @@ func (p TodoPatch) apply(cal *ical.Component, t *Todo, now time.Time) (bool, err
 			setTags(m, tags)
 			changed = true
 		}
+	}
+	if p.Reminders != nil { // after the deadline, which moves the alarms that are relative to it
+		if err := checkReminders(*p.Reminders); err != nil {
+			return false, err
+		}
+		changed = setReminders(cal, m, rang, *p.Reminders) || changed
 	}
 	if p.Done != nil && *p.Done != t.Done {
 		setDone(m, *p.Done, now)

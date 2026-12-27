@@ -210,6 +210,9 @@ func (s *Server) downloadIcon(w http.ResponseWriter, r *http.Request, acc Accoun
 	hdr.Set("Content-Disposition", disposition(name))
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	// The browser may store this answer, so it must not hold the session's token: a device session's cookie, which
+	// authed has just renewed, is left out (#2106). The next request that is not stored renews it.
+	hdr.Del("Set-Cookie")
 	hdr.Set("Cache-Control", "private, max-age="+domainIconMaxAge)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }

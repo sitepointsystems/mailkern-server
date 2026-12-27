@@ -24,7 +24,7 @@ use Mailkern\Tests\Support\AppTestCase;
  * One icon store per logo.dev account (#1498): the platform operator's logo.dev key.
  * - set, replaced and removed by platform operators only, on platform_domain_icons.* and the platform's page; the key
  *   is a random canary searched for in every answer, the page, the audit and the log, and sealed for the platform;
- * - every tenant with the setting on and no key of its own is listed for mk-mail on it (account operator) with the
+ * - every tenant without a key of its own that did not switch icons off is listed for mk-mail on it (account operator) with the
  *   operator key's caps, spend and pause; a tenant with its own key stays on its own; a tenant with the switch off,
  *   or whose own key logo.dev refused, is on neither;
  * - the operator key is opened only on its internal call, and its run's status is written to the operator row.
@@ -203,7 +203,7 @@ final class DomainIconsOperatorKeyTest extends AppTestCase
 
         // the tenant takes a key of its own: it runs on its own again
         self::assertSame(200, $this->call($operator, 'platform_domain_icons.update', [], [], ['key' => $this->operatorKey], ['if-match' => '"v1"'])->status, 'a run\'s status does not move the version');
-        self::assertSame(200, $this->patch($shared, ['key' => $this->tenantKey], 1)->status);
+        self::assertSame(200, $this->patch($shared, ['key' => $this->tenantKey], 0)->status);
         self::assertSame([[$shared->publicId, $own->publicId], ['tenant', 'tenant']], $this->listed());
         rewind($this->log);
         self::assertStringNotContainsString($this->operatorKey, (string) stream_get_contents($this->log));

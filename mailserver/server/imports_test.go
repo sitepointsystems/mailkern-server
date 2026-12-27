@@ -22,6 +22,39 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/store"
 )
 
+// #2240: the linked accounts synced at once are the daemon's setting, 500 unless set; a value that is not one stops it.
+func TestTheLinkedAccountsSyncedAtOnceAreASetting(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	client, err := controlplane.New(controlplane.Config{BaseURL: "http://127.0.0.1:9", Token: testServiceToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.New(t.TempDir(), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(value string, st *store.Store) (int, error) {
+		p, err := openLinkedPull(func(k string) string { return map[string]string{envLinkedMaxSynced: value}[k] }, client, st, nil, imap.Options{}, log)
+		if err != nil || p == nil {
+			return 0, err
+		}
+		return p.Status().MaxSynced, nil
+	}
+	for value, want := range map[string]int{"": 500, "1": 1, " 750 ": 750, "10000": 10000} {
+		if got, err := open(value, st); err != nil || got != want {
+			t.Errorf("%q: %d %v, want %d", value, got, err, want)
+		}
+	}
+	for _, bad := range []string{"0", "-1", "10001", "many", "1.5"} {
+		if _, err := open(bad, st); err == nil || !strings.Contains(err.Error(), envLinkedMaxSynced) {
+			t.Errorf("%q: %v", bad, err)
+		}
+		if _, err := open(bad, nil); err == nil {
+			t.Errorf("%q without a store: taken", bad)
+		}
+	}
+}
+
 // Imports over IMAP (M8.5 slice I5) run without a Microsoft 365 app: the check call is served, the runner is made,
 // and a queued Microsoft 365 import on such a mail server ends instead of being tried for ever.
 func TestImportsOverIMAPNeedNoMicrosoftApp(t *testing.T) {

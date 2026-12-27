@@ -2355,13 +2355,16 @@ paths:
       operationId: domain_icons.get
       summary: The tenant's domain icons from logo.dev, whether a key is set (never the key), and their status
       description: |
-        #1425. With the switch on and the tenant's own logo.dev secret key, the mail server looks up an icon for the
-        domains of the people the tenant gets mail from and of its contacts, once each, and the webmail shows it in
-        place of initials. Turning it on sends those domain names to logo.dev (a service in the USA, which records each
-        domain looked up with the time); no address, name or message is sent. Off, or without a key, nothing is sent.
+        #1425. With the switch on and a logo.dev key to run on, the mail server looks up an icon for the domains of the
+        people the tenant gets mail from and of its contacts, once each, and the webmail shows it in place of initials.
+        That sends those domain names to logo.dev (a service in the USA, which records each domain looked up with the
+        time); no address, name or message is sent. Off, or without a key to run on, nothing is sent.
+
+        #2227: the switch is on until an owner turns it off. The key is the tenant's own, or without one the platform
+        operator's while that is on (shared_account). A tenant whose own key logo.dev refused is not moved onto it.
 
         key says only whether a key is set, since when and by whom, and when logo.dev refused it: the key itself is
-        never answered. active is whether lookups run (on, a key, not refused). account is what logo.dev said of the
+        never answered. active is whether lookups run on the tenant's own key (on, a key, not refused). account is what logo.dev said of the
         key's plan and credits when it was saved. status is written by the lookups. A child tenant has its own setting.
         The ETag is the version, for domain_icons.update. Owners only: domain_icons:read.
       tags: [Domain icons]
@@ -2422,7 +2425,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/TenantId" }]
     delete:
       operationId: domain_icons.key_delete
-      summary: Remove the tenant's logo.dev key; the switch and the cap stay, and nothing is looked up without a key
+      summary: Remove the tenant's logo.dev key; the switch and the cap stay, and while on it runs on the operator key, if there is one
       description: |
         #1425. The sealed key is deleted, with what logo.dev said of its account. No key kept is not an error. Audited as
         domain_icons.key_removed. Nothing changes at logo.dev: the key stays valid there until it is rotated there.
@@ -2477,8 +2480,8 @@ paths:
       summary: The platform operator's logo.dev key for domain icons, whether one is set (never the key), and its status
       description: |
         #1498, one icon store per logo.dev account. An optional server-wide logo.dev key, set by a platform operator:
-        every tenant that turns domain icons on without a key of its own then runs on it, and those tenants share one
-        icon store, one monthly cap and one cost. A tenant with its own key keeps its own store; a tenant with the
+        every tenant without a key of its own then runs on it, one that never chose too (#2227), and those tenants share
+        one icon store, one monthly cap and one cost. A tenant with its own key keeps its own store; a tenant with the
         switch off sends nothing on either. Each tenant is shown only the icons of its own senders and contacts.
         tenants_on_key is how many live tenants it serves. The ETag is the version. Platform operators only. An MCP tool,
         as domain_icons.get is; the update and the key removal are not, so a key is never sent through one.
@@ -2883,7 +2886,8 @@ paths:
         then its SRV records. 422 under /address: servers_not_found when there are none, address_refused when one is
         on a private address.
 
-        At most 10 linked accounts a mailbox (409 limit_reached), one per address (409 already_linked), never the
+        At most as many linked accounts a mailbox as the platform's limit, when its operators set one (409
+        limit_reached; platform_linked_accounts.get), one per address (409 already_linked), never the
         mailbox's own address or an alias of it (422 own_address); not for a deleted mailbox (409 deleted). The
         mail server pulls the mail (from history_months back), writes reading, flagging, moving and deleting back, and
         the person sends as the address through the account's SMTP server. Owners only:
@@ -5279,6 +5283,42 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/linked-accounts:
+    get:
+      operationId: platform_linked_accounts.get
+      summary: The most linked accounts a mailbox may have, and how many the mail server syncs (operators only)
+      description: |
+        #2240. max_per_mailbox is null while there is no limit, which it is until an operator sets one. sync is how many
+        accounts of all mailboxes the mail server syncs now, how many it syncs at once at most (its own setting,
+        MK_MAIL_LINKED_MAX_SYNCED) and how many active ones wait for a place; null when it does not say. The ETag is
+        the version. Platform operators only.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_linked_accounts_get
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformLinkedAccounts" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: platform_linked_accounts.update
+      summary: Set the most linked accounts a mailbox may have, or take the limit away (operators only)
+      description: |
+        #2240. It counts from the next account linked (409 limit_reached at the limit). A lower limit removes and stops
+        nothing: accounts linked already keep working. Send the version you saw as If-Match. Audited as
+        platform_linked_accounts.limit_changed. Platform operators only.
+      tags: [Mailboxes]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_linked_accounts_update
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformLinkedAccountsUpdate" } } } }
+      responses:
+        "200": { description: The setting, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformLinkedAccounts" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+
   /v1/platform/mail-traces:
     get:
       operationId: platform_mail_traces.search
@@ -6586,6 +6626,31 @@ components:
       required: [domain]
       properties:
         domain: { type: string, minLength: 3, maxLength: 253, description: "A full domain name like in.example.com; no IP address, no wildcard" }
+    PlatformLinkedAccounts:
+      type: object
+      additionalProperties: false
+      required: [object, max_per_mailbox, sync, version, updated_at, updated_by]
+      properties:
+        object: { type: string, enum: [platform_linked_accounts] }
+        max_per_mailbox: { type: [integer, "null"], minimum: 1, maximum: 10000, description: "Null is no limit" }
+        sync:
+          type: [object, "null"]
+          description: "Null when there is no mail server, it does not answer, or it does not say"
+          additionalProperties: false
+          required: [max_synced, synced, waiting]
+          properties:
+            max_synced: { type: integer, minimum: 1, description: "The most accounts synced at once, all mailboxes together" }
+            synced: { type: integer, minimum: 0 }
+            waiting: { type: integer, minimum: 0, description: "Active accounts that wait for a place" }
+        version: { type: integer, minimum: 0, description: "0 is never saved" }
+        updated_at: { type: [string, "null"] }
+        updated_by: { type: [string, "null"] }
+    PlatformLinkedAccountsUpdate:
+      type: object
+      additionalProperties: false
+      required: [max_per_mailbox]
+      properties:
+        max_per_mailbox: { type: [integer, "null"], description: "1 to 10000, or null for no limit" }
     ForwardToInput:
       type: [string, "null"]
       maxLength: 254
@@ -7958,7 +8023,7 @@ components:
       properties:
         object: { type: string, enum: [domain_icons] }
         tenant_id: { type: string }
-        enabled: { type: boolean, description: "The tenant's opt-in; off until it is turned on" }
+        enabled: { type: boolean, description: "The tenant's switch; on until an owner turns it off (#2227). On without a key to run on, nothing is looked up" }
         active: { type: boolean, description: "Whether the lookups run with the tenant's own key: on, with a key logo.dev has not refused" }
         shared_account: { type: boolean, description: "#1498: whether the lookups run on the server's shared logo.dev account (the platform operator's key), which they do while the tenant has the switch on and no key of its own and the operator key is on. The icons are then kept in one store for every tenant on that account, and each tenant is shown only the icons of its own senders and contacts. With a key of its own, the tenant keeps its own store" }
         source: { type: string, enum: [api, cdn_test], description: "api: logo.dev's API with the secret key (the default); cdn_test: img.logo.dev with a publishable key, a test with your own account only, as logo.dev's fair use does not allow a server to fetch CDN images" }
@@ -8007,7 +8072,7 @@ components:
     PlatformDomainIcons:
       type: object
       additionalProperties: false
-      description: "#1498: the platform operator's logo.dev key, for every tenant that turns domain icons on without a key of its own"
+      description: "#1498: the platform operator's logo.dev key, for every tenant without a key of its own that did not switch domain icons off"
       required: [object, enabled, active, source, key, monthly_credit_cap, monthly_request_cap, tenants_on_key, account, status, version, updated_at, updated_by]
       properties:
         object: { type: string, enum: [platform_domain_icons] }
@@ -8026,7 +8091,7 @@ components:
             refused_at: { type: [string, "null"], format: date-time }
         monthly_credit_cap: { type: [integer, "null"], minimum: 2, description: "The most API credits the shared account spends in a calendar month (UTC) for all its tenants together; 400 to start; null is up to what logo.dev allows" }
         monthly_request_cap: { type: [integer, "null"], minimum: 1, description: "The same for CDN requests in the cdn_test source; 5000 to start" }
-        tenants_on_key: { type: integer, minimum: 0, description: "The live tenants with domain icons on and no key of their own: those the operator key serves while it is active" }
+        tenants_on_key: { type: integer, minimum: 0, description: "The live tenants with a mail store and no key of their own that did not switch domain icons off, those that never chose too: the ones the operator key serves while it is active" }
         account:
           oneOf:
             - type: "null"

@@ -133,6 +133,8 @@ use Mailkern\MailServer\MailboxWebSessions;
 use Mailkern\MailServer\MailboxReports;
 use Mailkern\MailServer\MailboxRepository;
 use Mailkern\MailServer\MailboxService;
+use Mailkern\MailServer\MailboxSettingsJmap;
+use Mailkern\MailServer\MailboxSettingsService;
 use Mailkern\MailServer\SharedMailboxRepository;
 use Mailkern\MailServer\SharedMailboxService;
 use Mailkern\MailServer\MailDirectory;
@@ -597,6 +599,12 @@ final class Services
         return new MailboxService($this->db(), new MailboxRepository($this->db(), $this->clock), new MailDomainRepository($this->db(), $this->clock), $this->tenantRepository(), $this->audit(), $this->confirmTokens(), $this->actorReferences(), $this->sendLimits(), $this->mailTrace(), $this->mailServerExtensions(), $this->mailStoreErasures());
     }
 
+    /** The settings document that follows a mailbox from device to device (#2235). */
+    public function mailboxSettingsService(): MailboxSettingsService
+    {
+        return new MailboxSettingsService($this->db());
+    }
+
     /** Shared mailboxes and their members (M8.2b). */
     public function sharedMailboxService(): SharedMailboxService
     {
@@ -770,7 +778,13 @@ final class Services
     /** The linked accounts of the mailboxes at other providers (#1031). */
     public function linkedAccountService(): LinkedAccountService
     {
-        return new LinkedAccountService($this->db(), $this->clock, $this->linkedAccountRepository(), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountTokens(), $this->linkedAccountRemoval(), $this->linkedServersLookup());
+        return new LinkedAccountService($this->db(), $this->clock, $this->linkedAccountRepository(), new MailboxRepository($this->db(), $this->clock), $this->tenantRepository(), $this->linkedAccountCheck(), $this->encryptor(), $this->audit(), $this->outboundProbes(), $this->linkedAccountLimit(), $this->linkedAccountTokens(), $this->linkedAccountRemoval(), $this->linkedServersLookup());
+    }
+
+    /** The most linked accounts a mailbox may have, and how many the mail server syncs (#2240). */
+    public function linkedAccountLimit(): \Mailkern\MailServer\Linked\LinkedAccountLimit
+    {
+        return new \Mailkern\MailServer\Linked\LinkedAccountLimit($this->db(), $this->audit(), $this->mailboxData());
     }
 
     /** The OAuth tokens of the linked accounts that sign in with Google (#1036). */
@@ -1131,6 +1145,7 @@ final class Services
             new AiJmap($this->db(), $this->assistService(), $this->mailboxAiService()),
             $this->mailChanges(),
             new \Mailkern\MailServer\CalendarCopyRuleJmap($this->calendarCopyRuleService()),
+            new MailboxSettingsJmap($this->mailboxSettingsService()),
         );
     }
 
@@ -1554,6 +1569,7 @@ final class Services
             (new AssistController($this->assistService()))->handlers(),
             (new MailboxAiController($this->mailboxAiService()))->handlers(),
             (new LinkedAccountController($this->linkedAccountService()))->handlers(),
+            (new \Mailkern\Api\MailServer\LinkedAccountLimitController($this->linkedAccountLimit()))->handlers(),
             (new SharedMailboxController($this->sharedMailboxService()))->handlers(),
             (new MailboxSetupController($this->setupProfiles(), $this->clientPorts()))->handlers(),
             (new MailTraceController($this->mailTrace(), $this->tenantRepository()))->handlers(),

@@ -49,6 +49,7 @@ paths:
                 password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
                 protocol: { type: string, pattern: "^[a-z][a-z0-9]{0,31}$", description: "imap, pop3, smtp, jmap, caldav, or a protocol one of the extensions declares (GET /internal/v1/extensions)" }
                 remote_ip: { type: string, maxLength: 45 }
+                app_password_only: { type: boolean, description: "#2268, the mailbox over MCP: only one of the mailbox's app passwords counts. Its own password and an API key are then a wrong password (401). Left out: false." }
       responses:
         '200':
           description: The login is right.
@@ -1085,6 +1086,75 @@ paths:
         '413': { $ref: '#/components/responses/Problem' }
         '415': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+  /internal/v1/mailbox-settings/jmap:
+    post:
+      operationId: internalMailboxSettingsCall
+      summary: A settings method of a mailbox's own JMAP session
+      description: |
+        Work item #2236. mk-mail hands on one call of `MailboxSettings/get` (no arguments) or `MailboxSettings/set`
+        (`version`, the version the settings were made from, 0 for the first, and `settings`, the whole document) by the
+        mailbox that signed in (its address and store ids, which must name the same live mailbox of kind user, active,
+        in an active tenant, with JMAP on; anything else is 403 `may_not_keep_settings`). mk-mail has checked the
+        accountId and leaves it out. The answer is the method's response (get: version, settings and updatedAt; set:
+        version and updatedAt) or its method error: `stateMismatch` when the saved version is another one (nothing is
+        changed), `invalidArguments` with the properties, `tooLarge` over 65,535 bytes as stored, or `forbidden`. The
+        mailbox reaches its own document only. The body is at most 512 KiB.
+      x-mailkern-access: service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mailbox, method, arguments]
+              properties:
+                mailbox:
+                  type: object
+                  additionalProperties: false
+                  required: [address, store]
+                  properties:
+                    address: { type: string, minLength: 3, maxLength: 254 }
+                    store:
+                      type: object
+                      additionalProperties: false
+                      required: [tenant, mailbox]
+                      properties:
+                        tenant: { type: string, minLength: 36, maxLength: 36 }
+                        mailbox: { type: string, minLength: 36, maxLength: 36 }
+                method: { type: string, enum: [MailboxSettings/get, MailboxSettings/set] }
+                arguments: { type: object }
+      responses:
+        '200':
+          description: The method's answer, or its method error.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  response:
+                    type: object
+                    additionalProperties: false
+                    required: [version, updatedAt]
+                    properties:
+                      version: { type: integer, minimum: 0 }
+                      settings: { type: object }
+                      updatedAt: { type: [string, 'null'] }
+                  error:
+                    type: object
+                    additionalProperties: false
+                    required: [type]
+                    properties:
+                      type: { type: string }
+                      description: { type: string }
+                      properties: { type: array, items: { type: string } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
   /internal/v1/linked-accounts/pull:
     get:
       operationId: internalLinkedAccountsPull
@@ -1208,9 +1278,9 @@ paths:
         source. mk-mail takes a list without it (a control plane from before #1492) as no list.
 
         #1498, one icon store per logo.dev account: account is whose key the tenant runs on. `tenant` is its own key
-        (as above). `operator` is the platform operator's key, for a tenant with the setting on and no key of its own
-        while the operator key is on and not refused; then source, monthly_cap, spent_this_month and the pause are the
-        operator key's, the same on every such tenant, and mk-mail runs them as one job on one shared store, asking
+        (as above). `operator` is the platform operator's key, for a tenant without a key of its own that did not switch
+        domain icons off, one that never chose too (#2227), while the operator key is on and not refused; then
+        source, monthly_cap, spent_this_month and the pause are the operator key's, the same on every such tenant, and mk-mail runs them as one job on one shared store, asking
         the key with the operator key call. A tenant whose own key logo.dev refused is not put on the operator key.
         mk-mail takes a tenant without account (a control plane from before #1498) as on its own key.
       x-mailkern-access: service
@@ -1259,8 +1329,8 @@ paths:
         logo.dev's credits are used up until they renew; `cap`: the tenant's monthly cap; `rate`: logo.dev's rate
         limit; `backoff`: logo.dev or the network failing), whether logo.dev refused the key (401 or 403: the key is
         marked refused, and the tenant is not listed again until an owner replaces it), and for the API what the free
-        `GET /v2/account` answered. The setting's version does not move. 204; 404 `not_found` for a tenant without the
-        setting.
+        `GET /v2/account` answered. The setting's version does not move: a tenant that never chose stays at version 0
+        (#2227). 204; 404 `not_found` for a tenant without the setting while no operator setting was ever saved.
       x-mailkern-access: service
       parameters:
         - { name: tenant, in: path, required: true, schema: { type: string, maxLength: 40 } }
@@ -1486,9 +1556,9 @@ components:
     LinkedAccountsCapability:
       type: object
       additionalProperties: false
-      required: [maxLinkedAccounts, authMethods, presets]
+      required: [authMethods, presets]
       properties:
-        maxLinkedAccounts: { type: integer, minimum: 1, maximum: 100 }
+        maxLinkedAccounts: { type: integer, minimum: 1, maximum: 10000, description: "The platform's limit a mailbox (#2240); left out while there is none" }
         authMethods: { type: array, items: { type: string, enum: [password, oauth] } }
         presets:
           type: array

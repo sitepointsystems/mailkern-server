@@ -6,6 +6,7 @@ package controlplane
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -37,6 +38,29 @@ func TestTheSecretIsAPasswordOrAnAccessToken(t *testing.T) {
 	}
 	if _, err := ask(503, `{"code":"google_unavailable"}`); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("Google out of reach: %v", err)
+	}
+}
+
+// #2240: with no limit a mailbox, the list and a mailbox's own LinkedAccount/get are far larger than the 64 KiB of the
+// other answers, and both are read whole.
+func TestListsOfManyLinkedAccountsAreRead(t *testing.T) {
+	entries := make([]string, 600)
+	for i := range entries {
+		entries[i] = fmt.Sprintf(`{"id":"lnk_01J00000000000000000000%03d","tenant_store_id":"11111111-1111-4111-8111-111111111111","mailbox_store_id":"22222222-2222-4222-8222-222222222222",`+
+			`"store_id":"33333333-3333-4333-8333-333333333%03d","address":"person%d@example.net","imap":{"host":"imap.example.net","port":993},"username":"person%d@example.net",`+
+			`"auth":"password","history_months":12,"state":"active","version":1,"quota":{"bytes":0,"messages":0}}`, i, i, i, i)
+	}
+	list := `{"linked_accounts":[` + strings.Join(entries, ",") + `]}`
+	if len(list) <= MaxAnswerBytes {
+		t.Fatalf("the list is only %d bytes", len(list))
+	}
+	c, _ := newLinkedFake(t, 200, list)
+	if got, err := NewLinkedControl(c).Accounts(context.Background()); err != nil || len(got) != len(entries) {
+		t.Errorf("the pull's list: %d accounts, %v", len(got), err)
+	}
+	c, _ = newLinkedFake(t, 200, `{"response":{"accountId":"m1","list":[`+strings.Join(entries, ",")+`]}}`)
+	if a, err := c.LinkedCall(context.Background(), "one@example.com", linkedMailbox, "LinkedAccount/get", []byte(`{"accountId":"m1"}`)); err != nil || a.Error != nil {
+		t.Errorf("a mailbox's own: %v", err)
 	}
 }
 

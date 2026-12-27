@@ -131,7 +131,8 @@ type Puller struct {
 	// Interval is how often the accounts are listed (30 s); IdleFor the longest IDLE (10 minutes; RFC 2177 asks for
 	// less than 29); PollEvery the wait between two pulls of a server without IDLE (1 minute). BaseDelay and MaxDelay
 	// bound the backoff after a pull that failed (1 minute, 1 hour). MaxWorkers is the most accounts pulled at once
-	// (100): each holds one connection to its server.
+	// (DefaultMaxWorkers; the daemon's MK_MAIL_LINKED_MAX_SYNCED, #2240): each holds one connection to its server. The
+	// active accounts past it wait for a place, which Status counts.
 	Interval, IdleFor, PollEvery time.Duration
 	BaseDelay, MaxDelay          time.Duration
 	MaxWorkers                   int
@@ -175,6 +176,7 @@ type Puller struct {
 	byOwner  map[store.Mailbox][]Account
 	byStore  map[store.Mailbox]Account
 	workers  map[string]*worker
+	waiting  int                     // the active accounts the last list had no place for (status.go)
 	removing map[string]bool         // the accounts being removed: not served, pulled or sent from any more
 	removed  map[string]Account      // those whose copy is removed, until the start
 	progress map[string]*runProgress // how far each account's pull has got (progress.go)
@@ -192,13 +194,16 @@ type worker struct {
 	done    chan struct{} // closed once it has ended
 }
 
+// DefaultMaxWorkers is the most accounts pulled at once unless the daemon's settings say otherwise (#2240).
+const DefaultMaxWorkers = 500
+
 // NewPuller makes the pull over the store.
 func NewPuller(control Control, st *store.Store, log *slog.Logger) (*Puller, error) {
 	if control == nil || st == nil || log == nil {
 		return nil, errors.New("linked: a pull needs the control plane, a store and a logger")
 	}
 	p := &Puller{control: control, st: st, log: log, Interval: 30 * time.Second, IdleFor: 10 * time.Minute,
-		PollEvery: time.Minute, BaseDelay: time.Minute, MaxDelay: time.Hour, MaxWorkers: 100, Now: time.Now,
+		PollEvery: time.Minute, BaseDelay: time.Minute, MaxDelay: time.Hour, MaxWorkers: DefaultMaxWorkers, Now: time.Now,
 		accounts: map[string]Account{}, byOwner: map[store.Mailbox][]Account{}, byStore: map[store.Mailbox]Account{},
 		workers: map[string]*worker{}, removing: map[string]bool{}, removed: map[string]Account{}, states: map[string]*syncState{}, progress: map[string]*runProgress{},
 		SentGrace: sentGrace, ScanEvery: scanEvery, SyncAgain: 2 * time.Second, SyncDuring: time.Minute,
@@ -331,8 +336,14 @@ func (p *Puller) take(list []Account) (changed []store.Mailbox) {
 	if p.base == nil || p.base.Err() != nil {
 		return nil // not started yet, or stopped
 	}
+	waiting := 0
+	defer func() { p.waitingLocked(waiting) }()
 	for _, a := range list {
-		if !a.Active || p.workers[a.ID] != nil || p.accounts[a.ID].Store != a.Store || len(p.workers) >= max(p.MaxWorkers, 1) {
+		if !a.Active || p.workers[a.ID] != nil || p.accounts[a.ID].Store != a.Store {
+			continue
+		}
+		if len(p.workers) >= p.ceiling() {
+			waiting++
 			continue
 		}
 		wctx, cancel := context.WithCancel(p.base)

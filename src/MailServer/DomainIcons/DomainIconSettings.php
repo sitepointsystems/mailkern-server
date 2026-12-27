@@ -10,10 +10,11 @@ namespace Mailkern\MailServer\DomainIcons;
 use Mailkern\Kernel\Time;
 
 /**
- * A tenant's domain icon setting (work item #1425): the opt-in, where the icons come from (the source, #1480), whether a
+ * A tenant's domain icon setting (work item #1425): the switch, where the icons come from (the source, #1480), whether a
  * logo.dev key is kept (never the key: this object does not hold it, sealed or open), the monthly caps, what logo.dev
  * said of the key's account, and the status mk-mail's lookups write (S2). Version 0 is a tenant that never saved it:
- * off, the API, no key, the default caps.
+ * switched on (#2227), the API, no key, the default caps. On without a key of its own means the platform operator's
+ * key while that is active, and otherwise no lookups (DomainIconSource).
  */
 final readonly class DomainIconSettings
 {
@@ -32,7 +33,8 @@ final readonly class DomainIconSettings
      * @param array{last_run_at: ?string, icons_found: int, domains_without_logo: int, credits_month: ?string, credits_spent: int, requests_month: ?string, requests_spent: int, paused_until: ?string, paused_reason: ?string} $status
      */
     public function __construct(
-        public bool $enabled = false,
+        /** the switch: on until an owner turns it off (#2227); the operator's own starts off (operatorFromRow) */
+        public bool $enabled = true,
         public bool $keySet = false,
         public ?string $keySetAt = null,
         public ?string $keySetBy = null,
@@ -95,12 +97,23 @@ final readonly class DomainIconSettings
                 'paused_reason' => $text($row['paused_reason']),
             ],
             version: (int) $row['version'],
-            updatedAt: (string) $row['updated_at'],
-            updatedBy: (string) $row['updated_by_label'],
+            // version 0: nobody saved it, a run's status made the row (#2227)
+            updatedAt: (int) $row['version'] === 0 ? null : (string) $row['updated_at'],
+            updatedBy: (int) $row['version'] === 0 ? null : (string) $row['updated_by_label'],
             source: in_array($source, self::SOURCES, true) ? $source : self::SOURCE_API,
             monthlyRequestCap: array_key_exists('monthly_request_cap', $row) ? $int($row['monthly_request_cap']) : self::DEFAULT_REQUEST_CAP,
             neverLookUp: self::lines($row['never_look_up'] ?? null),
         );
+    }
+
+    /**
+     * The platform operator's setting (#1498), off until an operator turns it on.
+     *
+     * @param array<string, mixed>|null $row the row of platform_domain_icons
+     */
+    public static function operatorFromRow(?array $row): self
+    {
+        return $row === null ? new self(enabled: false) : self::fromRow($row);
     }
 
     /**
@@ -116,7 +129,7 @@ final readonly class DomainIconSettings
         return array_values(array_filter(explode("\n", (string) $stored), static fn (string $d): bool => $d !== ''));
     }
 
-    /** Whether mk-mail may look icons up for the tenant: switched on, with a key logo.dev has not refused. */
+    /** Whether lookups run on this setting's own key: switched on, with a key logo.dev has not refused. */
     public function active(): bool
     {
         return $this->enabled && $this->keySet && $this->keyRefusedAt === null;

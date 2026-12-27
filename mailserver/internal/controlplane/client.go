@@ -392,7 +392,14 @@ func (c *Client) Domain(ctx context.Context, name string) (Domain, error) {
 
 // Auth checks a mail client's login for a protocol. remoteIP is only passed on, for the control plane's records.
 func (c *Client) Auth(ctx context.Context, username, password, protocol, remoteIP string) (Mailbox, error) {
-	m, _, err := c.login(ctx, username, password, protocol, remoteIP, false)
+	m, _, err := c.login(ctx, username, password, protocol, remoteIP, false, false)
+	return m, err
+}
+
+// AppPasswordAuth is Auth where only one of the mailbox's app passwords counts (#2268, the mailbox over MCP): the
+// mailbox's own password is ErrBadLogin, and a login that Auth cached is never taken for one.
+func (c *Client) AppPasswordAuth(ctx context.Context, username, password, protocol, remoteIP string) (Mailbox, error) {
+	m, _, err := c.login(ctx, username, password, protocol, remoteIP, false, true)
 	return m, err
 }
 
@@ -401,10 +408,10 @@ func (c *Client) Auth(ctx context.Context, username, password, protocol, remoteI
 // never cached, right or not: a key deleted in the API stops working at the next login, and while the control
 // plane does not answer a key gets "try again later", as it did from Haraka.
 func (c *Client) SubmissionAuth(ctx context.Context, username, password, remoteIP string) (Mailbox, *KeyLogin, error) {
-	return c.login(ctx, username, password, "smtp", remoteIP, true)
+	return c.login(ctx, username, password, "smtp", remoteIP, true, false)
 }
 
-func (c *Client) login(ctx context.Context, username, password, protocol, remoteIP string, keys bool) (Mailbox, *KeyLogin, error) {
+func (c *Client) login(ctx context.Context, username, password, protocol, remoteIP string, keys, appOnly bool) (Mailbox, *KeyLogin, error) {
 	if known, _ := knownProtocol(protocol); !known {
 		return Mailbox{}, nil, fmt.Errorf("controlplane: unknown protocol %q", protocol)
 	}
@@ -412,13 +419,20 @@ func (c *Client) login(ctx context.Context, username, password, protocol, remote
 		return Mailbox{}, nil, ErrBadLogin
 	}
 	mac := hmac.New(sha256.New, c.authKey)
+	if appOnly {
+		mac.Write([]byte("app-password-only\x00")) // no protocol has a hyphen: never the key of a login of Auth's
+	}
 	mac.Write([]byte(protocol + "\x00" + strings.ToLower(username) + "\x00" + password))
 	key := hex.EncodeToString(mac.Sum(nil))
 	now := c.now()
 	if e, ok := c.auth.get(key); ok && now.Sub(e.at) < authFresh {
 		return e.val, nil, nil
 	}
-	body, _ := json.Marshal(map[string]string{"username": username, "password": password, "protocol": protocol, "remote_ip": remoteIP})
+	ask := map[string]any{"username": username, "password": password, "protocol": protocol, "remote_ip": remoteIP}
+	if appOnly {
+		ask["app_password_only"] = true // a control plane from before #2268 refuses the field: nobody gets in
+	}
+	body, _ := json.Marshal(ask)
 	status, answer, err := c.do(ctx, http.MethodPost, "/internal/v1/auth", body)
 	var m Mailbox
 	switch {

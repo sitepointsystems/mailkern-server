@@ -81,13 +81,13 @@ final class TenantAiPages
         $version = (int) $r->formString('_version');
         $result = $ctx->call('tenant_ai.update', ['tenant' => $tenant], [], $body, ['if-match' => '"v' . $version . '"']);
         if ($result->status === 422) {
-            return $this->render($tenant, $ctx, $form, self::errors($result), $version, 422);
+            return $this->render($tenant, $ctx, $form, self::errors($result), $version, 422, $key !== '');
         }
         if ($result->status === 412) {
-            return $this->render($tenant, $ctx, errors: ['' => self::STALE], status: 412);
+            return $this->render($tenant, $ctx, errors: ['' => self::STALE], status: 412, keyTyped: $key !== '');
         }
         if ($result->status === 429 || $result->status === 503 || $result->status === 409) {
-            return $this->render($tenant, $ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status);
+            return $this->render($tenant, $ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status, $key !== '');
         }
         if (!$result->ok()) {
             return $this->pages->failure($ctx, $result);
@@ -151,8 +151,9 @@ final class TenantAiPages
     /**
      * @param array{model: string, monthly_cap_usd: string, zero_retention: bool, region: string}|null $form what was sent; null for the setting as saved
      * @param array<string, string> $errors
+     * @param bool $keyTyped whether the refused save carried a key: the page says it was not saved, never the key
      */
-    private function render(string $tenant, UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200): Response
+    private function render(string $tenant, UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200, bool $keyTyped = false): Response
     {
         $parent = $this->pages->tenantContext($ctx, $tenant, 'ai_assist');
         if ($parent === null) {
@@ -197,6 +198,7 @@ final class TenantAiPages
                 'region' => $s['region'],
             ],
             'errors' => $errors,
+            'key_not_saved' => $keyTyped,
         ], $status);
     }
 
