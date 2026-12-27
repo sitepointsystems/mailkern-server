@@ -13,7 +13,8 @@
   <section class="card mb-6" aria-labelledby="h-ai" data-tenant-ai data-key-set="{{ settings.key.set ? 'yes' : 'no' }}" data-on="{{ settings.on ? 'yes' : 'no' }}" data-provided-by="{{ settings.provided_by }}">
     <div class="card-body">
       <h2 id="h-ai" class="mb-1">AI assist through OpenRouter</h2>
-      {% if settings.enabled and settings.model is null and not by_platform %}<p class="alert-warning mb-4 text-sm" role="status" data-model-needed>A model is needed. There is no default: pick one from the list below and save. Until then AI assist stays off, nobody sees an AI button, and nothing is sent to OpenRouter.</p>{% endif %}
+      {% if settings.enabled and settings.model is null and not by_platform %}<p class="alert-warning mb-4 text-sm" role="status" data-model-needed>{{ settings.key.set ? 'A model is needed.' : 'An OpenRouter key and a model are needed. Add your key below.' }} There is no default model: pick one from the list below and save. Until then AI assist stays off, nobody sees an AI button, and nothing is sent to OpenRouter.</p>
+      {% elseif settings.enabled and not settings.on %}<p class="alert-warning mb-4 text-sm" role="status" data-key-needed>An OpenRouter key is needed: add yours below and save. Until then AI assist stays off, nobody sees an AI button, and nothing is sent to OpenRouter.</p>{% endif %}
       <p class="muted mb-4 text-sm" data-ai-state>
         {% if not settings.enabled %}
           Off. AI assist is switched off for {{ parent.name }}: nobody sees an AI button, and nothing is sent to OpenRouter on any key.
@@ -71,9 +72,10 @@
           <input type="hidden" name="_version" value="{{ version }}">
           <div class="field" data-field="key">
             <label for="f-key">{{ settings.key.set ? 'Replace the OpenRouter key' : 'OpenRouter key' }}</label>
-            <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="sk-or-…" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
+            <input id="f-key" name="key" type="password" maxlength="300" autocomplete="off" spellcheck="false" placeholder="sk-or-…" value="" aria-describedby="h-key{{ errors.key is defined ? ' e-key' : '' }}{{ key_not_saved ? ' e-key-not-saved' : '' }}"{% if errors.key is defined %} aria-invalid="true"{% endif %}>
             <p class="muted mt-1 text-xs" id="h-key">From your <a class="underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter account</a>. It is checked with OpenRouter (free) and kept sealed; it is never shown again. Set a limit on the key at OpenRouter too, as a second guard. {% if settings.key.set %}Leave it empty to keep the key you have.{% endif %}</p>
             <p class="field-error" id="e-key" data-error-for="key" {{ errors.key is defined ? '' : 'hidden' }}>{{ errors.key ?? '' }}</p>
+            {{ ui.key_not_saved(key_not_saved, settings.key.set) }}
           </div>
           {{ include('tenant_ai/_model.twig') }}
           <div class="field" data-field="monthly_cap_usd">

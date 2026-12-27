@@ -72,13 +72,13 @@ final class PlatformAiPages
         $version = (int) $r->formString('_version');
         $result = $ctx->call('platform_ai.update', [], [], $body, ['if-match' => '"v' . $version . '"']);
         if ($result->status === 422) {
-            return $this->render($ctx, $form, TenantAiPages::errors($result), $version, 422);
+            return $this->render($ctx, $form, TenantAiPages::errors($result), $version, 422, $key !== '');
         }
         if ($result->status === 412) {
-            return $this->render($ctx, errors: ['' => TenantAiPages::STALE], status: 412);
+            return $this->render($ctx, errors: ['' => TenantAiPages::STALE], status: 412, keyTyped: $key !== '');
         }
         if ($result->status === 429 || $result->status === 503) {
-            return $this->render($ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status);
+            return $this->render($ctx, $form, ['' => (string) ($result->body['detail'] ?? 'That did not work. Try again in a minute.')], $version, $result->status, $key !== '');
         }
         if (!$result->ok()) {
             return $this->pages->failure($ctx, $result);
@@ -106,8 +106,9 @@ final class PlatformAiPages
     /**
      * @param array{enabled: bool, model: string, monthly_cap_usd: string, tenant_monthly_cap_usd: string, zero_retention: bool, region: string}|null $form what was sent; null for the setting as saved
      * @param array<string, string> $errors
+     * @param bool $keyTyped whether the refused save carried a key: the page says it was not saved, never the key
      */
-    private function render(UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200): Response
+    private function render(UiContext $ctx, ?array $form = null, array $errors = [], ?int $version = null, int $status = 200, bool $keyTyped = false): Response
     {
         $settings = $ctx->call('platform_ai.get');
         if (!$settings->ok()) {
@@ -134,6 +135,7 @@ final class PlatformAiPages
                 'region' => $s['region'],
             ],
             'errors' => $errors,
+            'key_not_saved' => $keyTyped,
         ], $status);
     }
 }
