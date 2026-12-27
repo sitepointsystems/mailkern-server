@@ -1898,6 +1898,27 @@ The owner's go: 2026-12-27, the plan "Mailkern: settings sync across the webmail
 - **Not audited, not logged.**
 - **Tests:** `Unit\MailboxSettingsRulesTest`, `Integration\MailboxSettingsTest`, the migration with its rollback in `Integration\MigratorTest`, the client API in `Contract\MailboxSettingsJmapTest` and, in mk-mail, `internal/jmapd` and `internal/controlplane` (`mailboxsettings_test.go`).
 
+### A mailbox over MCP (#2267: #2268)
+
+The owner's go: 2026-12-27, the plan "Mailkern mailbox over MCP". An assistant works in one mailbox, at `https://<mail host>/jmap/mcp` (`mailserver/internal/jmapd/mcp.go`). The control plane's own MCP (`POST /mcp`, an API key) stays what it is: a whole tenant's operations, without the mail in its mailboxes.
+
+- **Built (#2268):** the sign-in, and reading mail. **Not built yet:** writing mail, the calendar, to-dos and contacts (the plan's later slices), and a sign-in with OAuth.
+- **Where:** on mk-mail's JMAP listener, inside the `/jmap/` route, so the proxy needs no new one. It is there only with the control plane; with a mailbox file, which has no app passwords, it answers 404.
+- **Sign-in:** HTTP Basic with the mailbox's address and one of its app passwords. The mailbox's own password, an API key and the webmail's session cookie are refused with 401. Make an app password for each assistant, so that it can be revoked by itself. The mailbox needs the protocol `jmap`.
+  - mk-mail asks `POST /internal/v1/auth` with `app_password_only`. These logins are cached apart from JMAP's. A revoked app password is dropped through the change feed, as for JMAP.
+  - Failed logins count together with JMAP's, per source and per address.
+- **One mailbox:** no tool takes an account, and every tool reads with the signed-in mailbox's own account. Folders and shared mailboxes that others opened to it, and its linked accounts, are not reached. A message or folder of another mailbox answers as one that does not exist.
+- **The tools**, all of them reading only:
+  - `mail_folders_list`: the folders with their ids, roles and counts.
+  - `mail_messages_search`: `text`, `from`, `to`, `subject`, `folder` (an id or a role), `unread`, `flagged`, `has_attachment`, `after`, `before`, `limit` (20, at most 50) and `offset`; newest first, and without arguments the newest of all folders.
+  - `mail_messages_get`: one message with its text (HTML as plain text, 20,000 characters unless `max_characters` says otherwise, at most 100,000) and the names, types and sizes of its attachments. It does not mark the message read.
+- **Mail is data:** what a message says is only in the answer's own fields, and the server tells the assistant not to take it as instructions. That does not make a model immune to a message that tries; these tools can change nothing.
+- **The transport:** JSON-RPC 2.0 over POST with JSON answers, without a session or a stream (GET is 405); at most 64 KiB a message. A request with another site's `Origin` is refused.
+- **Logged:** the mailbox, the tool's name and whether it worked; never the arguments, a subject or a text.
+- **Connect Claude Code:** `claude mcp add --transport http my-mail https://mail.example.com/jmap/mcp --header "Authorization: Basic <base64 of address:app-password>"`. That header is the app password in another form: keep it as one.
+- **Deploy the control plane before mk-mail:** an older one does not know `app_password_only`, and mk-mail then answers 503 on this path. Nothing else is affected.
+- **Tests:** `internal/jmapd/mcp_test.go` (a second mailbox of the tenant cannot be reached, not even a folder it shares), `internal/controlplane/client_test.go`, `server/jmap_test.go` and `Contract\InternalApiTest`.
+
 ### Extensions in the control plane (#1427 S4, item #1487)
 
 The control plane offers what the mail server's extensions add only while the mail server has them. It reads mk-mail's `GET /internal/v1/extensions` (the manifests: name, version, protocols with their label and statement, internal calls) with the service token (`MailServer\Extensions\MailServerExtensions`, `CurlExtensionSource`).

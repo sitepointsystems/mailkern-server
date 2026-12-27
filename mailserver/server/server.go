@@ -916,6 +916,9 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 		if trainer != nil {
 			jmap.server.SetTraining(trainer, traceRec)
 		}
+		if app, ok := mail.jmap.(jmapd.AppPasswords); ok {
+			jmap.server.SetAppPasswords(app) // the mailbox over MCP (#2268); a mailbox file has no app passwords
+		}
 		if mail.web != nil {
 			jmap.server.SetWebSessions(mail.web)
 		}

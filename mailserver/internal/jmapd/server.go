@@ -166,6 +166,10 @@ type Server struct {
 	aiCaps aiCaps
 	// mailboxSettings: SetMailboxSettings (mailboxsettings.go, #2236); nil without the control plane.
 	mailboxSettings MailboxSettings
+	// appPasswords: SetAppPasswords (mcp.go, #2268); nil without the mailbox over MCP. appLogins caches its logins
+	// apart: one that the mailbox's own password opened is never taken for an app password's.
+	appPasswords AppPasswords
+	appLogins    *loginCache
 }
 
 // reservedPaths are the paths this listener serves itself, which no extension may mount (Mount).
@@ -220,6 +224,7 @@ func New(cfg Config, auth Authenticator, st *store.Store, log *slog.Logger) (*Se
 		store:     st,
 		log:       log,
 		logins:    newLoginCache(cfg.LoginCacheTime, cfg.LoginCacheEntries),
+		appLogins: newLoginCache(cfg.LoginCacheTime, cfg.LoginCacheEntries),
 		sources:   newFailures[netip.Prefix](cfg.AuthFailuresPerSource, cfg.AuthFailureWindow, cfg.TrackedSources),
 		accounts:  newFailures[[sha256.Size]byte](cfg.AuthFailuresPerAccount, cfg.AuthFailureWindow, cfg.TrackedSources),
 		names:     newHMACKey(),
@@ -289,6 +294,9 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /jmap/auth/sessions", s.webAuthed(s.authSessions))
 		mux.Handle("DELETE /jmap/auth/sessions/{id}", s.webAuthed(s.authEndSession))
 		s.accountRoutes(mux)
+	}
+	if s.appPasswords != nil {
+		mux.HandleFunc(mcpPath, s.mcp)
 	}
 	s.apnsRoutes(mux)
 	s.mountMu.Lock()
@@ -377,8 +385,15 @@ func (s *Server) unauthorized(w http.ResponseWriter) {
 // when they are not. The password is never logged; nor is a user name that failed, which may be a password typed
 // in the wrong field.
 func (s *Server) login(w http.ResponseWriter, r *http.Request, user, pass string) (Account, bool) {
+	return s.loginWith(w, r, user, pass, s.logins, s.auth.Authenticate, s.unauthorized)
+}
+
+// loginWith is login with the cache, the check and the 401 of one way in: JMAP's, or MCP's (mcp.go), which takes app
+// passwords only. The failures of both count together, so one gives no extra guesses at the other.
+func (s *Server) loginWith(w http.ResponseWriter, r *http.Request, user, pass string, cache *loginCache,
+	check func(ctx context.Context, username, password string, remote netip.Addr) (Account, error), unauthorized func(http.ResponseWriter)) (Account, bool) {
 	now := s.now()
-	if acc, ok := s.logins.get(user, pass, now); ok {
+	if acc, ok := cache.get(user, pass, now); ok {
 		s.counts.add(CountLoginCached)
 		return acc, true
 	}
@@ -397,14 +412,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, user, pass string
 		s.sleep(r.Context(), s.cfg.AccountFailureDelay)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), authTimeout)
-	acc, err := s.auth.Authenticate(ctx, user, pass, remote)
+	acc, err := check(ctx, user, pass, remote)
 	cancel()
 	attrs := []any{"remote_ip", addrString(remote)}
 	var refused *Refused
 	switch {
 	case err == nil:
 		s.counts.add(CountLoggedIn)
-		s.logins.put(user, pass, acc, s.now())
+		cache.put(user, pass, acc, s.now())
 		s.log.Info("jmap login", append(attrs, "account", acc.Address, "tenant", acc.Tenant)...)
 		return acc, true
 	case errors.Is(err, ErrBadLogin):
@@ -415,7 +430,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, user, pass string
 		}
 		s.accounts.fail(name, s.now())
 		s.sleep(r.Context(), s.cfg.AuthFailureDelay)
-		s.unauthorized(w)
+		unauthorized(w)
 	case errors.As(err, &refused):
 		s.counts.add(CountLoginRefused)
 		s.log.Info("jmap login refused", append(attrs, "reason", refused.Reason)...)

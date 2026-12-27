@@ -334,6 +334,48 @@ final class InternalApiTest extends AppTestCase
         self::assertStringNotContainsString(substr($laptop['password'], 5), (string) $this->db->value('SELECT GROUP_CONCAT(detail) FROM audit_events'));
     }
 
+    /**
+     * #2268, the mailbox over MCP: with app_password_only an app password opens its own mailbox and nothing else does,
+     * not the mailbox's own password (also one in an app password's form) and not an API key.
+     */
+    public function testAnAppPasswordOnlyLogin(): void
+    {
+        ['tenant' => $tenant, 'mailbox' => $mailbox] = $this->setUpMailbox();
+        $directory = $this->services->mailDirectory();
+        $generated = 'abcd-efgh-jkmn-pqrs-tuvw';
+        self::assertSame(1, preg_match(\Mailkern\Auth\InitialPassword::PATTERN, $generated), 'an own password in the form of an app password');
+        $directory->addMailbox($tenant, 'two@mail.example.com', $generated, Actor::system(), 5_000_000, null, ['imap', 'smtp']);
+        $service = $this->services->mailboxAppPasswordService();
+        $made = $service->create($this->operatorActor(), $tenant->publicId, $mailbox->publicId, ['name' => 'Assistant']);
+        $login = fn (string $user, string $password, mixed $only = true, string $protocol = 'imap'): Response => $this->internal('POST', '/internal/v1/auth', ['username' => $user, 'password' => $password, 'protocol' => $protocol, 'app_password_only' => $only]);
+
+        $ok = $login('one@mail.example.com', $made['password']);
+        self::assertSame(200, $ok->status, $ok->body);
+        $this->assertMatches('internalAuth', 200, $ok->body);
+        self::assertSame($mailbox->storeId, $ok->data()['store']['mailbox']);
+
+        $wrong = $login('one@mail.example.com', 'mailkern-not-the-password');
+        self::assertSame(401, $wrong->status);
+        foreach ([['one@mail.example.com', self::MAILBOX_PASSWORD], ['two@mail.example.com', $generated], ['two@mail.example.com', $made['password']]] as [$user, $password]) {
+            $r = $login($user, $password);
+            self::assertSame([401, $wrong->body], [$r->status, $r->body], $user);
+        }
+        // the same logins without the field, or with it false, are as they were
+        self::assertSame(200, $login('one@mail.example.com', self::MAILBOX_PASSWORD, false)->status);
+        self::assertSame(200, $login('two@mail.example.com', $generated, false)->status);
+        self::assertSame(422, $login('one@mail.example.com', $made['password'], 'yes')->status);
+
+        // an API key opens submission, never this
+        $key = $this->key($tenant, [Scope::SMTP_SEND], 'mailkern-smtp')['secret'];
+        self::assertSame(200, $login('anyone', $key, false, 'smtp')->status);
+        self::assertSame(401, $login('anyone', $key, true, 'smtp')->status);
+
+        // the mailbox's rules hold, and a revoked app password is refused
+        self::assertSame('protocol_not_allowed', $login('one@mail.example.com', $made['password'], true, 'pop3')->data()['code']);
+        $service->delete($this->operatorActor(), $tenant->publicId, $mailbox->publicId, $made['app_password']->publicId);
+        self::assertSame(401, $login('one@mail.example.com', $made['password'])->status);
+    }
+
     public function testLogin(): void
     {
         ['tenant' => $tenant, 'mailbox' => $mailbox] = $this->setUpMailbox();
