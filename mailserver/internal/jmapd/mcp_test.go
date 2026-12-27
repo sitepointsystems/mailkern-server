@@ -6,6 +6,7 @@ package jmapd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -230,7 +231,16 @@ func TestMCPMessages(t *testing.T) {
 		tool := v.(map[string]any)
 		names = append(names, tool["name"].(string))
 		schema := tool["inputSchema"].(map[string]any)
-		if tool["annotations"].(map[string]any)["readOnlyHint"] != true || schema["additionalProperties"] != false {
+		hints := map[string]string{ // read only, destructive, open world; those not named only read
+			"mail_drafts_create": "false false false", "mail_messages_reply": "false false false", "mail_drafts_send": "false true true",
+			"mail_messages_mark": "false false false", "mail_messages_move": "false false false", "mail_messages_trash": "false true false",
+		}
+		want, writes := hints[tool["name"].(string)]
+		if !writes {
+			want = "true false false"
+		}
+		a := tool["annotations"].(map[string]any)
+		if fmt.Sprint(a["readOnlyHint"], a["destructiveHint"], a["openWorldHint"]) != want || schema["additionalProperties"] != false {
 			t.Errorf("%v", tool)
 		}
 		for p := range schema["properties"].(map[string]any) { // none names a mailbox
@@ -239,7 +249,8 @@ func TestMCPMessages(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(names, []string{"mail_folders_list", "mail_messages_search", "mail_messages_get"}) {
+	if !slices.Equal(names, []string{"mail_folders_list", "mail_messages_search", "mail_messages_get", "mail_drafts_create",
+		"mail_messages_reply", "mail_drafts_send", "mail_messages_mark", "mail_messages_move", "mail_messages_trash"}) {
 		t.Errorf("%v", names)
 	}
 }
@@ -472,7 +483,9 @@ func TestMCPFailureSaysNothingOfTheServer(t *testing.T) {
 
 // Any message gets an answer: valid JSON, or none for a notification.
 func FuzzMCPMessage(f *testing.F) {
-	for _, s := range []string{`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, `{"jsonrpc":"2.0","method":"x"}`, `[]`, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mail_messages_get","arguments":{"id":"e"}}}`} {
+	for _, s := range []string{`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, `{"jsonrpc":"2.0","method":"x"}`, `[]`, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mail_messages_get","arguments":{"id":"e"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mail_drafts_create","arguments":{"to":["Ann <ann@example.com>"],"subject":"s","text":"t"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mail_messages_trash","arguments":{"ids":["e"],"confirm_token":"x"}}}`} {
 		f.Add([]byte(s))
 	}
 	s, err := New(DefaultConfig(), &fakeAuth{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))

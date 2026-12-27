@@ -170,6 +170,7 @@ type Server struct {
 	// apart: one that the mailbox's own password opened is never taken for an app password's.
 	appPasswords AppPasswords
 	appLogins    *loginCache
+	mcpConfirms  mcpConfirms // the open confirm_tokens of its tools (mcpwrite.go, #2269)
 }
 
 // reservedPaths are the paths this listener serves itself, which no extension may mount (Mount).

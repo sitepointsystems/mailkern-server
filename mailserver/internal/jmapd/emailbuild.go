@@ -351,8 +351,7 @@ func writeFormField(out *bytes.Buffer, name, form string, raw json.RawMessage, p
 			return bad("a list of message ids")
 		}
 		for _, id := range ids {
-			at := strings.IndexByte(id, '@')
-			if at <= 0 || at == len(id)-1 || len(id) > 500 || strings.ContainsAny(id, " \t\r\n<>\"()") || !isASCII(id) {
+			if !validMessageID(id) {
 				return bad("a list of message ids")
 			}
 			value += " <" + id + ">"
@@ -389,6 +388,12 @@ func writeFormField(out *bytes.Buffer, name, form string, raw json.RawMessage, p
 	}
 	writeFolded(out, name, value)
 	return nil
+}
+
+// validMessageID: an id that a Message-ID, In-Reply-To or References field may be written with.
+func validMessageID(id string) bool {
+	at := strings.IndexByte(id, '@')
+	return at > 0 && at != len(id)-1 && len(id) <= 500 && !strings.ContainsAny(id, " \t\r\n<>\"()") && isASCII(id)
 }
 
 func isASCII(s string) bool {
