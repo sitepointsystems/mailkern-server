@@ -109,6 +109,7 @@ Run all four. Each client with the mailbox's address as the user, and the mailbo
 3. Make an event with a reminder and a repeat on the phone; make a contact with a photo and two addresses. See both in Thunderbird (the "Add calendar" network setup: `https://mail.example.com/dav/`).
 4. Send an invitation to `bob@example.com`; accept it as bob; see it on the phone.
 5. Delete the event and the contact on the phone; they go from the other client.
+6. **A to-do that rings (#2271), on the iPhone:** in the CalDAV account turn on *Reminders*. Let an assistant connected to the mailbox (`/jmap/mcp`) make a to-do due in 15 minutes. It shows in the Reminders app, in the list *Tasks*. Lock the phone: it alerts at that time. Then let it make one due in 15 minutes with `reminders: []`: it shows, and note whether it stays silent.
 
 **Pass:** all of the above, with no "cannot verify server identity". The recurring event shows on the right days; the photo is kept.
 **Look at:** `curl -si https://mail.example.com/.well-known/caldav` and `/carddav` answer a redirect; `php bin/client-discovery alice@example.com` ends with no failed step; the log of the 4xx and 5xx of `/dav/`.
