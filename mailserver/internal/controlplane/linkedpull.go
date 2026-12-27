@@ -47,7 +47,7 @@ var _ linked.Control = (*LinkedControl)(nil)
 
 // Accounts lists the linked accounts.
 func (l *LinkedControl) Accounts(ctx context.Context) ([]linked.Account, error) {
-	status, data, err := l.client.do(ctx, http.MethodGet, "/internal/v1/linked-accounts/pull", nil)
+	status, data, err := l.client.doLimited(ctx, http.MethodGet, "/internal/v1/linked-accounts/pull", MaxLinkedAnswer)
 	switch {
 	case err != nil:
 		return nil, err

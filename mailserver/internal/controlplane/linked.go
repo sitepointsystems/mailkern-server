@@ -23,8 +23,11 @@ import (
 // Limits of the linked accounts calls. MaxLinkedArguments is the most a call's arguments may take, within the
 // control plane's 16 KiB body. A call that tests an account takes a while (the control plane asks mk-mail, which
 // logs in to two servers within 25 seconds), so the calls go over the outbound client and its OutboundTimeout.
+// MaxLinkedAnswer is the most an answer that lists accounts may take (#2240): a mailbox may have any number of them, and
+// the pull's list holds those of every mailbox, up to MaxLinkedPull at under 1,600 bytes each.
 const (
 	MaxLinkedArguments = 14 << 10
+	MaxLinkedAnswer    = 16 << 20
 	maxLinkedTypeID    = 64
 	maxLinkedText      = 1000
 	maxRetryAfter      = 24 * 3600
@@ -61,13 +64,14 @@ func (c *Client) LinkedCapability(ctx context.Context) (json.RawMessage, error) 
 		return nil, fmt.Errorf("%w: status %d", ErrUnavailable, status)
 	}
 	var w struct {
-		Max     int               `json:"maxLinkedAccounts"`
+		// Max is the platform's limit a mailbox; left out when there is none (#2240).
+		Max     *int              `json:"maxLinkedAccounts"`
 		Methods []string          `json:"authMethods"`
 		Presets []json.RawMessage `json:"presets"`
 		// OAuth is Google sign-in's part (#1036): the redirect address, the scope and the guide, passed on as it is.
 		OAuth json.RawMessage `json:"oauth"`
 	}
-	if err := decodeStrict(answer, &w); err != nil || w.Max < 1 || w.Max > 100 || len(w.Methods) == 0 || len(w.Methods) > 8 || w.Presets == nil || len(w.Presets) > 20 {
+	if err := decodeStrict(answer, &w); err != nil || w.Max != nil && (*w.Max < 1 || *w.Max > MaxLinkedPull) || len(w.Methods) == 0 || len(w.Methods) > 8 || w.Presets == nil || len(w.Presets) > 20 {
 		return nil, fmt.Errorf("%w: a bad linked accounts capability", ErrUnavailable)
 	}
 	if w.OAuth != nil {
@@ -105,7 +109,7 @@ func (c *Client) LinkedCall(ctx context.Context, address string, mb store.Mailbo
 		return LinkedAnswer{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	status, answer, err := c.send(c.outboundHTTP, req)
+	status, answer, err := c.sendLimited(c.outboundHTTP, req, MaxLinkedAnswer)
 	switch {
 	case err != nil:
 		return LinkedAnswer{}, err

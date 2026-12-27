@@ -798,6 +798,7 @@ The mail server (`mk-mail`):
 | `MK_MAIL_SCAN_TIMEOUT`, `MK_MAIL_SCAN_MAX_BYTES`, `MK_MAIL_SCAN_CONCURRENCY` | | defaults |
 | `MK_MAIL_JMAP_ADDR`, `MK_MAIL_JMAP_URL`, `MK_MAIL_CALDAV_ADDR`, `MK_MAIL_CARDDAV_ADDR`, `MK_MAIL_PUBLISH_JMAP`, `MK_MAIL_PUBLISH_CALDAV`, `MK_MAIL_PUBLISH_CARDDAV` | | empty at go-live: no proxy route on the mail host yet (decision D-6) |
 | `MK_MAIL_M365_CLIENT_ID`, `MK_MAIL_M365_TENANT` | | as today (the Microsoft 365 import) |
+| `MK_MAIL_LINKED_MAX_SYNCED` | | empty: 500 linked accounts synced at once (raise it when the platform page "Linked accounts" shows accounts waiting; restart mk-mail) |
 
 The web client: `WEBMAIL_PUBLISH`, `WEBMAIL_RELEASE_URL`, `WEBMAIL_RELEASE_SHA256`, empty at go-live.
 

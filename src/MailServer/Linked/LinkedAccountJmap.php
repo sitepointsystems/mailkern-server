@@ -104,24 +104,25 @@ final class LinkedAccountJmap
     /** The capability of this installation: with Google sign-in when it has an HTTPS address of its own (#1036). */
     public function offer(): array
     {
-        return self::capability($this->oauth?->redirectUri());
+        return self::capability($this->oauth?->redirectUri(), $this->service->maxPerMailbox());
     }
 
     /**
-     * The capability as the primary account's accountCapabilities carry it: the most a mailbox may link, how an
-     * account may sign in, and the presets in the order they are shown. With $redirectUri (#1036), "oauth" is one of
-     * the ways, and oauth.google says what the person registers in their own OAuth client and how.
+     * The capability as the primary account's accountCapabilities carry it: the most a mailbox may link ($max, left
+     * out while there is no limit, #2240), how an account may sign in, and the presets in the order they are shown.
+     * With $redirectUri (#1036), "oauth" is one of the ways, and oauth.google says what the person registers in their
+     * own OAuth client and how.
      *
-     * @return array{maxLinkedAccounts: int, authMethods: list<string>, presets: list<array<string, mixed>>, oauth?: array<string, mixed>}
+     * @return array{maxLinkedAccounts?: int, authMethods: list<string>, presets: list<array<string, mixed>>, oauth?: array<string, mixed>}
      */
-    public static function capability(?string $redirectUri = null): array
+    public static function capability(?string $redirectUri = null, ?int $max = null): array
     {
         // #1840: Mailkern has no servers in the list; `lookup` says that they are found from the address
         $presets = [['id' => LinkedAccountPresets::MAILKERN, 'name' => LinkedAccountPresets::MAILKERN_NAME, 'password' => LinkedAccountPresets::MAILKERN_PASSWORD, 'lookup' => true]];
         foreach (LinkedAccountPresets::ALL as $id => $p) {
             $presets[] = ['id' => $id, 'name' => $p['name'], 'password' => $p['password'], 'imap' => $p['imap'], 'smtp' => $p['smtp']];
         }
-        $out = ['maxLinkedAccounts' => LinkedAccountService::MAX_PER_MAILBOX, 'authMethods' => [LinkedAccount::AUTH_PASSWORD], 'presets' => $presets];
+        $out = ($max === null ? [] : ['maxLinkedAccounts' => $max]) + ['authMethods' => [LinkedAccount::AUTH_PASSWORD], 'presets' => $presets];
         if ($redirectUri !== null) {
             $out['authMethods'][] = LinkedAccount::AUTH_OAUTH;
             $out['oauth'] = ['google' => [

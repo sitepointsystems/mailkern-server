@@ -268,6 +268,7 @@ final class Pages
             ['key' => 'platform_mail_traces', 'label' => 'Platform mail trace', 'href' => '/platform/mail-traces'],
             ['key' => 'platform_backups', 'label' => 'Backups', 'href' => '/platform/backups'],
             ['key' => 'platform_forward_domains', 'label' => 'Forwarding domains', 'href' => '/platform/forward-domains'],
+            ['key' => 'platform_linked_accounts', 'label' => 'Linked accounts', 'href' => '/platform/linked-accounts'],
         ];
     }
 
