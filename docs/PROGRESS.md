@@ -2,6 +2,16 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-29
+
+**A change of one occurrence by mail no longer takes the whole series away** (this pull request, work items #2490 and #2486; [MAILSERVER.md](MAILSERVER.md), "CalDAV scheduling, RFC 6638").
+- **Was:** when an organizer outside changed one occurrence of a recurring meeting, that occurrence replaced the whole series in the calendar, and each next one had to be accepted by itself.
+- **Now:** only that occurrence changes. The series, its other occurrences, their answers and alarms stay. One that was cancelled and is invited again is back.
+- **New invitations go into the default calendar** the person chose, no longer into the first one. An event that is there already stays where it is.
+- **Mail that does not prove its organizer** cannot change or cancel an occurrence a proven organizer made, also not inside a series that is marked unverified.
+- **Not repaired:** a series that was replaced before. The organizer sends it again, or it is accepted again from the first invitation.
+- **No migration, no new setting.** Only the mail server changes.
+
 ## Status, 2026-12-28
 
 **One bad event cannot hold up the mail traces, and the platform page says when they are late** (this pull request, work item #2358; [MAILSERVER.md](MAILSERVER.md), section 3, "Storage path").

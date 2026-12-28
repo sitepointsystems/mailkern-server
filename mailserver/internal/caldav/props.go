@@ -146,15 +146,14 @@ func (s *Server) writeProp(x *xmlWriter, acc Account, r res, name xml.Name) bool
 		if err != nil {
 			return false
 		}
-		for _, c := range cals.Calendars {
-			if containsString(c.Components, "VEVENT") {
-				x.open(name, false)
-				x.text(dav("href"), calendarHref(acc, c.Name))
-				x.close(name)
-				return true
-			}
+		c := calendarFor(cals, "VEVENT")
+		if c == nil {
+			return false
 		}
-		return false
+		x.open(name, false)
+		x.text(dav("href"), calendarHref(acc, c.Name))
+		x.close(name)
+		return true
 	case caldav("schedule-calendar-transp"):
 		if !isCal || isInbox {
 			return false
