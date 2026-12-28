@@ -51,8 +51,9 @@ final class OutboundProbeLimitTest extends AppTestCase
     public function testEveryCallThatDialsIsCountedForItsTenant(): void
     {
         $a = $this->setUpMailbox('Mail Co');
-        $this->services->useOutboundProbeLimits(count(self::DIALS) + 1, 1000);
-        $id = $this->created($a);
+        $this->services->useOutboundProbeLimits(count(self::DIALS), 1000);
+        $id = $this->created($a); // it worked, so it is given back (#2221); from here on every login is refused
+        $this->linked->servers = ['imap.example.net:993' => 'sign_in_refused'];
         $calls = $this->dials($a, $id);
         self::assertSame(self::DIALS, array_keys($calls), 'the test covers every call that dials');
 
@@ -84,7 +85,8 @@ final class OutboundProbeLimitTest extends AppTestCase
         self::assertSame(200, $this->http('POST', "{$a['linked']}/$id/pause", $a['secret'])->status);
 
         // the limit is the tenant's: another tenant still dials
-        $b = $this->setUpMailbox('Other Co', 'two@mail2.example.com', 'mail2.example.com');
+        $this->linked->servers = [];
+        $b =$this->setUpMailbox('Other Co', 'two@mail2.example.com', 'mail2.example.com');
         self::assertSame([200, true], $this->checked($this->http('POST', "{$b['linked']}/check", $b['secret'], self::ownServers())));
     }
 
@@ -93,14 +95,43 @@ final class OutboundProbeLimitTest extends AppTestCase
         $a = $this->setUpMailbox('Mail Co');
         $b = $this->setUpMailbox('Other Co', 'two@mail2.example.com', 'mail2.example.com');
         $this->services->useOutboundProbeLimits(1000, 2);
-        self::assertSame([200, true], $this->checked($this->http('POST', "{$a['linked']}/check", $a['secret'], self::ownServers())));
-        self::assertSame([200, true], $this->checked($this->http('POST', "{$a['linked']}/check", $a['secret'], self::ownServers())));
-        $r = $this->http('POST', "{$b['imports']}", $b['secret'], ['source' => 'imap', 'imap' => ['host' => 'imap.example.net', 'username' => 'person', 'password' => 'any']]);
+        $wrong = self::ownServers(['password' => 'a-wrong-password']);
+        self::assertSame([200, false], $this->checked($this->http('POST', "{$a['linked']}/check", $a['secret'], $wrong)));
+        self::assertSame([200, false], $this->checked($this->http('POST', "{$a['linked']}/check", $a['secret'], $wrong)));
+        $r =$this->http('POST', "{$b['imports']}", $b['secret'], ['source' => 'imap', 'imap' => ['host' => 'imap.example.net', 'username' => 'person', 'password' => 'any']]);
         self::assertSame([429, 'probe_limit'], [$r->status, $r->data()['code'] ?? null], $r->body);
         self::assertStringContainsString('installation', (string) ($r->data()['detail'] ?? ''));
         self::assertSame([], $this->imap->asked);
         // a preset's servers still
         self::assertSame([200, true], $this->checked($this->http('POST', "{$b['linked']}/check", $b['secret'], ['address' => self::ADDRESS, 'preset' => 'gmail', 'password' => self::APP_PASSWORD])));
+    }
+
+    /** #2221: over the API too, what worked is given back, up to the mailbox's ceiling, the import's check included. */
+    public function testWhatWorkedIsGivenBackUpToTheMailboxsCeiling(): void
+    {
+        $a = $this->setUpMailbox('Mail Co');
+        $this->services->useOutboundProbeLimits(1, 1, 1, 5);
+        $this->imap->accounts['imap.example.net:993/person'] = 'right';
+        $import = ['source' => 'imap', 'imap' => ['host' => 'imap.example.net', 'username' => 'person', 'password' => 'right']];
+        $check = fn (array $change = []): Response => $this->http('POST', "{$a['linked']}/check", $a['secret'], self::ownServers($change));
+
+        $r = $this->http('POST', $a['imports'], $a['secret'], $import);
+        self::assertSame(201, $r->status, $r->body);
+        self::assertSame([200, true], $this->checked($check()));
+        self::assertSame([200, true], $this->checked($check()));
+        self::assertSame([200, false], $this->checked($check(['password' => 'a-wrong-password'])));
+        self::assertSame(429, $check()->status, 'the one that failed stays counted');
+
+        // the refused one spent nothing: the fifth is let through, the sixth is over the ceiling
+        $this->services->useOutboundProbeLimits(1000, 1000, 1, 5);
+        self::assertSame([200, true], $this->checked($check()));
+        $asked = $this->linked->asked;
+        $r = $check();
+        self::assertSame([429, 'probe_limit'], [$r->status, $r->data()['code'] ?? null], $r->body);
+        self::assertStringContainsString('those that worked included (5)', (string) ($r->data()['detail'] ?? ''));
+        $after = (int) ($r->headers['Retry-After'] ?? 0);
+        self::assertTrue($after >= 1 && $after <= 3600, "Retry-After $after");
+        self::assertSame($asked, $this->linked->asked, 'nothing was dialled over the ceiling');
     }
 
     public function testALinkedAccountOnAnotherPortIsAskedForAndFailsWithOneReason(): void

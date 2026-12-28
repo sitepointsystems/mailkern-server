@@ -22,6 +22,11 @@ use Mailkern\Shared\RateLimit\RateLimiter;
  *   Retry-After. A request whose every server is a preset's (imap.gmail.com:993 and the like, LinkedAccountPresets)
  *   is not counted: those hosts are fixed and probe nothing. When Redis cannot be asked the check is refused (503),
  *   not let through.
+ * - What works is given back (#2221): a check is counted before the connection is made, and one whose every server took
+ *   the login gives its own count back afterwards (OutboundTry), so a person who links many accounts in a row is not
+ *   locked out. Failed ones stay counted, and a success takes no failure away. So that nobody uses the server for
+ *   endless connections, every counted check for one mailbox, worked or not, also counts towards PER_MAILBOX_IN_ALL an
+ *   hour, and that count is not given back.
  * - The ports: 993 for IMAP and 465 or 587 for SMTP need nothing. Any other port is taken only when its server
  *   object says allow_any_port: true, so a scripted scan has to ask for it; a person on a self-hosted server with an
  *   unusual port says so once.
@@ -43,6 +48,8 @@ final class OutboundProbes
     public const int PER_TENANT = 20;
     public const int PER_INSTALLATION = 100;
     public const int PER_MAILBOX = 10;
+    /** The ceiling: every counted check for one mailbox, those that worked included (#2221). */
+    public const int PER_MAILBOX_IN_ALL = 60;
     public const int WINDOW_SECONDS = 3600;
 
     public const string IMAP = 'imap';
@@ -62,61 +69,75 @@ final class OutboundProbes
         private readonly int $perTenant = self::PER_TENANT,
         private readonly int $perInstallation = self::PER_INSTALLATION,
         private readonly int $perMailbox = self::PER_MAILBOX,
+        private readonly int $perMailboxInAll = self::PER_MAILBOX_IN_ALL,
     ) {
     }
 
     /**
      * Count one check for the tenant and the installation before the mail server is asked to connect to $servers;
      * 429 probe_limit with Retry-After when either is used up (the tenant's is asked first, so a tenant over its own
-     * limit spends nothing of the installation's). With $mailboxId (a mailbox's own call over JMAP, #1060) the
-     * mailbox's count is asked before both, and it counts a preset's servers too.
+     * limit spends nothing of the installation's). The caller tells the answer when the check worked
+     * (OutboundTry::succeeded), and only then is it given back.
+     *
+     * $mailboxId is the mailbox the check is for, whose ceiling it counts towards. With $own (the mailbox's own call
+     * over JMAP, #1060) the mailbox's limit is asked before the others, and it counts a preset's servers too.
      *
      * @param list<array{protocol: string, host: string, port: int}> $servers
      */
-    public function admit(int $tenantId, array $servers, ?int $mailboxId = null): void
+    public function admit(int $tenantId, array $servers, ?int $mailboxId = null, bool $own = false): OutboundTry
     {
         $fixed = $servers !== [] && array_all($servers, static fn (array $s): bool => self::fixed($s['protocol'], $s['host'], $s['port']));
-        $this->count('probe', $tenantId, $fixed, $mailboxId);
+        return $this->count('probe', $tenantId, $fixed, $mailboxId, $own);
     }
 
     /**
-     * Count one lookup of an address's servers on the network (LinkedServersLookup, #1840), made before a password is
-     * typed: in windows of its own with the same limits, so looking servers up spends none of the tries to sign in. A
-     * lookup that is part of a create, an update or a check is counted with it, by admit.
+     * Count one lookup of an address's servers on the network (LinkedServersLookup, #1840), made by a mailbox before a
+     * password is typed: in windows of its own with the same limits and ceiling, so looking servers up spends none of
+     * the tries to sign in. One that finds servers is given back, as a check that worked is. A lookup that is part of a
+     * create, an update or a check is counted with it, by admit.
      */
-    public function admitLookup(int $tenantId, ?int $mailboxId = null): void
+    public function admitLookup(int $tenantId, int $mailboxId): OutboundTry
     {
-        $this->count('lookup', $tenantId, false, $mailboxId);
+        return $this->count('lookup', $tenantId, false, $mailboxId, true);
     }
 
-    private function count(string $what, int $tenantId, bool $fixed, ?int $mailboxId): void
+    private function count(string $what, int $tenantId, bool $fixed, ?int $mailboxId, bool $own): OutboundTry
     {
-        if ($fixed && $mailboxId === null) {
-            return;
+        $now = time();
+        if ($fixed && !$own) {
+            return new OutboundTry($this->limiter, [], $now);
         }
+        $presets = ' A preset\'s servers are not counted.';
+        $limits = [];
+        if ($own && $mailboxId !== null) {
+            $limits["$what:mailbox:$mailboxId"] = [$this->perMailbox, "This mailbox has checked as many mail servers this hour as it may ($this->perMailbox)", ''];
+        }
+        if (!$fixed) {
+            $limits["$what:tenant:$tenantId"] = [$this->perTenant, "This tenant has checked as many mail servers this hour as it may ($this->perTenant)", $presets];
+            $limits["$what:installation"] = [$this->perInstallation, 'This installation has checked as many mail servers this hour as it may', $presets];
+        }
+        $givenBack = array_keys($limits);
+        if ($mailboxId !== null) {
+            $limits["$what:mailbox-in-all:$mailboxId"] = [$this->perMailboxInAll, "This mailbox has checked as many mail servers this hour as it may, those that worked included ($this->perMailboxInAll)", ''];
+        }
+        $counted = [];
         try {
-            if ($mailboxId !== null) {
-                [$ok, , $reset] = $this->limiter->hit("$what:mailbox:$mailboxId", $this->perMailbox, self::WINDOW_SECONDS);
+            foreach ($limits as $key => [$limit, $message, $more]) {
+                [$ok, , $reset] = $this->limiter->hit($key, $limit, self::WINDOW_SECONDS, $now);
+                $counted[] = $key;
                 if (!$ok) {
-                    throw Failure::tooManyRequests("This mailbox has checked as many mail servers this hour as it may ($this->perMailbox): try again in " . self::wait($reset) . '.', $reset, 'probe_limit');
+                    throw Failure::tooManyRequests("$message: try again in " . self::wait($reset) . ".$more", $reset, 'probe_limit');
                 }
-                if ($fixed) {
-                    return;
-                }
-            }
-            [$ok, , $reset] = $this->limiter->hit("$what:tenant:$tenantId", $this->perTenant, self::WINDOW_SECONDS);
-            if (!$ok) {
-                throw Failure::tooManyRequests("This tenant has checked as many mail servers this hour as it may ($this->perTenant): try again in " . self::wait($reset) . '. A preset\'s servers are not counted.', $reset, 'probe_limit');
-            }
-            [$ok, , $reset] = $this->limiter->hit("$what:installation", $this->perInstallation, self::WINDOW_SECONDS);
-            if (!$ok) {
-                throw Failure::tooManyRequests('This installation has checked as many mail servers this hour as it may: try again in ' . self::wait($reset) . '. A preset\'s servers are not counted.', $reset, 'probe_limit');
             }
         } catch (Failure $f) {
+            // Nothing is dialled, so nothing is spent. Left counted, the refused ones of many tries at once would still
+            // hold the limit after the others had worked and were given back.
+            (new OutboundTry($this->limiter, $counted, $now))->succeeded();
             throw $f;
         } catch (\Throwable) {
             throw Failure::unavailable('probe_limit_unavailable', 'The mail server cannot be asked to check a server now (its limit cannot be read). Try again in a minute.');
         }
+        return new OutboundTry($this->limiter, $givenBack, $now);
     }
 
     /** Whether $port needs nothing for $protocol (993 for IMAP, 465 or 587 for SMTP). */
