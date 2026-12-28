@@ -4,7 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-29
 
-**A change of one occurrence by mail no longer takes the whole series away** (this pull request, work items #2490 and #2486; [MAILSERVER.md](MAILSERVER.md), "CalDAV scheduling, RFC 6638").
+**The log says which mail program an IMAP login comes from** (this pull request, work item #2488; [OPERATIONS.md](OPERATIONS.md), "The ban tool (fail2ban)").
+- **Was:** `imap login failed` gave the address and the attempt, not the program that tries.
+- **Now:** it and `imap login` also hold `client_name` and `client_version`, as the program gave them with the IMAP command `ID`. Nothing else of `ID` is logged.
+- **Empty** when a program sends no `ID` before it logs in. The value is a claim, not a proof.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A change of one occurrence by mail no longer takes the whole series away** (work items #2490 and #2486; [MAILSERVER.md](MAILSERVER.md), "CalDAV scheduling, RFC 6638").
 - **Was:** when an organizer outside changed one occurrence of a recurring meeting, that occurrence replaced the whole series in the calendar, and each next one had to be accepted by itself.
 - **Now:** only that occurrence changes. The series, its other occurrences, their answers and alarms stay. One that was cancelled and is invited again is back.
 - **New invitations go into the default calendar** the person chose, no longer into the first one. An event that is there already stays where it is.

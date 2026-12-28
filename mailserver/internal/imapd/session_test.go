@@ -175,6 +175,80 @@ func TestTooManyFailedLoginsEndTheSession(t *testing.T) {
 	}
 }
 
+// loginLine returns the only log line with this message.
+func loginLine(t *testing.T, logs, msg string) string {
+	t.Helper()
+	found := ""
+	for _, line := range strings.Split(logs, "\n") {
+		if strings.Contains(line, `"msg":"`+msg+`"`) {
+			if found != "" {
+				t.Fatalf("more than one %q line: %s", msg, logs)
+			}
+			found = line
+		}
+	}
+	if found == "" {
+		t.Fatalf("no %q line: %s", msg, logs)
+	}
+	return found
+}
+
+func TestLoginLogLinesNameTheMailProgram(t *testing.T) {
+	srv := newTestServer(t, nil)
+	c, _ := greeted(t, srv)
+	c.ok(`ID ("NAME" "Example Mail" "version" "4.2 (build 7)" "os" "marker-os" "vendor" "marker-vendor" "marker-field" "marker-value")`)
+	c.expect("LOGIN marker-user@example.com marker-password", "NO [AUTHENTICATIONFAILED]")
+	c.ok("LOGIN " + userOne + " " + passOne)
+	logs := srv.logs.String()
+	want := `"client_name":"Example Mail","client_version":"4.2 (build 7)"}`
+	if line := loginLine(t, logs, "imap login failed"); !strings.Contains(line, `"attempt":1,`+want) {
+		t.Errorf("failed login: %s", line)
+	}
+	if line := loginLine(t, logs, "imap login"); !strings.Contains(line, want) {
+		t.Errorf("login: %s", line)
+	}
+	// DATA-4: nothing else of ID, and neither the failed user name nor a password.
+	if strings.Contains(logs, "marker-") || strings.Contains(logs, passOne) {
+		t.Errorf("the log holds more than name and version: %s", logs)
+	}
+}
+
+func TestLoginLogLinesWithoutAMailProgram(t *testing.T) {
+	for name, id := range map[string]string{"no ID": "", "ID NIL": "ID NIL", "NIL values": `ID ("name" NIL "version" NIL)`, "other fields only": `ID ("os" "marker-os")`} {
+		t.Run(name, func(t *testing.T) {
+			srv := newTestServer(t, nil)
+			c, _ := greeted(t, srv)
+			if id != "" {
+				c.ok(id)
+			}
+			c.expect("LOGIN "+userOne+" nope-nope-nope", "NO [AUTHENTICATIONFAILED]")
+			if line := loginLine(t, srv.logs.String(), "imap login failed"); !strings.Contains(line, `"client_name":"","client_version":""}`) {
+				t.Errorf("%s", line)
+			}
+		})
+	}
+}
+
+func TestMailProgramInTheLogIsShortPrintableASCII(t *testing.T) {
+	srv := newTestServer(t, nil)
+	c, _ := greeted(t, srv)
+	// A literal carries what a quoted string cannot: line breaks and other control characters.
+	value := "Ex\r\n\t\x1b\x7fam\u00e9ple\"\\" + strings.Repeat("x", 100)
+	c.send(`b1 ID ("name" {` + itoa(len(value)) + "}\r\n")
+	if l := c.line(); !strings.HasPrefix(l, "+ ") {
+		t.Fatalf("%q", l)
+	}
+	c.send(value + ` "version" "` + strings.Repeat("9", 41) + "\")\r\n")
+	if _, st := c.until("b1"); !strings.HasPrefix(st, "OK") {
+		t.Fatalf("%q", st)
+	}
+	c.expect("LOGIN "+userOne+" nope-nope-nope", "NO [AUTHENTICATIONFAILED]")
+	want := `"client_name":"Example` + strings.Repeat("x", 33) + `","client_version":"` + strings.Repeat("9", 40) + `"}`
+	if line := loginLine(t, srv.logs.String(), "imap login failed"); !strings.Contains(line, want) {
+		t.Errorf("%s", line)
+	}
+}
+
 func TestASessionThatLogsInSaysSoWhenItEnds(t *testing.T) {
 	srv := newTestServer(t, nil)
 	c, _ := greeted(t, srv)
