@@ -10,6 +10,11 @@ Short and true. Updated by every pull request.
 - **New ceiling:** 60 tests an hour for a mailbox, worked or not, and as many lookups.
 - **No migration, no new setting,** and no change in the webmail or the apps.
 
+**The empty Mail traces page says a new message can take up to a minute to show** (work item #2357).
+- **Was:** the page said "No messages yet" shortly after a message was delivered, which looked like a fault.
+- **Production showed none:** that message's trace came in about half a minute after the mail, as designed. No event since 2026-12-23 took longer than 35.4 seconds, and none was dropped since the last restart.
+- **Only the text changes.** What happens to a batch that keeps failing, and saying when traces are late, is the next slice (#2358).
+
 **A shared Microsoft 365 mailbox comes over once, also by another of its addresses** (work item #2219; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox by another of its addresses").
 - **Was:** an import by the main address and one by an alias brought every message twice.
 - **Now:** the second import leaves out what the first brought into the same folder, known by its Message-ID and the time it was received. It works with imports from before too.
