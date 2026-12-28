@@ -4,7 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-28
 
-**Linking several accounts in a row no longer ends in "Too many tries"** (this pull request, work item #2221; [MAILSERVER.md](MAILSERVER.md), "Calls that dial a typed server").
+**One bad event cannot hold up the mail traces, and the platform page says when they are late** (this pull request, work item #2358; [MAILSERVER.md](MAILSERVER.md), section 3, "Storage path").
+- **Was:** a batch the web app failed on was sent again for ever, and all later traces of every tenant waited behind it. Only a log line said so.
+- **Now:** the later traces go on. The batch is split until the one bad event is found, which is set aside on the mail server for 30 days and logged without its content. While the web app is away, nothing is set aside.
+- **The page:** *Platform mail trace* says when traces are late, since when and why. The same is in the API and MCP (`platform_mail_trace_status.get`), for operators only.
+- **Tested together for the first time:** a message goes into a real mail server, and its trace is on the tenant's page (end-to-end test 41).
+- **No migration, no new setting.** Until the mail server is updated too, the page can say that traces are late but not since when or why.
+
+**Linking several accounts in a row no longer ends in "Too many tries"** (work item #2221; [MAILSERVER.md](MAILSERVER.md), "Calls that dial a typed server").
 - **Was:** every sign-in test counted, also when it worked, and the webmail tests an account twice. The fifth account in a few minutes was refused.
 - **Now:** a test that works gives its try back, and so does a lookup that finds servers. Failed ones stay limited as before: 10 an hour for a mailbox, 20 for a tenant, 100 for the installation.
 - **New ceiling:** 60 tests an hour for a mailbox, worked or not, and as many lookups.

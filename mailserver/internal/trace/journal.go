@@ -119,6 +119,7 @@ func Open(cfg Config, log *slog.Logger) (*Journal, error) {
 		j.segments++
 		j.next = max(j.next, n+1)
 	}
+	j.pruneAside()
 	return j, nil
 }
 
@@ -151,8 +152,12 @@ func (j *Journal) Record(e Event) {
 func (j *Journal) Run(ctx context.Context) {
 	tick := time.NewTicker(j.cfg.FlushEvery)
 	defer tick.Stop()
+	prune := time.NewTicker(time.Hour)
+	defer prune.Stop()
 	for {
 		select {
+		case <-prune.C:
+			j.pruneAside()
 		case e := <-j.ch:
 			j.add(e)
 			if len(j.batch) >= maxBatchBytes {
