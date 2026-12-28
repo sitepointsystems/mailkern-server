@@ -200,6 +200,22 @@ final class MailTracePagesTest extends AppTestCase
         self::assertSame(404, $this->browser($stranger, 'GET', $base)->status);
     }
 
+    /** #2357: a trace arrives about half a minute after its message, so the empty page says to expect that. */
+    public function testTheEmptyPageSaysANewMessageTakesUpToAMinute(): void
+    {
+        $tenant = $this->mailTenant('Acme', 'mail.example.com', 'one');
+        $owner = $this->signIn($this->member($tenant, 'owner'));
+        $base = "/tenants/{$tenant->publicId}/mail-traces";
+        $said = '//*[@data-empty]/p';
+
+        self::assertSame(
+            ['No messages yet. Each message the mail server receives for this tenant\'s mail domains is traced here. A new message can take up to a minute to show.'],
+            $this->texts($this->dom($this->browser($owner, 'GET', $base)), $said),
+        );
+        $this->seed($tenant);
+        self::assertSame([], $this->texts($this->dom($this->browser($owner, 'GET', $base)), $said), 'gone once there is a message');
+    }
+
     public function testThePagesTurn(): void
     {
         $tenant = $this->mailTenant('Acme', 'mail.example.com', 'one');
