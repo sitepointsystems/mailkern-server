@@ -8420,7 +8420,9 @@ components:
           description: |
             #1855, only with source microsoft_365 (422 not_allowed otherwise): the address of a shared mailbox to read
             instead of the own mailbox of the person who signs in. Use its main address (its user name in Microsoft
-            365), and the same one each time: what came over is remembered by it. A person with full access to it signs
+            365), and best the same one each time. By another of its addresses (#2219), a message that an earlier
+            shared mailbox import brought into the same folder of this mailbox is left out and not counted, known by
+            its Message-ID and the time it was received; one without a Message-ID can come twice. A person with full access to it signs
             in, and the sign-in asks Mail.Read.Shared as well (delegated, no administrator's consent), which the app
             registration needs. It brings the mail only: 422 mail_only with include_archive or with more in brings.
             Without access the import fails with mailbox_refused. Left out: the person's own mailbox, as before.

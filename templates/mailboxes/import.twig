@@ -158,7 +158,7 @@
             <label for="f-source_mailbox">Address of the shared mailbox</label>
             <input id="f-source_mailbox" name="source_mailbox" type="email" required maxlength="254" autocomplete="off" spellcheck="false" placeholder="support@example.com" value="{{ form.source_mailbox ?? '' }}" {% if errors.source_mailbox is defined %}aria-invalid="true" aria-describedby="e-source_mailbox"{% endif %}>
             <p class="field-error" id="e-source_mailbox" data-error-for="source_mailbox" {% if errors.source_mailbox is not defined %}hidden{% endif %}>{{ errors.source_mailbox ?? '' }}</p>
-            <p class="muted mt-1 text-xs">Its main address in Microsoft 365, not an alias, and the same one each time you import.</p>
+            <p class="muted mt-1 text-xs">Its main address in Microsoft 365, and best the same one each time. By another of its addresses, mail that an earlier shared mailbox import brought into the same folder is left out and not counted; a message without a Message-ID, such as some drafts, can come twice. A mailbox also imported by its own sign-in comes over twice.</p>
           </div>
           <button class="btn-secondary">Start with the shared mailbox</button>
         </form>
