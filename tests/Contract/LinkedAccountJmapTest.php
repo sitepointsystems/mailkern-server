@@ -432,10 +432,11 @@ final class LinkedAccountJmapTest extends AppTestCase
         $two = $this->services->mailDirectory()->addMailbox($tenant, 'two@mail.example.com', self::MAILBOX_PW, Actor::system(), 5_000_000, null, ['imap', 'smtp', 'jmap']);
         $this->services->useOutboundProbeLimits(1000, 1000, 3);
 
-        // three tests of the mailbox, a preset's servers too, then the limit
-        self::assertTrue($this->jmap($one, 'LinkedAccount/check', ['account' => self::gmail()])['response']['check']['ok']);
-        self::assertFalse($this->jmap($one, 'LinkedAccount/check', ['account' => self::ownServers(['password' => self::WRONG_PASSWORD])])['response']['check']['ok']);
+        // three failed tests of the mailbox, a preset's servers too, then the limit; what worked is given back (#2221)
         $id = $this->create($one, self::gmail())['created']['new']['id'];
+        foreach ([self::gmail(...), self::ownServers(...), self::gmail(...)] as $account) {
+            self::assertFalse($this->jmap($one, 'LinkedAccount/check', ['account' => $account(['password' => self::WRONG_PASSWORD])])['response']['check']['ok']);
+        }
         $asked = $this->check->asked;
         $audit = $this->rowsIn('audit_events');
 
@@ -468,6 +469,41 @@ final class LinkedAccountJmapTest extends AppTestCase
         self::assertSame('rateLimit', $error['type']);
         self::assertStringContainsString('tenant', $error['description']);
         $this->assertNoPasswordKept();
+    }
+
+    /** #2221: a person who sets up their own accounts is not locked out, at the limits as they are. */
+    public function testFifteenAccountsLinkedInARowAreNotLimited(): void
+    {
+        ['mailbox' => $mailbox] = $this->setUpMailbox();
+        foreach (range(1, 15) as $n) {
+            $address = "person$n@example.net";
+            foreach (['imap.example.net:993', 'smtp.example.net:587'] as $server) {
+                $this->check->logins["$server/$address"] = self::APP_PASSWORD;
+            }
+            $account = self::ownServers(['address' => $address]);
+            // as the webmail does: "Test", then the account is added, which tests it again
+            self::assertTrue($this->jmap($mailbox, 'LinkedAccount/check', ['account' => $account])['response']['check']['ok'] ?? false, "test $n");
+            $set = $this->create($mailbox, $account);
+            self::assertNull($set['notCreated'], "account $n: " . json_encode($set['notCreated']));
+        }
+        self::assertSame(15, $this->rowsIn('linked_accounts'));
+    }
+
+    /** SIGN-1 (#2221): wrong passwords stay limited, and signing in to an account of one's own clears none of them. */
+    public function testTheEleventhTryAfterTenWrongPasswordsIsRefusedAlsoWithSuccessesInBetween(): void
+    {
+        ['mailbox' => $mailbox] = $this->setUpMailbox();
+        $check = fn (string $password): array => $this->jmap($mailbox, 'LinkedAccount/check', ['account' => self::gmail(['password' => $password])]);
+        foreach (range(1, 10) as $n) {
+            self::assertFalse($check(self::WRONG_PASSWORD)['response']['check']['ok'] ?? null, "guess $n");
+            if ($n < 10) {
+                self::assertTrue($check(self::APP_PASSWORD)['response']['check']['ok'] ?? null, "own account after guess $n");
+            }
+        }
+        $asked = $this->check->asked;
+        self::assertSame('rateLimit', $check(self::WRONG_PASSWORD)['error']['type'] ?? null);
+        self::assertSame('rateLimit', $check(self::APP_PASSWORD)['error']['type'] ?? null, 'a right password is not told from a wrong one');
+        self::assertSame($asked, $this->check->asked);
     }
 
     public function testTheConsoleKeepsItsOwnRulesAndCountsNoMailbox(): void

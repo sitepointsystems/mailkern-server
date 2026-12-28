@@ -4,7 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-28
 
-**A shared Microsoft 365 mailbox comes over once, also by another of its addresses** (this pull request, work item #2219; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox by another of its addresses").
+**Linking several accounts in a row no longer ends in "Too many tries"** (this pull request, work item #2221; [MAILSERVER.md](MAILSERVER.md), "Calls that dial a typed server").
+- **Was:** every sign-in test counted, also when it worked, and the webmail tests an account twice. The fifth account in a few minutes was refused.
+- **Now:** a test that works gives its try back, and so does a lookup that finds servers. Failed ones stay limited as before: 10 an hour for a mailbox, 20 for a tenant, 100 for the installation.
+- **New ceiling:** 60 tests an hour for a mailbox, worked or not, and as many lookups.
+- **No migration, no new setting,** and no change in the webmail or the apps.
+
+**A shared Microsoft 365 mailbox comes over once, also by another of its addresses** (work item #2219; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox by another of its addresses").
 - **Was:** an import by the main address and one by an alias brought every message twice.
 - **Now:** the second import leaves out what the first brought into the same folder, known by its Message-ID and the time it was received. It works with imports from before too.
 - **Can still come twice:** a message without a Message-ID (some drafts), one moved to another folder between the imports, and a mailbox imported both by its own sign-in and as a shared one.

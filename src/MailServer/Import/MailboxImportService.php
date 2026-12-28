@@ -204,7 +204,7 @@ final class MailboxImportService
         $check = $this->sources->imap()
             ?? throw Failure::unavailable('source_unavailable', 'Importing over IMAP is not available on this installation: it has no mail server.');
         // #1054: the check dials a server the owner typed, so it is counted for the tenant and the installation first
-        $this->probes->admit($tenant->id, [['protocol' => OutboundProbes::IMAP, 'host' => $account['host'], 'port' => $account['port']]]);
+        $try = $this->probes->admit($tenant->id, [['protocol' => OutboundProbes::IMAP, 'host' => $account['host'], 'port' => $account['port']]], $found->id);
         $outcome = 'ok';
         $message = '';
         try {
@@ -231,6 +231,7 @@ final class MailboxImportService
             $field = ['sign_in_refused' => 'password', 'address_refused' => 'host'][$outcome] ?? 'port';
             throw Failure::field("/imap/$field", $outcome, $message);
         }
+        $try->succeeded(); // #2221: only a check that failed stays counted
         return $this->db->transaction(function () use ($actor, $tenant, $found, $account): MailboxImport {
             $mailbox = $this->mailboxes->lock($found->id) ?? throw Failure::notFound('mailbox');
             $this->refuseIfNotImportable($mailbox);
