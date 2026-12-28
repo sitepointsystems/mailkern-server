@@ -138,7 +138,7 @@ func (s *Server) ReceiveMail(in Incoming) (Outcome, error) {
 		return Ignored, nil
 	}
 
-	err := s.deliver(rcpt, sender, &outgoing{method: m.Method, to: me, msg: m.Calendar}, unverified)
+	err := s.deliver(rcpt, sender, &outgoing{method: m.Method, to: me, msg: m.Calendar, byMail: true}, unverified)
 	switch {
 	case errors.Is(err, errNoAuthority):
 		return s.refuse(rcpt, m, "not about a copy its sender may change")

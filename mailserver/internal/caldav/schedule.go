@@ -350,6 +350,9 @@ type outgoing struct {
 	// from is the sender's address when it is not the account's own: the alias an attendee was invited by.
 	from string
 	msg  *ical.Component
+	// byMail is a message that came by mail: a REQUEST for single instances is then a change of those only
+	// (RFC 5546 section 3.2.2). This server's own names every instance that is the attendee's.
+	byMail bool
 	// status is the SCHEDULE-STATUS the delivery gave.
 	status string
 }
@@ -713,7 +716,7 @@ func (s *Server) deliver(rcpt Account, sender string, m *outgoing, unverified bo
 		if m.method == "REPLY" {
 			want = me // a reply changes only the recipient's own organized copy
 		}
-		if info.organizer != want || unverified && m.method != "REPLY" && !isUnverified(old) {
+		if info.organizer != want || unverified && m.method != "REPLY" && touchesProven(old, comps) {
 			return errNoAuthority
 		}
 	}
@@ -734,14 +737,11 @@ func (s *Server) deliver(rcpt Account, sender string, m *outgoing, unverified bo
 		if unverified {
 			markUnverified(next)
 		}
+		if m.byMail && old != nil && instancesOnly(next) {
+			next = mergeInstances(old, next)
+		}
 		if cal == nil {
-			comp := comps[0].Name
-			for _, c := range cals.Calendars {
-				if containsString(c.Components, comp) {
-					cal = c
-					break
-				}
-			}
+			cal = calendarFor(cals, comps[0].Name)
 			if cal == nil {
 				break // no calendar takes it: the inbox alone has it
 			}
@@ -951,15 +951,23 @@ func attendeeCopy(msg, old *ical.Component, me string) (*ical.Component, error) 
 		}
 	}
 	out.Props = props
+	key := func(c *ical.Component, z *ical.Zones) string {
+		if rid := c.Prop("RECURRENCE-ID"); rid != nil {
+			return instanceKey(rid, z)
+		}
+		return ""
+	}
 	before := map[string]*ical.Component{}
 	if old != nil {
+		z := ical.NewZones(old, nil)
 		for _, c := range schedComps(old) {
-			before[ridKey(c)] = c
+			before[key(c, z)] = c
 		}
 	}
+	zones := ical.NewZones(out, nil)
 	for _, c := range schedComps(out) {
 		stripOwn(c) // the server's own marks are never taken from a message
-		prev := before[ridKey(c)]
+		prev := before[key(c, zones)]
 		a := attendeeProp(c, me)
 		if a != nil {
 			ps := "NEEDS-ACTION"
@@ -989,6 +997,137 @@ func attendeeCopy(msg, old *ical.Component, me string) (*ical.Component, error) 
 		}
 	}
 	return out, nil
+}
+
+// calendarFor is the calendar a new object of the component comp goes into: the default one when it takes comp, else
+// the first that does, nil for none.
+func calendarFor(cals *calendarList, comp string) *Calendar {
+	if c := defaultCalendar(cals); c != nil && containsString(c.Components, comp) {
+		return c
+	}
+	for _, c := range cals.Calendars {
+		if containsString(c.Components, comp) {
+			return c
+		}
+	}
+	return nil
+}
+
+// instancesOnly reports whether the object is about single instances of a series, not the series.
+func instancesOnly(cal *ical.Component) bool {
+	for _, c := range schedComps(cal) {
+		if c.Prop("RECURRENCE-ID") == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// mergeInstances puts the instances of next into the recipient's copy old (#2490): each replaces the override of the
+// same instance or is a new one, and the series, its other instances and their answers stay. Without it a change of
+// one occurrence took the whole series away, and each occurrence had to be answered by itself. An instance cancelled
+// before and invited again loses its EXDATE.
+func mergeInstances(old, next *ical.Component) *ical.Component {
+	out := cloneComp(old)
+	var zones []*ical.Component
+	for _, z := range next.ChildrenNamed("VTIMEZONE") {
+		known := false
+		for _, have := range out.ChildrenNamed("VTIMEZONE") {
+			known = known || propValue(have, "TZID") == propValue(z, "TZID")
+		}
+		if !known {
+			zones = append(zones, z)
+		}
+	}
+	out.Children = append(zones, out.Children...)
+	z := ical.NewZones(out, nil)
+	for _, c := range schedComps(next) {
+		key := instanceKey(c.Prop("RECURRENCE-ID"), z)
+		kids := make([]*ical.Component, 0, len(out.Children)+1)
+		for _, ch := range out.Children {
+			if instanceComp(ch.Name) {
+				rid := ch.Prop("RECURRENCE-ID")
+				if rid == nil {
+					dropExdate(ch, key, z)
+				} else if instanceKey(rid, z) == key {
+					continue
+				}
+			}
+			kids = append(kids, ch)
+		}
+		out.Children = append(kids, c)
+	}
+	return out
+}
+
+// touchesProven reports whether a message with comps changes something of the recipient's copy old that a proven
+// organizer made: a message about the series changes all of it, one about single instances only those. A series that
+// is marked unverified can hold an instance that is not.
+func touchesProven(old *ical.Component, comps []*ical.Component) bool {
+	if !isUnverified(old) {
+		return true
+	}
+	z := ical.NewZones(old, nil)
+	keys := map[string]bool{}
+	for _, c := range comps {
+		rid := c.Prop("RECURRENCE-ID")
+		if rid == nil {
+			keys = nil
+			break
+		}
+		keys[instanceKey(rid, z)] = true
+	}
+	for _, c := range schedComps(old) {
+		if c.Prop(unverifiedProp) != nil {
+			continue
+		}
+		rid := c.Prop("RECURRENCE-ID")
+		if keys == nil || rid != nil && keys[instanceKey(rid, z)] {
+			return true
+		}
+	}
+	return false
+}
+
+func propValue(c *ical.Component, name string) string {
+	if p := c.Prop(name); p != nil {
+		return p.Value
+	}
+	return ""
+}
+
+// instanceKey is the instance a RECURRENCE-ID or an EXDATE of one value names: the same for the same instant, in
+// whichever time zone it is written.
+func instanceKey(p *ical.Property, z *ical.Zones) string {
+	dt, err := p.DateTime()
+	if err != nil {
+		return "?" + p.Value
+	}
+	if t, exact := z.Instant(dt); exact && !dt.DateOnly {
+		return strconv.FormatInt(t, 10)
+	}
+	return dt.String() + "|" + dt.TZID
+}
+
+// dropExdate takes the instance key out of a master's EXDATEs.
+func dropExdate(master *ical.Component, key string, z *ical.Zones) {
+	props := master.Props[:0]
+	for _, p := range master.Props {
+		if p.Name == "EXDATE" {
+			var keep []string
+			for _, v := range strings.Split(p.Value, ",") {
+				if instanceKey(&ical.Property{Name: p.Name, Params: p.Params, Value: v}, z) != key {
+					keep = append(keep, v)
+				}
+			}
+			if len(keep) == 0 {
+				continue
+			}
+			p.Value = strings.Join(keep, ",")
+		}
+		props = append(props, p)
+	}
+	master.Props = props
 }
 
 // cancelCopy applies a CANCEL to the recipient's copy: a cancelled master removes the whole object (nil); a
