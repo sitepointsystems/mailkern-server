@@ -23,6 +23,8 @@ type memSource struct {
 	skipped   map[string]int
 	removed   []string
 	removeErr error
+	aside     []trace.Entry
+	asideErr  error
 }
 
 func (m *memSource) Segments() ([]string, error) {
@@ -54,6 +56,16 @@ func (m *memSource) Remove(name string) error {
 	}
 	delete(m.segs, name)
 	m.removed = append(m.removed, name)
+	return nil
+}
+
+func (m *memSource) SetAside(e trace.Entry) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.asideErr != nil {
+		return m.asideErr
+	}
+	m.aside = append(m.aside, e)
 	return nil
 }
 

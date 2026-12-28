@@ -66,6 +66,10 @@ type Job struct {
 	// Origin names where the mail comes from, the source and its account ("microsoft365:someone@example.com"): the
 	// ledger and the messages' ids are the origin's, so an import repeated for the same account stores nothing twice.
 	Origin string
+	// Family names the origins that can be one mailbox under several addresses (a shared Microsoft 365 mailbox,
+	// #2219), "" for none: a message another origin of the family brought into the mailbox is not stored again
+	// (family.go). One run of a family goes on in a mailbox at a time.
+	Family string
 	Source Source
 	// CatchUp reads again the folders a run read to their end, from where their listing ended, for what came since.
 	CatchUp bool
@@ -139,6 +143,7 @@ type run struct {
 	e     *Engine
 	job   Job
 	led   *ledger
+	fam   *family         // the family's log of a job with Family (family.go)
 	cled  *contactLedger  // the contacts' ledger of a job with Contacts (contacts.go)
 	eled  *calendarLedger // the calendars' ledger of a job with Calendar (calendars.go)
 	nled  *calendarLedger // the notes' ledger of a job with Notes (notes.go)
@@ -174,17 +179,24 @@ func (e *Engine) Run(ctx context.Context, job Job) (Progress, error) {
 	if job.ID == "" || job.Origin == "" || job.Source == nil || !job.Mailbox.Valid() {
 		return Progress{}, errors.New("migrate: a job needs an id, an origin, a source and a mailbox")
 	}
-	key := ledgerKey(job.Mailbox, job.Origin)
+	busy := []string{ledgerKey(job.Mailbox, job.Origin)}
+	if job.Family != "" {
+		busy = append(busy, familyKey(job.Mailbox, job.Family))
+	}
 	e.mu.Lock()
-	if e.running[key] {
+	if slices.ContainsFunc(busy, func(key string) bool { return e.running[key] }) {
 		e.mu.Unlock()
 		return Progress{}, ErrBusy
 	}
-	e.running[key] = true
+	for _, key := range busy {
+		e.running[key] = true
+	}
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
-		delete(e.running, key)
+		for _, key := range busy {
+			delete(e.running, key)
+		}
 		e.mu.Unlock()
 	}()
 
@@ -223,6 +235,18 @@ func (e *Engine) Run(ctx context.Context, job Job) (Progress, error) {
 	r.led = led
 	if r.h, err = e.store.Open(job.Mailbox); err != nil {
 		return r.p, fmt.Errorf("migrate: mailbox: %w", err)
+	}
+	if job.Family != "" {
+		r.fam, err = openFamily(e.store, job.Mailbox, job.Family, job.Origin)
+		if errors.Is(err, ErrLedgerDamaged) {
+			return r.end(ctx, StateFailed, ReasonLedgerDamaged, "the import's ledger in the mailbox is damaged")
+		}
+		if src, ok := job.Source.(FamilySource); ok && err == nil {
+			err = r.fam.catchUp(ctx, r.h, r.led, src)
+		}
+		if err != nil {
+			return r.halt(ctx, "what earlier imports brought could not be read", fmt.Errorf("migrate: family: %w", err))
+		}
 	}
 	folders, err := job.Source.Folders(ctx)
 	if part, why := endedPart(err); part != "" && folders != nil {
@@ -441,6 +465,14 @@ func (r *run) message(ctx context.Context, f Folder, folderID string, msg Messag
 			return true, err // in the mailbox from another folder: not downloaded again
 		}
 	}
+	place, shared := "", "" // the folder's name in the family's keys, and the message's key
+	if r.fam != nil {
+		place = placeOf(r.h.Folders(), folderID)
+		shared = messageKey(cleanMessageID(msg.MessageID), msg.Received, place)
+		if r.fam.elsewhere(shared) {
+			return true, r.elsewhere(blob) // by another address of the source: not downloaded again
+		}
+	}
 	if msg.Size > store.MaxImportedMessage {
 		return true, r.skip(blob, "a message is larger than a mailbox takes")
 	}
@@ -478,6 +510,13 @@ func (r *run) message(ctx context.Context, f Folder, folderID string, msg Messag
 		in = br
 	}
 	defer body.Close()
+	if r.fam != nil && shared == "" { // the listing did not say its Message-ID: the message does
+		br := bufio.NewReaderSize(in, maxHeaderPeek)
+		shared, in = messageKey(headerMessageID(br), msg.Received, place), br
+		if r.fam.elsewhere(shared) {
+			return true, r.elsewhere(blob)
+		}
+	}
 	// From the look at the keys to the entry under the ledger's lock: a message put in from here meanwhile
 	// (Engine.Adopt) is not stored again.
 	held, noted, err := func() (held, noted bool, err error) {
@@ -493,6 +532,11 @@ func (r *run) message(ctx context.Context, f Folder, folderID string, msg Messag
 		stored, _, err := r.e.store.ImportMessage(r.job.Mailbox, folderID, blob, msg.Received, Flags(msg), msg.Size, in)
 		if err != nil {
 			return false, false, err
+		}
+		if r.fam != nil { // before the ledger's entry: a crash between them has the next run note both
+			if err := r.fam.brought(shared); err != nil {
+				return false, false, err
+			}
 		}
 		return false, true, r.led.imported(blob, stored.Size, keys, flags, f.Part)
 	}()
@@ -526,6 +570,13 @@ func (r *run) message(ctx context.Context, f Folder, folderID string, msg Messag
 		}
 	}
 	return true, nil
+}
+
+// elsewhere notes a message that another origin of the family brought: not asked for again, and not counted.
+func (r *run) elsewhere(blob string) error {
+	r.led.mu.Lock()
+	defer r.led.mu.Unlock()
+	return r.led.duplicate(blob, nil)
 }
 
 // skip keeps a message out for good: in the ledger, counted as an error.

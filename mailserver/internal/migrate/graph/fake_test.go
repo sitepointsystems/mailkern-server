@@ -49,7 +49,8 @@ type fakeMessage struct {
 	read     bool
 	flagged  bool
 	draft    bool
-	size     int // >0: a body of this many bytes, streamed
+	noID     bool // without a Message-ID, in the listing and the message
+	size     int  // >0: a body of this many bytes, streamed
 }
 
 type fakeFolder struct {
@@ -118,6 +119,9 @@ type fakeGraph struct {
 	// issued for Mail.Read.Shared; sharedAnswer, when set, is the status every request for it gets; ownAsks are the
 	// requests for any other mailbox
 	shared       string
+	sharedAlias  string // another address of the same mailbox
+	oldListing   bool   // the listings leave the Message-ID out, as a delta link from before #2219 does
+	downloads    int    // messages asked for
 	sharedAnswer int
 	sharedRead   map[string]bool
 	ownAsks      []string
@@ -235,6 +239,9 @@ func (g *fakeGraph) serve(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if g.shared != "" {
 		rest, ok := strings.CutPrefix(p, g.root()+"/")
+		if !ok && g.sharedAlias != "" {
+			rest, ok = strings.CutPrefix(p, "/users/"+g.sharedAlias+"/")
+		}
 		switch {
 		case !ok:
 			g.ownAsks = append(g.ownAsks, p)
@@ -432,6 +439,9 @@ func (g *fakeGraph) deltaOf(w http.ResponseWriter, f *fakeFolder, q url.Values, 
 	var value []any
 	for _, m := range f.messages[from:end] {
 		v := map[string]any{"id": m.id, "isRead": m.read, "isDraft": m.draft, "flag": map[string]any{"flagStatus": "notFlagged"}}
+		if !m.noID && !g.oldListing {
+			v["internetMessageId"] = "<" + m.id + "@source.example>"
+		}
 		if m.received != "" {
 			v["receivedDateTime"] = m.received
 		}
@@ -468,7 +478,12 @@ func (g *fakeGraph) value(w http.ResponseWriter, id string) {
 			if m.id != id {
 				continue
 			}
+			g.downloads++
 			w.Header().Set("Content-Type", "text/plain")
+			if m.noID {
+				fmt.Fprintf(w, "Subject: message %s\r\n\r\nThe text of %s.\r\n", id, id)
+				return
+			}
 			if m.size > 0 {
 				g.mu.Unlock()
 				defer g.mu.Lock()

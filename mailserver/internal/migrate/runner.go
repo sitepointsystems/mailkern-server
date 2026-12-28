@@ -179,6 +179,15 @@ func Origin(q Queued) string {
 	return kind + ":import:" + q.ID
 }
 
+// familyOf is the family of a queued import (Job.Family): the shared mailboxes of a source, because two addresses can
+// be one of them (#2219); "" for any other import.
+func familyOf(q Queued) string {
+	if strings.TrimSpace(q.SharedMailbox) == "" {
+		return ""
+	}
+	return strings.ReplaceAll(q.Source, "_", "") + ":shared"
+}
+
 // one runs one import once and decides what comes next.
 func (r *Runner) one(ctx context.Context, q Queued) {
 	origin := Origin(q)
@@ -188,7 +197,7 @@ func (r *Runner) one(ctx context.Context, q Queued) {
 		if c, ok := src.(io.Closer); ok {
 			defer c.Close() // a source over a connection (IMAP) logs out after its run
 		}
-		p, err = r.engine.Run(ctx, Job{ID: q.ID, Mailbox: q.Mailbox, Origin: origin, Source: src, CatchUp: true,
+		p, err = r.engine.Run(ctx, Job{ID: q.ID, Mailbox: q.Mailbox, Origin: origin, Family: familyOf(q), Source: src, CatchUp: true,
 			Contacts: q.Contacts, Calendar: q.Calendar, Notes: q.Notes, Account: q.Account})
 	} else {
 		p = r.engine.counted(q.Mailbox, origin, q)

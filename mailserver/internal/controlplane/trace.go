@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/trace"
@@ -24,6 +25,14 @@ const (
 // ErrTraceRefused is a batch the control plane refused as a whole (400, 413, 415 or 422): sending it again
 // cannot succeed.
 var ErrTraceRefused = errors.New("controlplane: the trace events were refused")
+
+// ErrTraceFailed is a batch the control plane failed on: it answered 500, or was reached and did not answer in time.
+// An event in the batch may be the cause, or the control plane may be failing on everything (#2358). The error is
+// ErrUnavailable too, as is ErrTraceDenied's.
+var ErrTraceFailed = errors.New("controlplane: the control plane failed on the trace events")
+
+// ErrTraceDenied is a call the control plane did not let in (401 or 403): the service token is wrong.
+var ErrTraceDenied = errors.New("controlplane: the control plane did not accept the service token")
 
 // TraceResult is the control plane's count of the events it kept and those it skipped as not valid.
 type TraceResult struct {
@@ -46,16 +55,36 @@ func (c *Client) TraceEvents(ctx context.Context, entries []trace.Entry) (TraceR
 		return TraceResult{}, err
 	}
 	status, answer, err := c.do(ctx, http.MethodPost, "/internal/v1/trace-events", body)
+	var bare notJSON
+	if errors.As(err, &bare) && bare.status == http.StatusInternalServerError {
+		status, err = bare.status, nil // PHP itself gave up, before our own error answer
+	}
 	switch {
+	case err == nil && status == http.StatusInternalServerError:
+		return TraceResult{}, fmt.Errorf("%w: %w: status %d", ErrUnavailable, ErrTraceFailed, status)
+	case err != nil && ctx.Err() == nil && answerTimedOut(err):
+		return TraceResult{}, fmt.Errorf("%w: %w: no answer in time", ErrUnavailable, ErrTraceFailed)
 	case err != nil:
 		return TraceResult{}, err
 	case status == http.StatusOK:
 		return DecodeTraceResult(answer, len(entries))
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return TraceResult{}, fmt.Errorf("%w: %w: status %d", ErrUnavailable, ErrTraceDenied, status)
 	case status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge || status == http.StatusUnsupportedMediaType ||
 		status == http.StatusUnprocessableEntity:
 		return TraceResult{}, fmt.Errorf("%w: status %d", ErrTraceRefused, status)
 	}
 	return TraceResult{}, fmt.Errorf("%w: status %d", ErrUnavailable, status)
+}
+
+// answerTimedOut reports whether the control plane was reached but did not answer in time.
+func answerTimedOut(err error) bool {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return false
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // EncodeTraceEvents is the request's body, or an error when it would be larger than the contract allows.

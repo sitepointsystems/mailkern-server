@@ -83,7 +83,13 @@ func messageIDIn(data []byte) string {
 	if !inField {
 		return ""
 	}
-	v := strings.TrimSpace(string(field))
+	return cleanMessageID(string(field))
+}
+
+// cleanMessageID is a Message-ID field's value as the keys take it: in lower case, without its angle brackets; "" when
+// it is not one.
+func cleanMessageID(field string) string {
+	v := strings.TrimSpace(field)
 	start, end := strings.IndexByte(v, '<'), strings.LastIndexByte(v, '>')
 	if start < 0 || end <= start+1 {
 		return ""

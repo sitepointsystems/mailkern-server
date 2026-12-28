@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Mailkern\Tests\Ui;
 
 use Mailkern\Tests\Support\AppTestCase;
+use Mailkern\Tests\Support\FakeMailServerHealth;
 
 /**
  * The platform's own mail trace in the admin UI (#1551): an operator lists the connections and the messages that
@@ -68,6 +69,75 @@ final class PlatformMailTracePagesTest extends AppTestCase
         self::assertSame(['connected', 'helo', 'mail_from', 'rcpt', 'rejected'], array_map(static fn (\DOMNode $n): string => (string) $n->nodeValue, iterator_to_array($page->query('//*[@data-timeline]/li/@data-event') ?: [])));
         self::assertStringContainsString('nobody@mail.example.com', implode(' ', $this->texts($page, '//*[@data-says]')));
         self::assertSame(404, $this->browser($op, 'GET', '/platform/mail-traces/tr_ZZZZZZZZZZZZZZZZZZZZZZZZZZ')->status);
+    }
+
+    /** #2358: the page says that traces are late, since when and why, and nothing while they are on time. */
+    public function testThePageSaysWhenTracesAreLate(): void
+    {
+        $op = $this->operatorSession();
+        $notice = fn (): array => $this->texts($this->dom($this->browser($op, 'GET', '/platform/mail-traces')), '//*[@data-traces]');
+        self::assertSame([], $notice(), 'no mail server is set');
+
+        $health = new FakeMailServerHealth();
+        $this->services->useMailServerHealth($health);
+        $health->answer['trace'] = ['state' => 'ok', 'shipping' => ['state' => 'ok', 'last_shipped_at' => '2026-12-03T11:59:00Z']];
+        self::assertSame([], $notice());
+        self::assertSame(['ok', null, null, null], $this->traceStatus());
+
+        foreach ([
+            'control_plane_away' => 'does not get a usable answer from this app',
+            'control_plane_denied' => 'MAILSERVER_SERVICE_TOKEN must be the same on both',
+            'control_plane_failing' => 'sets that one aside and sends the rest',
+            'journal' => 'cannot read or write its trace journal',
+        ] as $reason => $words) {
+            $health->answer['trace']['shipping'] = ['state' => 'failing', 'late_since' => '2026-12-03T11:42:07.123456789Z', 'late_reason' => $reason, 'last_error' => 'marker-10.0.0.9'];
+            self::assertSame(['late', '2026-12-03T11:42:07Z', $reason, null], $this->traceStatus());
+            $says = $notice();
+            self::assertCount(1, $says);
+            self::assertStringContainsString('Mail traces are late. Some events since 3 Dec 2026, 11:42 UTC are not here yet', $says[0]);
+            self::assertStringContainsString($words, $says[0]);
+            // DATA-1: the mail server's own error stays in its log
+            self::assertStringNotContainsString('marker', $this->browser($op, 'GET', '/platform/mail-traces')->body);
+        }
+
+        // an older mail server, and one that sends what it should not
+        foreach ([[], ['late_since' => '<b>now</b>', 'late_reason' => 'marker']] as $extra) {
+            $health->answer['trace']['shipping'] = ['state' => 'failing'] + $extra;
+            self::assertSame(['late', null, null, null], $this->traceStatus());
+            self::assertStringContainsString('Some events are not here yet', $notice()[0]);
+            self::assertStringContainsString('does not say why', $notice()[0]);
+        }
+        foreach ([['state' => 'unavailable'], ['state' => 'ok', 'shipping' => ['state' => 'marker']], 'marker'] as $trace) {
+            $health->answer['trace'] = $trace;
+            self::assertSame(['unknown', null, null, 'not_reported'], $this->traceStatus());
+            self::assertStringContainsString('does not report its traces', $notice()[0]);
+        }
+        $health->fail = true;
+        self::assertSame(['unknown', null, null, 'not_answering'], $this->traceStatus());
+        self::assertStringContainsString('did not answer', $notice()[0]);
+    }
+
+    /** @return array{0: string, 1: ?string, 2: ?string, 3: ?string} state, since, reason and unknown_reason, as an operator gets them */
+    private function traceStatus(): array
+    {
+        $r = $this->call($this->operatorActor(), 'platform_mail_trace_status.get');
+        self::assertSame(200, $r->status);
+        $this->assertMatchesResponseSchema('platform_mail_trace_status.get', 200, $r->body);
+        $body = (array) $r->body;
+        return [$body['state'], $body['since'], $body['reason'], $body['unknown_reason']];
+    }
+
+    public function testOnlyOperatorsAreToldWhetherTracesAreLate(): void
+    {
+        $health = new FakeMailServerHealth();
+        $this->services->useMailServerHealth($health);
+        $tenant = $this->tenant('Acme');
+        $owner = $this->signIn($this->member($tenant, 'owner', 'owner@example.com'));
+        self::assertSame(403, $this->httpAs($owner, 'GET', '/v1/platform/mail-trace-status')->status);
+        self::assertSame(403, $this->http('GET', '/v1/platform/mail-trace-status', $this->key($tenant)['secret'])->status);
+        self::assertSame(401, $this->http('GET', '/v1/platform/mail-trace-status')->status);
+        self::assertSame(0, $health->calls);
+        self::assertSame(200, $this->httpAs($this->operatorSession(), 'GET', '/v1/platform/mail-trace-status')->status);
     }
 
     public function testATenantsOwnerReachesNeitherPage(): void

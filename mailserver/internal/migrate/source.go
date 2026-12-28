@@ -54,6 +54,9 @@ type Message struct {
 	ID string
 	// Received is when the source received the message: it becomes the internal date. Zero is the time of import.
 	Received time.Time
+	// MessageID is the message's Message-ID header, "" when the listing does not say it: a job of a family (Job.Family)
+	// knows the message by it without a download.
+	MessageID string
 	// Size is the size the source gives, 0 when it gives none; it lets a full mailbox pause before the download.
 	Size int64
 	// The message's state at the source.

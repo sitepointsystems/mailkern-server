@@ -359,4 +359,26 @@ final class LinkedAccountMailkernTest extends AppTestCase
         $type = fn (string $address): string => $this->link($address)['notCreated']['new']['type'];
         self::assertSame(['serversNotFound', 'signInRefused', 'rateLimit'], [$type('a@example.net'), $type(self::HERE), $type(self::HERE)]);
     }
+
+    /** #2221: a lookup that finds servers, and a link through one, are given back, each up to a ceiling of its own. */
+    public function testALookupThatFindsServersIsGivenBackUpToItsCeiling(): void
+    {
+        $this->publishAutoconfig('mail.other.example');
+        $this->takes('person@example.net', 'mail.other.example:993', 'mail.other.example:465');
+        $this->services->useOutboundProbeLimits(1, 1, 1, 3);
+        $lookup = fn (): array => $this->jmap('LinkedAccount/lookup', ['address' => 'person@example.net']);
+        foreach ([1, 2, 3] as $n) {
+            self::assertSame('autoconfig', $lookup()['response']['servers']['source'] ?? null, "lookup $n");
+        }
+        $requests = $this->http->requests;
+        self::assertSame('rateLimit', $lookup()['error']['type'] ?? null);
+        self::assertSame($requests, $this->http->requests, 'nothing is asked over the ceiling');
+
+        // the tries to sign in are counted apart: a create, and an update that finds the same servers
+        $id = $this->link('person@example.net')['created']['new']['id'];
+        $this->update($id, ['preset' => 'mailkern']);
+        self::assertSame('signInRefused', $this->link('other@example.net', 'not-the-password')['notCreated']['new']['type']);
+        $this->services->useOutboundProbeLimits(1000, 1000, 1000, 3);
+        self::assertSame('rateLimit', $this->link('other@example.net')['notCreated']['new']['type'], 'the ceiling');
+    }
 }

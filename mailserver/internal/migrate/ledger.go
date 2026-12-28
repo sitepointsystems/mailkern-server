@@ -29,7 +29,7 @@ import (
 //	{"m":"<blob>","n":<bytes>,"a":"<part>"}  a message of a part of the source other than the mailbox itself
 //	                                  (Folder.Part, such as the Online Archive, #1117), counted apart as well
 //	{"u":"<blob>","k":["<key>",...]}  a message that is in the mailbox already from another folder: not asked for
-//	                                  again, and not counted; with "p":"<blob>" the message here it is (#1033)
+//	                                  again, and not counted (without "k", from another origin of the family: family.go); with "p":"<blob>" the message here it is (#1033)
 //
 // A blob is the store's id of the imported message, derived from the mailbox, the origin and the source's id of the
 // message (blobID), so the ledger holds no source id of a message and the same message always gets the same file. The

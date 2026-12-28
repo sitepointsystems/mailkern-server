@@ -6,6 +6,12 @@
 {% block content %}
   {{ ui.page_header('Platform mail trace', 'Every connection to the mail server, newest first, with the messages that reached no tenant: refused before any accepted recipient (an unknown recipient, a scanner, a blocklist). A message that reached a tenant is in that tenant\'s mail traces instead. Kept 30 days.', null, null) }}
 
+  {% if late %}
+    <p class="{{ late.state == 'late' ? 'alert-warning' : 'muted' }} mb-4 text-sm" role="status" data-traces="{{ late.state }}">
+      {% if late.state == 'late' %}<strong>Mail traces are late.</strong> {% if late.since %}Some events since {{ late.since|when }} are not here yet, in any tenant's traces or on this page.{% else %}Some events are not here yet, in any tenant's traces or on this page.{% endif %} {% endif %}{{ late.words }}
+    </p>
+  {% endif %}
+
   <form method="get" action="{{ base }}" class="mb-3 flex flex-wrap items-end gap-2" role="search" aria-label="Open a trace" data-open-trace>
     <div class="field mb-0">
       <label for="f-trace">Open a trace by its id</label>

@@ -2176,8 +2176,8 @@ paths:
         same mailbox brings only what is new.
 
         The check dials a server the owner typed, from this installation's address, so it is limited (#1054):
-        at most 20 checks an hour for a tenant and 100 for the installation, counted with the linked accounts'
-        tests (429 probe_limit, with Retry-After and retry_after in seconds; imap.gmail.com and the other presets'
+        at most 20 failed checks an hour for a tenant and 100 for the installation, counted with the linked accounts'
+        tests, and 60 for a mailbox with those that worked (429 probe_limit, with Retry-After and retry_after in seconds; imap.gmail.com and the other presets'
         own servers on 993 are not counted). A port other than 993 needs imap.allow_any_port true (422
         port_not_usual without it), and there every failure but address_refused is the one 422 /imap/port
         check_failed, so the check does not tell what is open. Audited: mailbox.import_check_failed names the
@@ -2895,8 +2895,8 @@ paths:
 
         Every test of a linked account (check, create, an update of its connection, check_saved) dials servers
         the owner typed, from this installation's address, so it is limited (#1054), counted with the IMAP
-        import's check: at most 20 tests an hour for a tenant and 100 for the installation (429 probe_limit, with
-        Retry-After and retry_after in seconds). A preset, or servers that are a preset's own, are not counted.
+        import's check: at most 20 failed tests an hour for a tenant and 100 for the installation, and 60 for a
+        mailbox with those that worked (429 probe_limit, with Retry-After and retry_after in seconds). A preset, or servers that are a preset's own, are not counted.
         IMAP on 993 and SMTP on 465 or 587 need nothing; another port needs allow_any_port true in that server's
         object (422 port_not_usual without it), and there every failure but address_refused is the one reason
         check_failed (a 422 under the server's port here), so a test does not tell what is open. A refused test
@@ -5366,6 +5366,23 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
 
+  /v1/platform/mail-trace-status:
+    get:
+      operationId: platform_mail_trace_status.get
+      summary: Whether the mail traces come in on time (operators only)
+      description: |
+        #2358. Read from the mail server's health when this is called. late means that the mail server holds trace
+        events it could not send here at its last try: every tenant's traces and the platform's may miss them until
+        they come in. since is the time of the oldest event that waits. Normally an event is here within a minute,
+        and that is ok. Read-only.
+      tags: [Mail traces]
+      x-mailkern-access: operator
+      x-mcp-tool: platform_mail_trace_status_get
+      responses:
+        "200": { description: The state of the mail traces, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformMailTraceStatus" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
   /v1/raw-events:
     get:
       operationId: raw_events.list
@@ -6383,6 +6400,16 @@ components:
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/PlatformMailTraceSummary" } }
         next_cursor: { type: [string, "null"] }
+    PlatformMailTraceStatus:
+      type: object
+      additionalProperties: false
+      required: [object, state, since, reason, unknown_reason]
+      properties:
+        object: { const: platform_mail_trace_status }
+        state: { type: string, enum: [ok, late, unknown] }
+        since: { type: [string, "null"], format: date-time, description: "While late: the time of the oldest event that waits; null when the mail server does not say (an older version)" }
+        reason: { type: [string, "null"], enum: [control_plane_away, control_plane_denied, control_plane_failing, journal, null], description: "While late: the mail server cannot reach the control plane; its service token is not accepted; the control plane fails on what it is sent; or the mail server cannot read or write its own journal. Null when it does not say" }
+        unknown_reason: { type: [string, "null"], enum: [not_configured, not_answering, not_reported, null], description: "Why the state is unknown: no mail server is set, it did not answer, or it does not report its traces. Null otherwise" }
     PlatformMailTrace:
       type: object
       additionalProperties: false
@@ -8420,7 +8447,9 @@ components:
           description: |
             #1855, only with source microsoft_365 (422 not_allowed otherwise): the address of a shared mailbox to read
             instead of the own mailbox of the person who signs in. Use its main address (its user name in Microsoft
-            365), and the same one each time: what came over is remembered by it. A person with full access to it signs
+            365), and best the same one each time. By another of its addresses (#2219), a message that an earlier
+            shared mailbox import brought into the same folder of this mailbox is left out and not counted, known by
+            its Message-ID and the time it was received; one without a Message-ID can come twice. A person with full access to it signs
             in, and the sign-in asks Mail.Read.Shared as well (delegated, no administrator's consent), which the app
             registration needs. It brings the mail only: 422 mail_only with include_archive or with more in brings.
             Without access the import fails with mailbox_refused. Left out: the person's own mailbox, as before.

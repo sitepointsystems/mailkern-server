@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -122,6 +123,31 @@ func (s *Store) ReadImportLog(mb Mailbox, key string) ([]byte, error) {
 		return nil, fmt.Errorf("store: %w", err)
 	}
 	return data, nil
+}
+
+// ImportLogs is the keys of the logs in the mailbox's imports/ directory, of every kind.
+func (s *Store) ImportLogs(mb Mailbox) ([]string, error) {
+	dir, err := Path(s.root, Loc{Kind: KindImports, Mailbox: mb})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.realDirs(dir); err != nil {
+		return nil, err
+	}
+	entries, err := s.fs.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	var keys []string
+	for _, e := range entries {
+		if key, ok := strings.CutSuffix(e.Name(), ".log"); ok && ValidBlobID(key) && e.Type().IsRegular() {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
 }
 
 // ReplaceImportLog writes a log of the mailbox's imports/ directory anew, whole or not at all.

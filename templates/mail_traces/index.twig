@@ -39,7 +39,7 @@
     {# nothing searched: the form says what to fix #}
   {% elseif rows is empty %}
     {% set mail_domains = (parent.tabs|filter(t => t.key == 'mail_domains')|first).href ?? null %}
-    {{ ui.empty_state(searched ? 'No message matches.' : 'No messages yet. Each message the mail server receives for this tenant\'s mail domains is traced here.', not searched and mail_domains ? {href: mail_domains, label: 'Open mail domains', primary: false} : null) }}
+    {{ ui.empty_state(searched ? 'No message matches.' : 'No messages yet. Each message the mail server receives for this tenant\'s mail domains is traced here. A new message can take up to a minute to show.', not searched and mail_domains ? {href: mail_domains, label: 'Open mail domains', primary: false} : null) }}
   {% else %}
     <div class="card overflow-x-auto">
       <table class="table" data-resource="mail_traces">

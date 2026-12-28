@@ -582,7 +582,7 @@ func (c *Client) sendLimited(hc *http.Client, req *http.Request, limit int) (int
 		if errors.As(err, &uerr) {
 			err = uerr.Err // the URL is ours and harmless, but keep errors short
 		}
-		return 0, nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return 0, nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNoContent {
@@ -597,10 +597,15 @@ func (c *Client) sendLimited(hc *http.Client, req *http.Request, limit int) (int
 	}
 	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if mt != "application/json" && mt != "application/problem+json" {
-		return 0, nil, fmt.Errorf("%w: status %d, not JSON", ErrUnavailable, resp.StatusCode)
+		return 0, nil, fmt.Errorf("%w: %w", ErrUnavailable, notJSON{resp.StatusCode})
 	}
 	return resp.StatusCode, data, nil
 }
+
+// notJSON is an answer whose body is not JSON, with its status for a caller that asks (TraceEvents).
+type notJSON struct{ status int }
+
+func (e notJSON) Error() string { return fmt.Sprintf("status %d, not JSON", e.status) }
 
 type wireMailbox struct {
 	Address   string `json:"address"`

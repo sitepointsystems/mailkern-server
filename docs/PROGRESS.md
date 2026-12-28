@@ -2,9 +2,36 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-28
+
+**One bad event cannot hold up the mail traces, and the platform page says when they are late** (this pull request, work item #2358; [MAILSERVER.md](MAILSERVER.md), section 3, "Storage path").
+- **Was:** a batch the web app failed on was sent again for ever, and all later traces of every tenant waited behind it. Only a log line said so.
+- **Now:** the later traces go on. The batch is split until the one bad event is found, which is set aside on the mail server for 30 days and logged without its content. While the web app is away, nothing is set aside.
+- **The page:** *Platform mail trace* says when traces are late, since when and why. The same is in the API and MCP (`platform_mail_trace_status.get`), for operators only.
+- **Tested together for the first time:** a message goes into a real mail server, and its trace is on the tenant's page (end-to-end test 41).
+- **No migration, no new setting.** Until the mail server is updated too, the page can say that traces are late but not since when or why.
+
+**Linking several accounts in a row no longer ends in "Too many tries"** (work item #2221; [MAILSERVER.md](MAILSERVER.md), "Calls that dial a typed server").
+- **Was:** every sign-in test counted, also when it worked, and the webmail tests an account twice. The fifth account in a few minutes was refused.
+- **Now:** a test that works gives its try back, and so does a lookup that finds servers. Failed ones stay limited as before: 10 an hour for a mailbox, 20 for a tenant, 100 for the installation.
+- **New ceiling:** 60 tests an hour for a mailbox, worked or not, and as many lookups.
+- **No migration, no new setting,** and no change in the webmail or the apps.
+
+**The empty Mail traces page says a new message can take up to a minute to show** (work item #2357).
+- **Was:** the page said "No messages yet" shortly after a message was delivered, which looked like a fault.
+- **Production showed none:** that message's trace came in about half a minute after the mail, as designed. No event since 2026-12-23 took longer than 35.4 seconds, and none was dropped since the last restart.
+- **Only the text changes.** What happens to a batch that keeps failing, and saying when traces are late, is the next slice (#2358).
+
+**A shared Microsoft 365 mailbox comes over once, also by another of its addresses** (work item #2219; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox by another of its addresses").
+- **Was:** an import by the main address and one by an alias brought every message twice.
+- **Now:** the second import leaves out what the first brought into the same folder, known by its Message-ID and the time it was received. It works with imports from before too.
+- **Can still come twice:** a message without a Message-ID (some drafts), one moved to another folder between the imports, and a mailbox imported both by its own sign-in and as a shared one.
+- **Not tried against Microsoft yet:** one import by each address into a throwaway mailbox on the test server, before the release.
+- **No migration, no new setting.** Only the mail server changes, and the texts of the page and the API.
+
 ## Status, 2026-12-27
 
-**A mailbox over MCP, the fourth step: to-dos and contacts** (this pull request, work item #2271; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+**A mailbox over MCP, the fourth step: to-dos and contacts** (work item #2271; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
 - **Now:** an assistant can find, read, make, change, complete and delete to-dos, with their tags, subtasks and comments; and find, read, make and change contacts.
 - **Reminders:** a to-do with a time it is due gets a reminder at that time. It is stored as an alarm in the to-do, in the form an iPhone writes itself. For a to-do due on a day, the assistant must say when to remind, or that it should not.
 - **Not tried on a real iPhone yet.** Public reports say it rings for such an alarm, and not for a deadline alone. The test is step 6 of part 9 in [TEST-SHEET.md](TEST-SHEET.md).
