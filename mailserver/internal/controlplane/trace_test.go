@@ -99,7 +99,7 @@ func TestTraceEventsAnswers(t *testing.T) {
 		want   error
 	}{
 		// Counts that do not add up, are negative or missing, unknown fields and trailing data are outside the
-		// contract; a batch refused as a whole is ErrTraceRefused; a bad token or a server error is not the batch's fault.
+		// contract; a batch refused as a whole is ErrTraceRefused; a bad token is not the batch's fault; a 500 may be.
 		{200, `{"accepted": 8, "skipped": 1}`, nil},
 		{200, `{"accepted": 9, "skipped": 1}`, ErrUnavailable},
 		{200, `{"accepted": -1, "skipped": 10}`, ErrUnavailable},
@@ -124,6 +124,63 @@ func TestTraceEventsAnswers(t *testing.T) {
 			t.Fatalf("%+v", res)
 		}
 	}
+}
+
+// #2358: only a 500, with or without a JSON body, and an answer that does not come in time may be a batch's own fault;
+// a control plane that is away (a proxy's 502 to 504, no connection) or does not take the token never is.
+func TestTraceEventsTellsAFailingBatchFromAnAbsentControlPlane(t *testing.T) {
+	wait := make(chan struct{})
+	status, contentType, hang := 0, "", false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if hang {
+			<-wait
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(wait) }) // before the server's Close, which waits for the handler
+	c, err := New(Config{BaseURL: srv.URL, Token: token, Timeout: 300 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := exampleTraceEvents(t)
+	check := func(what string, c *Client, failed, denied bool) {
+		t.Helper()
+		_, err := c.TraceEvents(ctx, events)
+		if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrTraceFailed) != failed || errors.Is(err, ErrTraceDenied) != denied {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	for _, tc := range []struct {
+		status         int
+		contentType    string
+		failed, denied bool
+	}{
+		{500, "application/problem+json", true, false},
+		{500, "text/html", true, false},
+		{502, "text/html", false, false},
+		{503, "application/problem+json", false, false},
+		{504, "text/html", false, false},
+		{401, "application/problem+json", false, true},
+		{403, "application/problem+json", false, true},
+	} {
+		status, contentType = tc.status, tc.contentType
+		check(tc.contentType+" "+http.StatusText(tc.status), c, tc.failed, tc.denied)
+	}
+	hang = true
+	check("no answer in time", c, true, false)
+
+	gone := httptest.NewServer(http.NotFoundHandler())
+	away, err := New(Config{BaseURL: gone.URL, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone.Close()
+	check("no connection", away, false, false)
 }
 
 func TestTraceEventsLimits(t *testing.T) {

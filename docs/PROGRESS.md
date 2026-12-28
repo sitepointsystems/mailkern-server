@@ -4,7 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-28
 
-**The empty Mail traces page says a new message can take up to a minute to show** (this pull request, work item #2357).
+**One bad event cannot hold up the mail traces, and the platform page says when they are late** (this pull request, work item #2358; [MAILSERVER.md](MAILSERVER.md), section 3, "Storage path").
+- **Was:** a batch the web app failed on was sent again for ever, and all later traces of every tenant waited behind it. Only a log line said so.
+- **Now:** the later traces go on. The batch is split until the one bad event is found, which is set aside on the mail server for 30 days and logged without its content. While the web app is away, nothing is set aside.
+- **The page:** *Platform mail trace* says when traces are late, since when and why. The same is in the API and MCP (`platform_mail_trace_status.get`), for operators only.
+- **Tested together for the first time:** a message goes into a real mail server, and its trace is on the tenant's page (end-to-end test 41).
+- **No migration, no new setting.** Until the mail server is updated too, the page can say that traces are late but not since when or why.
+
+**The empty Mail traces page says a new message can take up to a minute to show** (pull request 81, work item #2357).
 - **Was:** the page said "No messages yet" shortly after a message was delivered, which looked like a fault.
 - **Production showed none:** that message's trace came in about half a minute after the mail, as designed. No event since 2026-12-23 took longer than 35.4 seconds, and none was dropped since the last restart.
 - **Only the text changes.** What happens to a batch that keeps failing, and saying when traces are late, is the next slice (#2358).

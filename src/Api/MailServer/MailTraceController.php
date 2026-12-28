@@ -8,6 +8,7 @@ use Mailkern\Api\ApiRequest;
 use Mailkern\Api\ApiResult;
 use Mailkern\Kernel\Failure;
 use Mailkern\MailServer\MailTrace;
+use Mailkern\MailServer\MailTraceStatusService;
 use Mailkern\Tenancy\Access;
 use Mailkern\Tenancy\Scope;
 use Mailkern\Tenants\TenantRepository;
@@ -19,7 +20,7 @@ use Mailkern\Tenants\TenantRepository;
  */
 final class MailTraceController
 {
-    public function __construct(private readonly MailTrace $trace, private readonly TenantRepository $tenants)
+    public function __construct(private readonly MailTrace $trace, private readonly TenantRepository $tenants, private readonly MailTraceStatusService $status)
     {
     }
 
@@ -32,6 +33,8 @@ final class MailTraceController
             // #1551: the platform's own trace (mail_connection_events), operators only (x-mailkern-access: operator)
             'platform_mail_traces.search' => $this->platformSearch(...),
             'platform_mail_traces.get' => fn (ApiRequest $r): ApiResult => new ApiResult(200, $this->trace->platformGet($r->param('trace')) ?? throw Failure::notFound('mail trace')),
+            // #2358: whether the traces come in on time, operators only
+            'platform_mail_trace_status.get' => fn (ApiRequest $r): ApiResult => new ApiResult(200, $this->status->get($r->actor)),
         ];
     }
 

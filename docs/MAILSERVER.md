@@ -391,6 +391,14 @@ mail_trace_events
 
 `mk-mail` writes each event to `spool/trace/` first: a local append and fsync in batches every 200 ms. It never waits on PHP, so a slow control plane does not slow mail. A shipper posts batches to `/internal/v1/trace-events`, and the posts are idempotent by `(tenant_id, trace_id, seq)`.
 
+**One bad event holds up nothing (#2358).** When the control plane fails on a batch (a `500`, or no answer in time), that segment waits and the later ones go on.
+
+- **Finding it:** after three failed rounds the batch is halved, and each failing half again, until the events that fail alone are found. The rest goes in.
+- **Setting it aside** takes proof that the control plane works: after the event failed, a batch it accepted before is posted again and accepted, and the event fails once more. The event then goes to `spool/trace/aside/`, a file each (0600), at most 1,000 and 30 days. The log names it by trace id, number and kind, never its content. Nothing sends it again.
+- **While the control plane is away** (no connection, `502` to `504`, `401`) or fails on everything, nothing is set aside. An event that fails with nothing else accepted yet waits until something is.
+- **Limits:** a round splits for at most a minute, and the next goes on where it stopped. While batches fail and nothing else goes in, a round comes at least every 30 seconds.
+- **Late:** `/healthz` says under `trace.shipping` since when events wait (`late_since`) and why (`late_reason`: `control_plane_away`, `control_plane_denied`, `control_plane_failing`, `journal`). Operators see it on the *Platform mail trace* page and in `GET /v1/platform/mail-trace-status` (MCP `platform_mail_trace_status_get`), without the mail server's own error text.
+
 ### API, MCP and the screen
 
 - **API**, read-only:
@@ -2030,6 +2038,7 @@ About **80 to 110 slices**, of which M0 to M4 (a working mail server with all fo
 | 38 | `TenantStorageCapLiveTest::testTheCapCoversEveryMailboxOfTheTenant` | M5 | The tenant's storage cap (#1550): with a cap of two messages on a tenant made after mk-mail started, two messages to mailbox A fill it, RCPT for mailbox B (no quota of its own) gets `452 4.2.2 … storage is full` while another tenant receives, and expunging A's mail over IMAP lets B receive again |
 | 39 | `OutboundSpoolLiveTest::testAMailboxSubmissionWaitsInTheSpoolAndIsSentOnceWhenTheControlPlaneIsBack` | M2 | The outbound spool (#1553): with the internal API stopped, a mailbox logged in on 587 sends to an outside address and gets `250 2.0.0 Queued; …`; once the API is back the message is stored once under the trace id the client was told, the ledger's `queued` event carries `spooled_at`, and the fake SES gets it once |
 | 40 | `OutboundSpoolLiveTest::testAMailboxPausedMeanwhileGetsANotSentReportAndNothingGoesOut` | M2 | The outbound spool (#1553): a mailbox paused for sending while its message waits is refused at hand-over; nothing is sent, and its Inbox gets one "Not sent" report naming the pause |
+| 41 | `MailTraceLiveTest::testAMessageThatGoesInIsOnTheTracesPage` | M1 | The mail trace from end to end (#2358): a message goes in on port 25 of a real `mk-mail`, which ships its journal to the real internal API; the message is on its tenant's *Mail traces* page with its events up to `stored`, not on another tenant's, and its connection is on the platform's page, which says nothing is late |
 
 ### Manual interoperability checks (verifiers, never dependencies)
 

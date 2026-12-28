@@ -1572,7 +1572,7 @@ final class Services
             (new \Mailkern\Api\MailServer\LinkedAccountLimitController($this->linkedAccountLimit()))->handlers(),
             (new SharedMailboxController($this->sharedMailboxService()))->handlers(),
             (new MailboxSetupController($this->setupProfiles(), $this->clientPorts()))->handlers(),
-            (new MailTraceController($this->mailTrace(), $this->tenantRepository()))->handlers(),
+            (new MailTraceController($this->mailTrace(), $this->tenantRepository(), new \Mailkern\MailServer\MailTraceStatusService($this->mailServerHealth())))->handlers(),
             (new SpamPolicyController($this->spamPolicyService()))->handlers(),
             (new \Mailkern\Api\MailServer\VirusScannerController($this->virusScannerService()))->handlers(),
             (new \Mailkern\Api\MailServer\BackupStatusController($this->backupStatusService()))->handlers(),

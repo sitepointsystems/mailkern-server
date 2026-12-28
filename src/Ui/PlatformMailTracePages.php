@@ -15,7 +15,8 @@ use Mailkern\Http\Response;
  * The platform's own mail trace, for operators (#1551; docs/MAILSERVER.md, section 3), through
  * platform_mail_traces.search and platform_mail_traces.get: the connections to the mail server and the messages that
  * reached no tenant (refused before any accepted recipient), searched by an address and a time, and one connection
- * as a timeline, as a tenant's trace page shows one. Read-only. The API says no to anyone but an operator, and the
+ * as a timeline, as a tenant's trace page shows one. The list says when traces are late, since when and why
+ * (platform_mail_trace_status.get, #2358). Read-only. The API says no to anyone but an operator, and the
  * page shows that answer.
  */
 final class PlatformMailTracePages
@@ -92,7 +93,35 @@ final class PlatformMailTracePages
             'rows' => $rows,
             'next_href' => $next === null ? null : self::BASE . '?' . http_build_query($filters + ['cursor' => (string) $next]),
             'first_href' => isset($query['cursor']) ? self::BASE . '?' . http_build_query($filters) : null,
+            'late' => self::late($ctx),
         ], $errors === [] ? 200 : 422);
+    }
+
+    /** What to do about each reason, in words (platform_mail_trace_status.get, #2358). */
+    private const array LATE = [
+        'control_plane_away' => 'The mail server does not get a usable answer from this app. It keeps the traces and tries again, at least every 5 minutes.',
+        'control_plane_denied' => 'This app does not accept the mail server\'s service token. MAILSERVER_SERVICE_TOKEN must be the same on both.',
+        'control_plane_failing' => 'This app answers traces it is sent with an error, or not in time. If one event causes it, the mail server finds it, sets that one aside and sends the rest. The app\'s log has the error.',
+        'journal' => 'The mail server cannot read or write its trace journal. Check the disk and the rights of its trace folder.',
+    ];
+
+    /**
+     * The notice that traces are late: since when and why, or that it is not known. Null when they are on time, and
+     * when no mail server is set.
+     *
+     * @return array{state: string, since: ?string, words: string}|null
+     */
+    private static function late(UiContext $ctx): ?array
+    {
+        $result = $ctx->call('platform_mail_trace_status.get');
+        $s = $result->ok() ? (array) $result->body : ['state' => 'unknown', 'unknown_reason' => 'not_answering'];
+        return match (true) {
+            $s['state'] === 'late' => ['state' => 'late', 'since' => $s['since'], 'words' => self::LATE[(string) $s['reason']] ?? 'The mail server does not say why.'],
+            $s['state'] === 'unknown' && $s['unknown_reason'] !== 'not_configured' => ['state' => 'unknown', 'since' => null, 'words' => $s['unknown_reason'] === 'not_answering'
+                ? 'The mail server did not answer, so it is not known whether traces are late.'
+                : 'The mail server does not report its traces, so it is not known whether they are late.'],
+            default => null,
+        };
     }
 
     /** @param array<string, string> $params */
