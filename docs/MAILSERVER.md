@@ -1684,12 +1684,25 @@ A Microsoft 365 import reads the own mailbox of the person who signs in, or, wit
 - **The permission:** `"mailbox": "<address>"` on the sign-in and its poll, and `shared_mailbox` in the queue, ask `Mail.Read.Shared` besides (graph `SharedMailPermission`), at the sign-in and at every refresh. It is delegated and needs no administrator's consent. Any other import asks what it always did.
 - **The mail only** (the owner's answer, question 2947): `source_mailbox` with `include_archive` or with more than `mail` in `brings` is 422 `mail_only`.
 - **Without access:** Graph answers 403, or 404 for an address that is no mailbox. The import then ends at once as failed with `mailbox_refused`, which the page explains. It shows only when the engine opens the mailbox, not at the sign-in.
-- **A second run:** the engine's origin is the shared mailbox (`microsoft365:shared:<address>`), not the person, so somebody else with access can catch up. An import by the mailbox's own sign-in has another origin, because its saved links are `/me` links and would read the mailbox of whoever signs in. The same mailbox imported both ways, or by two of its addresses, therefore comes over twice: use its main address each time.
+- **A second run:** the engine's origin is the shared mailbox (`microsoft365:shared:<address>`), not the person, so somebody else with access can catch up. An import by the mailbox's own sign-in has another origin, because its saved links are `/me` links and would read the mailbox of whoever signs in. The same mailbox imported both ways therefore comes over twice. By two of its addresses it comes over once since #2219 (below).
 - **API, MCP and page:** `source_mailbox` on the create and on the import (null for any other), in the audit of `mailbox.import_created` and `.import_signed_in`. The Microsoft 365 card has a form of its own for it, and Catch up repeats it. The guide under Import sources names the permission.
 - **Migration 0070** adds `mailbox_imports.source_mailbox` (the owner's yes: question 2947). Before its rollback, cancel the shared mailbox imports that have not ended: the rollback file says how.
 - **For the owner:** the Entra app needs the delegated permission `Mail.Read.Shared` added.
 - **Release order:** mk-mail first or together with the control plane: one from before this refuses the whole queue answer while an import with `shared_mailbox` is in it, so no import runs.
 - **Not run against a tenant:** the tests use the fake Graph. Not verified: that Microsoft answers 403 or 404 for a mailbox without access, as the fake does, and that a delta link goes on working when another person catches up.
+
+#### A shared mailbox by another of its addresses (2026-12-28, work item #2219)
+
+Each address of a shared mailbox is an origin of its own, so an import by an alias after one by the main address brought every message twice. Microsoft gives a different Inbox id for each address (the owner's look in Graph Explorer, question 3785), so nothing says that two addresses are one mailbox. The import knows the message instead.
+
+- **The key:** a hash of the Message-ID, the second the message was received and the folder it goes into (`migrate/family.go`). The listing asks Graph for `internetMessageId` besides, within `Mail.Read.Shared`: no new permission. A listing from an older delta link does not give it; the message is then downloaded and its header read.
+- **The family's log:** the shared mailbox imports into one Mailkern mailbox (`Job.Family`, `microsoft365:shared`) keep the keys of what each origin brought in one log, `imports/<key>.log` beside the ledgers. A message another origin of the family brought is left out: not stored, and not in the import's counts. Copies within one import are all kept, as before.
+- **Imports from before:** the first run reads the keys of their messages from the mailbox, once for each ledger. A ledger is a shared mailbox's when its saved links are `/users` links.
+- **One at a time:** two shared mailbox imports into the same mailbox wait for each other.
+- **What can still come twice:** a message without a Message-ID or a received time (some drafts); one moved to another folder at Microsoft between the two imports; one from an import before this that was since deleted or moved here; and a mailbox imported both by its own sign-in and as a shared one.
+- **What comes once:** a mail sent to two different shared mailboxes that are imported into one mailbox, when the folder and the second are the same.
+- **No migration, no new setting.** Only mk-mail changes, and the texts of the page and the API.
+- **Not run against a tenant:** the tests use the fake Graph. Before the release: one import by each address into a throwaway mailbox on the test server, which shows that Microsoft gives the same Message-ID and received time by both, and what its saved links look like.
 
 ### Live linked accounts (Gmail and any IMAP server) and All inboxes
 

@@ -27,10 +27,13 @@ func sharedEnv(t *testing.T) *env {
 	return v
 }
 
-func (v *env) sharedSource(t *testing.T) *Source {
+func (v *env) sharedSource(t *testing.T) *Source { return v.sharedAt(t, sharedAddress) }
+
+// sharedAt is the source of the shared mailbox at one of its addresses.
+func (v *env) sharedAt(t *testing.T, address string) *Source {
 	t.Helper()
 	cfg := v.g.config()
-	cfg.Mailbox = sharedAddress
+	cfg.Mailbox = address
 	tokens, err := NewTokens(cfg, v.g.refresh)
 	if err != nil {
 		t.Fatal(err)

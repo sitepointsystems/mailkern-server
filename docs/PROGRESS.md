@@ -2,9 +2,18 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-28
+
+**A shared Microsoft 365 mailbox comes over once, also by another of its addresses** (this pull request, work item #2219; [MAILSERVER.md](MAILSERVER.md), "A shared mailbox by another of its addresses").
+- **Was:** an import by the main address and one by an alias brought every message twice.
+- **Now:** the second import leaves out what the first brought into the same folder, known by its Message-ID and the time it was received. It works with imports from before too.
+- **Can still come twice:** a message without a Message-ID (some drafts), one moved to another folder between the imports, and a mailbox imported both by its own sign-in and as a shared one.
+- **Not tried against Microsoft yet:** one import by each address into a throwaway mailbox on the test server, before the release.
+- **No migration, no new setting.** Only the mail server changes, and the texts of the page and the API.
+
 ## Status, 2026-12-27
 
-**A mailbox over MCP, the fourth step: to-dos and contacts** (this pull request, work item #2271; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
+**A mailbox over MCP, the fourth step: to-dos and contacts** (work item #2271; [MAILSERVER.md](MAILSERVER.md), "A mailbox over MCP").
 - **Now:** an assistant can find, read, make, change, complete and delete to-dos, with their tags, subtasks and comments; and find, read, make and change contacts.
 - **Reminders:** a to-do with a time it is due gets a reminder at that time. It is stored as an alarm in the to-do, in the form an iPhone writes itself. For a to-do due on a day, the assistant must say when to remind, or that it should not.
 - **Not tried on a real iPhone yet.** Public reports say it rings for such an alarm, and not for a deadline alone. The test is step 6 of part 9 in [TEST-SHEET.md](TEST-SHEET.md).

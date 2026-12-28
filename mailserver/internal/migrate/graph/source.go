@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate"
@@ -32,8 +33,8 @@ var wellKnown = []struct {
 	{"archive", migrate.KindArchive},
 }
 
-// messageFields are the fields a listing asks for: the id, the received time, the read state, the flag.
-const messageFields = "id,receivedDateTime,isRead,isDraft,flag"
+// messageFields are the fields a listing asks for: the id, the Message-ID, the received time, the read state, the flag.
+const messageFields = "id,internetMessageId,receivedDateTime,isRead,isDraft,flag"
 
 // Source is one Microsoft 365 mailbox (the signed-in person's own, or the shared one of Config.Mailbox), read over
 // Graph, as the engine's migrate.Source. It never changes or deletes anything at the source: Mail.Read cannot.
@@ -43,7 +44,21 @@ type Source struct {
 	archiveID string
 }
 
-var _ migrate.Source = (*Source)(nil)
+var (
+	_ migrate.Source       = (*Source)(nil)
+	_ migrate.FamilySource = (*Source)(nil)
+)
+
+// OfFamily is true for a cursor of a shared mailbox's listing: Graph's address of one has /users/{address} (or
+// /users('id')) where that of a person's own mailbox has /me.
+func (s *Source) OfFamily(cursor string) bool {
+	rest, ok := strings.CutPrefix(cursor, s.c.cfg.Graph+"/")
+	if !ok {
+		return false
+	}
+	rest = strings.ToLower(rest)
+	return strings.HasPrefix(rest, "users/") || strings.HasPrefix(rest, "users(")
+}
 
 // New is the source of the mailbox the tokens sign in to, or of the shared mailbox cfg names.
 func New(cfg Config, tokens *Tokens) (*Source, error) {
@@ -149,12 +164,14 @@ func (s *Source) mailboxFolders(ctx context.Context) ([]migrate.Folder, error) {
 }
 
 type wireMessage struct {
-	ID       string          `json:"id"`
-	Received string          `json:"receivedDateTime"`
-	IsRead   bool            `json:"isRead"`
-	IsDraft  bool            `json:"isDraft"`
-	Removed  json.RawMessage `json:"@removed"`
-	Flag     struct {
+	ID string `json:"id"`
+	// MessageID is absent from a delta link saved before the listing asked for it (#2219)
+	MessageID string          `json:"internetMessageId"`
+	Received  string          `json:"receivedDateTime"`
+	IsRead    bool            `json:"isRead"`
+	IsDraft   bool            `json:"isDraft"`
+	Removed   json.RawMessage `json:"@removed"`
+	Flag      struct {
 		Status string `json:"flagStatus"`
 	} `json:"flag"`
 }
@@ -204,7 +221,7 @@ func (s *Source) listMessages(ctx context.Context, archive bool, start, cursor s
 		if len(m.Removed) > 0 && string(m.Removed) != "null" {
 			continue
 		}
-		msg := migrate.Message{ID: m.ID, Read: m.IsRead, Draft: m.IsDraft, Flagged: m.Flag.Status == "flagged"}
+		msg := migrate.Message{ID: m.ID, MessageID: m.MessageID, Read: m.IsRead, Draft: m.IsDraft, Flagged: m.Flag.Status == "flagged"}
 		if t, err := time.Parse(time.RFC3339, m.Received); err == nil {
 			msg.Received = t.UTC()
 		}
