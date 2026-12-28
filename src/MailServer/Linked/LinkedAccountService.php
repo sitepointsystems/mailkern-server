@@ -19,6 +19,7 @@ use Mailkern\MailServer\MailboxRecord;
 use Mailkern\MailServer\MailboxRepository;
 use Mailkern\MailServer\MailDirectory;
 use Mailkern\MailServer\OutboundProbes;
+use Mailkern\MailServer\OutboundTry;
 use Mailkern\Shared\Crypto\CryptoException;
 use Mailkern\Shared\Crypto\Encryptor;
 use Mailkern\Shared\Email;
@@ -224,8 +225,12 @@ final class LinkedAccountService
         if ($here !== null) {
             return $here;
         }
-        $this->probes->admitLookup($tenant->id, $mailbox->id);
-        return $lookup->elsewhere($canonical);
+        $try = $this->probes->admitLookup($tenant->id, $mailbox->id);
+        $found = $lookup->elsewhere($canonical);
+        if ($found !== null) {
+            $try->succeeded();
+        }
+        return $found;
     }
 
     /**
@@ -294,7 +299,7 @@ final class LinkedAccountService
     private function checkIn(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $input): LinkedAccountCheckResult
     {
         $clean = $this->located($actor, $tenant, $mailbox, self::clean($input, null));
-        $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password'], here: $clean['here'], admitted: $clean['admitted']);
+        $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password'], here: $clean['here'], try: $clean['try']);
         $this->auditTest($actor, $tenant, $mailbox, $clean['address'], $clean['imap'], $clean['smtp'], $result);
         return $result;
     }
@@ -309,7 +314,7 @@ final class LinkedAccountService
         $this->refuseIfNotLinkable($found, $clean['address']);
         // The servers are looked up and asked outside the transaction: both go over the network.
         $clean = $this->located($actor, $tenant, $found, $clean);
-        $result = $this->test($actor, $tenant, $found, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password'], here: $clean['here'], admitted: $clean['admitted']);
+        $result = $this->test($actor, $tenant, $found, $clean['imap'], $clean['smtp'], $clean['username'], (string) $clean['password'], here: $clean['here'], try: $clean['try']);
         if (!$result->ok()) {
             $this->auditTest($actor, $tenant, $found, $clean['address'], $clean['imap'], $clean['smtp'], $result);
         }
@@ -382,11 +387,13 @@ final class LinkedAccountService
         if ($connection) {
             $password = $clean['password'] ?? $this->password($found)
                 ?? throw Failure::field('/password', 'required', 'This linked account keeps no password (its mailbox was deleted): give the password with the change.');
-            $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], $password, here: $clean['here'], admitted: $clean['admitted']);
+            $result = $this->test($actor, $tenant, $mailbox, $clean['imap'], $clean['smtp'], $clean['username'], $password, here: $clean['here'], try: $clean['try']);
             if (!$result->ok()) {
                 $this->auditTest($actor, $tenant, $mailbox, $found->address, $clean['imap'], $clean['smtp'], $result, $found->publicId);
             }
             $this->refuseUnlessOk($result, $clean['preset']);
+        } else {
+            $clean['try']?->succeeded(); // the lookup found the servers it has already: nothing is left to test
         }
         return $this->db->transaction(function () use ($actor, $tenant, $mailbox, $found, $version, $clean, $connection, $calendar): LinkedAccount {
             $current = $this->accounts->lock($found->id) ?? throw Failure::notFound('linked_account');
@@ -564,28 +571,30 @@ final class LinkedAccountService
      * (#1060, $actor a mailbox) is counted for the mailbox before those, presets included.
      *
      * Also for LinkedAccountOAuth (#1036), with $auth oauth and an access token as $secret. $here says that the servers
-     * are this installation's own (#1840): nobody typed them, so a failure is told as it is on any port. $admitted says
-     * that the call is counted already, with the lookup of its servers. A wrong login at this installation's own host is
-     * answered here, without the mail server (#1850, mayTry).
+     * are this installation's own (#1840): nobody typed them, so a failure is told as it is on any port. $try is
+     * the call's count when it is counted already, with the lookup of its servers. A test that both servers pass gives
+     * its count back (#2221). A wrong login at this installation's own host is answered here, without the mail server
+     * (#1850, mayTry).
      *
      * @param array{host: string, port: int} $imap
      * @param array{host: string, port: int, security: string} $smtp
      */
-    public function test(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $imap, array $smtp, string $username, #[\SensitiveParameter] string $secret, string $auth = LinkedAccount::AUTH_PASSWORD, bool $here = false, bool $admitted = false): LinkedAccountCheckResult
+    public function test(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $imap, array $smtp, string $username, #[\SensitiveParameter] string $secret, string $auth = LinkedAccount::AUTH_PASSWORD, bool $here = false, ?OutboundTry $try = null): LinkedAccountCheckResult
     {
         $check = $this->check ?? throw self::noCheck();
-        if (!$admitted) {
-            $this->probes->admit($tenant->id, [
-                ['protocol' => OutboundProbes::IMAP, 'host' => $imap['host'], 'port' => $imap['port']],
-                ['protocol' => OutboundProbes::SMTP, 'host' => $smtp['host'], 'port' => $smtp['port']],
-            ], $actor->isMailbox() ? $mailbox->id : null);
-        }
+        $try ??= $this->probes->admit($tenant->id, [
+            ['protocol' => OutboundProbes::IMAP, 'host' => $imap['host'], 'port' => $imap['port']],
+            ['protocol' => OutboundProbes::SMTP, 'host' => $smtp['host'], 'port' => $smtp['port']],
+        ], $mailbox->id, $actor->isMailbox());
         try {
             $result = $auth === LinkedAccount::AUTH_PASSWORD && !$this->mayTry($imap, $smtp, $username, $secret)
                 ? new LinkedAccountCheckResult('sign_in_refused', 'sign_in_refused')
                 : $check->check($imap, $smtp, $username, $secret, $auth);
         } catch (\RuntimeException) {
             throw Failure::unavailable('mail_server_unavailable', 'The mail server could not be asked to test the account. Try again in a minute.');
+        }
+        if ($result->ok()) {
+            $try->succeeded();
         }
         return $here ? $result : $result->told($imap['port'], $smtp['port']);
     }
@@ -617,7 +626,7 @@ final class LinkedAccountService
      * there already. A lookup on the network is counted first, as the one try that it and its test are.
      *
      * @param array{address: string, display_name: ?string, preset: ?string, username: string, password: ?string, imap: ?array{host: string, port: int}, smtp: ?array{host: string, port: int, security: string}, history_months: ?int, lookup: bool, here: bool} $clean
-     * @return array{address: string, display_name: ?string, preset: ?string, username: string, password: ?string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}, history_months: ?int, lookup: bool, here: bool, admitted: bool}
+     * @return array{address: string, display_name: ?string, preset: ?string, username: string, password: ?string, imap: array{host: string, port: int}, smtp: array{host: string, port: int, security: string}, history_months: ?int, lookup: bool, here: bool, try: ?OutboundTry}
      */
     private function located(Actor $actor, Tenant $tenant, MailboxRecord $mailbox, array $clean): array
     {
@@ -625,19 +634,20 @@ final class LinkedAccountService
             if ($clean['imap'] === null || $clean['smtp'] === null) {
                 throw new \LogicException('A linked account without servers.');
             }
-            return ['admitted' => false] + $clean;
+            return ['try' => null] + $clean;
         }
         if ($this->check === null) {
             throw self::noCheck();
         }
         $lookup = $this->lookup ?? throw self::noLookup();
         $found = $lookup->here($clean['address']);
+        $try = null;
         if ($found === null) {
-            $this->probes->admit($tenant->id, [], $actor->isMailbox() ? $mailbox->id : null);
+            $try = $this->probes->admit($tenant->id, [], $mailbox->id, $actor->isMailbox());
             $found = $lookup->elsewhere($clean['address'])
                 ?? throw Failure::field('/address', 'servers_not_found', 'No mail servers were found for ' . Email::domain($clean['address']) . '. Check the address, or choose another provider and give its servers by hand.');
         }
-        return ['imap' => $found->imap, 'smtp' => $found->smtp, 'here' => $found->here(), 'admitted' => !$found->here()] + $clean;
+        return ['imap' => $found->imap, 'smtp' => $found->smtp, 'here' => $found->here(), 'try' => $try] + $clean;
     }
 
     /**

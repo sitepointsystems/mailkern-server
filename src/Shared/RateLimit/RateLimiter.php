@@ -59,6 +59,18 @@ final class RateLimiter
     }
 
     /**
+     * Takes one hit() back, in the window that held $now (Unix seconds: the $now that hit() was given). A window that is
+     * over, or holds nothing, stays as it is: a count never goes below zero, and no key is made without an end.
+     */
+    public function giveBack(string $key, int $windowSeconds, int $now): void
+    {
+        $script = "local n = tonumber(redis.call('GET', KEYS[1])) "
+            . "if n and n > 0 then return redis.call('DECR', KEYS[1]) end "
+            . 'return 0';
+        $this->redis()->eval($script, [$this->prefix . $key . ':' . intdiv($now, $windowSeconds)], 1);
+    }
+
+    /**
      * Fixed-window count without a limit: how many times $key was counted in the window that holds $now (Unix seconds,
      * the system's by default), this time included. For a pattern that is to be seen, not refused.
      */

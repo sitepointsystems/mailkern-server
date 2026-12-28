@@ -11,7 +11,13 @@ Short and true. Updated by every pull request.
 - **Tested together for the first time:** a message goes into a real mail server, and its trace is on the tenant's page (end-to-end test 41).
 - **No migration, no new setting.** Until the mail server is updated too, the page can say that traces are late but not since when or why.
 
-**The empty Mail traces page says a new message can take up to a minute to show** (pull request 81, work item #2357).
+**Linking several accounts in a row no longer ends in "Too many tries"** (work item #2221; [MAILSERVER.md](MAILSERVER.md), "Calls that dial a typed server").
+- **Was:** every sign-in test counted, also when it worked, and the webmail tests an account twice. The fifth account in a few minutes was refused.
+- **Now:** a test that works gives its try back, and so does a lookup that finds servers. Failed ones stay limited as before: 10 an hour for a mailbox, 20 for a tenant, 100 for the installation.
+- **New ceiling:** 60 tests an hour for a mailbox, worked or not, and as many lookups.
+- **No migration, no new setting,** and no change in the webmail or the apps.
+
+**The empty Mail traces page says a new message can take up to a minute to show** (work item #2357).
 - **Was:** the page said "No messages yet" shortly after a message was delivered, which looked like a fault.
 - **Production showed none:** that message's trace came in about half a minute after the mail, as designed. No event since 2026-12-23 took longer than 35.4 seconds, and none was dropped since the last restart.
 - **Only the text changes.** What happens to a batch that keeps failing, and saying when traces are late, is the next slice (#2358).

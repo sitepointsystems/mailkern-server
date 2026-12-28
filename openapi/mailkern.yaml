@@ -2176,8 +2176,8 @@ paths:
         same mailbox brings only what is new.
 
         The check dials a server the owner typed, from this installation's address, so it is limited (#1054):
-        at most 20 checks an hour for a tenant and 100 for the installation, counted with the linked accounts'
-        tests (429 probe_limit, with Retry-After and retry_after in seconds; imap.gmail.com and the other presets'
+        at most 20 failed checks an hour for a tenant and 100 for the installation, counted with the linked accounts'
+        tests, and 60 for a mailbox with those that worked (429 probe_limit, with Retry-After and retry_after in seconds; imap.gmail.com and the other presets'
         own servers on 993 are not counted). A port other than 993 needs imap.allow_any_port true (422
         port_not_usual without it), and there every failure but address_refused is the one 422 /imap/port
         check_failed, so the check does not tell what is open. Audited: mailbox.import_check_failed names the
@@ -2895,8 +2895,8 @@ paths:
 
         Every test of a linked account (check, create, an update of its connection, check_saved) dials servers
         the owner typed, from this installation's address, so it is limited (#1054), counted with the IMAP
-        import's check: at most 20 tests an hour for a tenant and 100 for the installation (429 probe_limit, with
-        Retry-After and retry_after in seconds). A preset, or servers that are a preset's own, are not counted.
+        import's check: at most 20 failed tests an hour for a tenant and 100 for the installation, and 60 for a
+        mailbox with those that worked (429 probe_limit, with Retry-After and retry_after in seconds). A preset, or servers that are a preset's own, are not counted.
         IMAP on 993 and SMTP on 465 or 587 need nothing; another port needs allow_any_port true in that server's
         object (422 port_not_usual without it), and there every failure but address_refused is the one reason
         check_failed (a 422 under the server's port here), so a test does not tell what is open. A refused test

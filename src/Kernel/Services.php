@@ -280,8 +280,8 @@ final class Services
     private ?MicrosoftDeviceCode $microsoftDeviceCode = null;
     private ?LogoDevAccount $logoDevAccount = null;
     private ?OpenRouter $openRouter = null;
-    /** @var array{0: int, 1: int, 2: int} checks an hour a tenant, the installation (#1054) and a mailbox over JMAP (#1060) */
-    private array $outboundProbeLimits = [OutboundProbes::PER_TENANT, OutboundProbes::PER_INSTALLATION, OutboundProbes::PER_MAILBOX];
+    /** @var array{0: int, 1: int, 2: int, 3: int} checks an hour a tenant, the installation (#1054), a mailbox over JMAP (#1060) and a mailbox in all (#2221) */
+    private array $outboundProbeLimits = [OutboundProbes::PER_TENANT, OutboundProbes::PER_INSTALLATION, OutboundProbes::PER_MAILBOX, OutboundProbes::PER_MAILBOX_IN_ALL];
     /** false: not read from the settings yet. */
     private string|null|false $feedbackBaseUrl = false;
     /** false: not made from the settings yet (work item #728). */
@@ -698,10 +698,10 @@ final class Services
         return new OutboundProbes($this->rateLimiter(), ...$this->outboundProbeLimits);
     }
 
-    /** For tests: other limits a tenant, the installation and a mailbox over JMAP (checks an hour). */
-    public function useOutboundProbeLimits(int $perTenant, int $perInstallation, int $perMailbox = OutboundProbes::PER_MAILBOX): void
+    /** For tests: other limits a tenant, the installation, a mailbox over JMAP and a mailbox in all (checks an hour). */
+    public function useOutboundProbeLimits(int $perTenant, int $perInstallation, int $perMailbox = OutboundProbes::PER_MAILBOX, int $perMailboxInAll = OutboundProbes::PER_MAILBOX_IN_ALL): void
     {
-        $this->outboundProbeLimits = [$perTenant, $perInstallation, $perMailbox];
+        $this->outboundProbeLimits = [$perTenant, $perInstallation, $perMailbox, $perMailboxInAll];
         $this->api = null;
     }
 
