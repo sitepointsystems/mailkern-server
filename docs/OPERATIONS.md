@@ -13,6 +13,7 @@ Everything `mk-mail` keeps is on its volume, mounted at `/var/lib/mailkern-mail`
 | `spool/outbound/` | mailboxes' sent mail waiting while the control plane did not answer (#1553); empty once it answers | no: transient. After a crash `mk-mail` replays it at start and hands it over; `damaged/` holds entries it could not read |
 | `spool/forward/` | copies waiting to be sent to their mailboxes' outside addresses (#1718); `done/` holds an empty file for each finished one for 14 days, `damaged/` what could not be read | no: transient, and the mailbox has its own copy. After a restart `mk-mail` goes on with what waits |
 | `spool/trace/` | the mail trace's journal before it is shipped to the control plane | no: the control plane's database holds the trace, and the host backup dumps that database |
+| `spool/log/` | mk-mail's own log, the lines `docker logs` shows, kept over a redeploy (#2621) | no: it is for finding out what happened, and is removed after 14 days |
 | `acme/` | the ACME account key and the certificate | no: it holds a private key, and a lost certificate is issued again at start |
 | `backups/` | the backup files `mk-admin backup` writes (the default `-out`), and `status.json`, how the last run and the last restore check went | they are the backup |
 | `tmp/` | files being written | no |
@@ -20,6 +21,21 @@ Everything `mk-mail` keeps is on its volume, mounted at `/var/lib/mailkern-mail`
 One part of `tenants/` is not in a backup: each mailbox's `search/`, its word index, which is made again from the messages.
 
 Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB database, which the host's six-hourly backup already dumps (plan decision 12). A restore of mail needs that database restored to the same point or later, so the logins find their mailboxes. The same dump holds each mailbox's settings document (`mailbox_settings`, #2235): it needs no backup of its own, and restoring an older dump brings back the settings of that time.
+
+## mk-mail's log after a redeploy (#2621)
+
+`docker logs` shows the running container's lines only: a redeploy makes a new container, and the old one's log goes with it. So mk-mail also writes each line to files on the mail volume, `spool/log/mk-mail-<UTC day>-<number>.log`. A new file starts each day (UTC) and at 16 MiB. Files are removed after 14 days, and the oldest ones when they are together above 256 MiB.
+
+- **Reading them.** The image has no shell. Copy them out, also from a stopped container, and delete the copy afterwards:
+
+  ```bash
+  docker cp <mk-mail container>:/var/lib/mailkern-mail/spool/log ./mk-mail-log
+  grep -h '"level":"ERROR"' mk-mail-log/*.log
+  ```
+
+- **What is in them.** The same as in `docker logs`: addresses and IP addresses at logins, never a password, a subject or a mail's text. Files are readable by mk-mail's user only (0600) and are not in a backup. After a mailbox or tenant is erased, its address can still be in these files until they are 14 days old.
+- **Setting.** `MK_MAIL_LOG_DIR` names another directory, or `off` for none. `docker-compose.yml` does not pass it on, so it needs a line there; the default needs nothing.
+- **When the disk fails or is full,** mail goes on. Lines are then on standard error alone, an error line there says so, and the files are tried again every minute.
 
 ## Backups (decision D6)
 
