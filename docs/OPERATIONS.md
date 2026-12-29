@@ -853,11 +853,13 @@ mk-mail writes one JSON line on its standard error per failed login, in this fix
 
 ```
 {"time":"…","level":"INFO","msg":"smtp login failed","trace_id":"tr_…","remote_ip":"192.0.2.7","attempt":1,"mechanism":"PLAIN"}
-{"time":"…","level":"INFO","msg":"imap login failed","trace_id":"tr_…","remote_ip":"192.0.2.7","attempt":1}
+{"time":"…","level":"INFO","msg":"imap login failed","trace_id":"tr_…","remote_ip":"192.0.2.7","attempt":1,"client_name":"Example Mail","client_version":"4.2"}
 {"time":"…","level":"INFO","msg":"pop3 login failed","trace_id":"tr_…","remote_ip":"192.0.2.7","attempt":1}
 ```
 
 `smtp` is submission on 587 and 465 (port 25 takes no login). `msg`, `trace_id` and `remote_ip` always come in this order, which the tests of `internal/smtpd`, `internal/imapd` and `internal/pop3d` hold. `jmap login failed` and `dav login failed` are not matched: those go through the proxy on 443, where `remote_ip` is the proxy's.
+
+`client_name` and `client_version`, also on the `imap login` line of a login that works, say which mail program it is: the `name` and `version` it gave with the IMAP command `ID`, printable ASCII without quotes and backslashes, at most 40 characters each. Nothing else of `ID` is logged. Both are empty when the program sends no `ID`, or sends it only after the login. They are what the program claims, not a proof: never ban or allow by them.
 
 The jail reads Docker's log files of the containers, where each line is wrapped once more as JSON (its quotes then come as `\"`); the filter matches both forms.
 

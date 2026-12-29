@@ -37,6 +37,7 @@ const (
 	authTimeout  = 10 * time.Second
 	maxIDPairs   = 30
 	maxIDField   = 1024
+	maxIDLogged  = 40
 	maxEnable    = 20
 	maxStatusArg = 10
 )
@@ -88,6 +89,9 @@ type session struct {
 	// loginTries counts LOGIN and AUTHENTICATE PLAIN attempts, for the end-of-session log line: a session that ends
 	// with none means the client never tried to log in (a certificate not yet trusted, a client waiting).
 	loginTries int
+	// clientName and clientVersion are what the mail program claimed with ID, as cleanID leaves them, for the login log
+	// lines; empty without ID. A claim, not a proof: nothing may depend on them.
+	clientName, clientVersion string
 
 	accountTaken bool      // the session counts against its mailbox's MaxConnectionsPerAccount
 	tokens       float64   // the command bucket (throttle)
@@ -436,9 +440,24 @@ func (s *session) dispatch(line []byte, r *commandReader) {
 	}
 }
 
-// id answers ID (RFC 2971) with our name; what the client says about itself is read and dropped.
+// cleanID makes an ID value fit for the log: printable ASCII, at most maxIDLogged characters. Quotes and
+// backslashes go too: the ban tool's filter also matches escaped quotes, so a value must not be able to look like a
+// log field.
+func cleanID(value string) string {
+	out := make([]byte, 0, maxIDLogged)
+	for i := 0; i < len(value) && len(out) < maxIDLogged; i++ {
+		if c := value[i]; c >= ' ' && c <= '~' && c != '"' && c != '\\' {
+			out = append(out, c)
+		}
+	}
+	return string(out)
+}
+
+// id answers ID (RFC 2971) with our name. Of what the client says about itself only name and version are kept, for
+// the login log lines; the rest is read and dropped.
 func (s *session) id(tag string, p *parser) {
 	start := p.i
+	var name, version string
 	if _, isNil, err := p.nstring(); err == nil && isNil {
 		// ID NIL
 	} else {
@@ -453,12 +472,12 @@ func (s *session) id(tag string, p *parser) {
 				s.bad(tag, "ID list not understood")
 				return
 			}
+			var value string
 			field, _, err := p.nstring()
 			if err == nil {
 				err = p.sp()
 			}
 			if err == nil {
-				var value string
 				value, _, err = p.nstring()
 				if len(value) > maxIDField {
 					err = errSyntax
@@ -468,6 +487,12 @@ func (s *session) id(tag string, p *parser) {
 				s.bad(tag, "ID list not understood")
 				return
 			}
+			switch strings.ToLower(field) {
+			case "name":
+				name = cleanID(value)
+			case "version":
+				version = cleanID(value)
+			}
 		}
 		p.i++
 	}
@@ -475,6 +500,7 @@ func (s *session) id(tag string, p *parser) {
 		s.bad(tag, "ID list not understood")
 		return
 	}
+	s.clientName, s.clientVersion = name, version
 	s.untagged(`ID ("name" "Mailkern")`)
 	s.tagged(tag, "OK", "ID completed")
 }
@@ -636,7 +662,7 @@ func (s *session) login(tag, user, pass string) {
 	case err == nil:
 	case errors.Is(err, ErrBadLogin):
 		s.srv.counts.add(CountLoginFailed)
-		s.srv.log.Info("imap login failed", s.logAttrs("attempt", s.authFails+1)...)
+		s.srv.log.Info("imap login failed", s.logAttrs("attempt", s.authFails+1, "client_name", s.clientName, "client_version", s.clientVersion)...)
 		if s.hasIP {
 			s.srv.failures.fail(s.key, s.srv.now())
 		}
@@ -685,7 +711,7 @@ func (s *session) login(tag, user, pass string) {
 	s.srv.counts.add(CountLoggedIn)
 	s.account, s.handle, s.state, s.accountTaken = acc, h, stateAuth, true
 	s.register(pass)
-	s.srv.log.Info("imap login", s.logAttrs("account", acc.Address, "tenant", acc.Tenant)...)
+	s.srv.log.Info("imap login", s.logAttrs("account", acc.Address, "tenant", acc.Tenant, "client_name", s.clientName, "client_version", s.clientVersion)...)
 	s.tagged(tag, "OK", "[CAPABILITY "+s.capabilities()+"] Logged in")
 }
 
