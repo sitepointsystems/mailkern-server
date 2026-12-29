@@ -267,6 +267,38 @@ func TestCalendarInvitationsEndToEnd(t *testing.T) {
 	if len(two.events()) != 1 {
 		t.Fatalf("two@'s own meeting went with the cancellation: %v", two.events())
 	}
+
+	// A meeting two@ joined from an invitation to an old address that forwards here (#2509): the organizer's change,
+	// which does not name two@, moves it and keeps the answer; an older mail sent again changes nothing; the
+	// cancellation removes it.
+	old := func(method, line string) string {
+		obj := strings.ReplaceAll(outsideInvitation(method, method+" "+line), "outside-1@example.org", "outside-2@example.org")
+		obj = strings.Replace(obj, "mailto:two@example.com", "mailto:old@example.net", 1)
+		if line != "" {
+			obj = strings.Replace(obj, "SUMMARY:Review\r\n", "SUMMARY:Review "+line+"\r\n"+line+"\r\n", 1)
+		}
+		return obj
+	}
+	mine := "ATTENDEE;PARTSTAT=ACCEPTED:mailto:two@example.com\r\n"
+	_, joined, _ := strings.Cut(strings.Replace(old("REQUEST", ""), "METHOD:REQUEST\r\n", "", 1), "\r\n\r\n")
+	if status, _, body := two.do(http.MethodPut, two.calendar()+"joined.ics", strings.Replace(joined, "END:VEVENT", mine+"END:VEVENT", 1), "Content-Type: text/calendar; charset=utf-8"); status != 201 {
+		t.Fatalf("PUT: %d %s", status, body)
+	}
+	sendTo(t, addrs, "two@example.com", old("REQUEST", "SEQUENCE:2"), before+3)
+	if _, got := two.eventWith("outside-2@example.org", "SUMMARY:Review SEQUENCE:2"); !strings.Contains(got, mine) || !strings.Contains(got, "mailto:old@example.net") {
+		t.Fatalf("the changed meeting: %s", got)
+	}
+	sendTo(t, addrs, "two@example.com", old("REQUEST", "SEQUENCE:1"), before+4)
+	if _, got := two.eventWith("outside-2@example.org"); !strings.Contains(got, "SUMMARY:Review SEQUENCE:2") {
+		t.Fatalf("an older mail changed the meeting: %s", got)
+	}
+	cancel := strings.Replace(old("CANCEL", ""), "SEQUENCE:1\r\n", "SEQUENCE:3\r\n", 1)
+	sendTo(t, addrs, "two@example.com", cancel, before+5)
+	for deadline := time.Now().Add(10 * time.Second); len(two.events()) != 1; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the cancelled meeting is still in the calendar: %v", two.events())
+		}
+	}
 }
 
 // outsideInvitation is an iMIP mail from sender@example.org, the organizer, to two@example.com.

@@ -17,6 +17,7 @@ func FuzzDeliver(f *testing.F) {
 	f.Add(uint8(1), strings.Replace(inv, "VERSION:2.0", "VERSION:2.0\r\nMETHOD:CANCEL", 1))
 	f.Add(uint8(1), strings.Replace(strings.Replace(inv, "VERSION:2.0", "VERSION:2.0\r\nMETHOD:CANCEL", 1), "RRULE:FREQ=DAILY;COUNT=3", "RECURRENCE-ID:20261211T100000Z", 1))
 	f.Add(uint8(2), strings.Replace(event("m@example.com", "20261210T100000Z", "20261210T110000Z", "ORGANIZER:mailto:b@example.com", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:a@example.com"), "VERSION:2.0", "VERSION:2.0\r\nMETHOD:REPLY", 1))
+	f.Add(uint8(4), strings.Replace(strings.Replace(inv, "mailto:b@", "mailto:old@", 1), "VERSION:2.0", "VERSION:2.0\r\nMETHOD:REQUEST", 1))
 	ts := newTestServer(f, nil)
 	f.Fuzz(func(t *testing.T, method uint8, body string) {
 		ts.t = t
@@ -25,6 +26,7 @@ func FuzzDeliver(f *testing.F) {
 			return
 		}
 		m := &outgoing{method: []string{"REQUEST", "CANCEL", "REPLY", "REQUEST"}[method%4], to: "b@example.com", msg: msg}
+		m.byMail = method&4 != 0 || method%4 == 3 // by mail also what does not name b, and only what is not older (#2509)
 		_ = ts.srv.deliver(accB, selfAddress(accA), m, method%4 == 3)
 		for _, cal := range []string{"calendar", inboxName} {
 			for name, data := range stored(t, ts, accB, cal) {

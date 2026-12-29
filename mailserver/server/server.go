@@ -434,6 +434,8 @@ type mailSetup struct {
 	own        *ownHost             // the own listeners linked accounts on this installation use (#1875); only with the control plane
 	icons      *domainicons.Runner  // the domain icon lookups at logo.dev (#1480); only with the control plane and a store
 	client     *controlplane.Client // the control plane, for the extensions' logins and directory (#1427 S2); nil without it
+	// ownAddresses are the addresses of the mailbox a recipient delivers into, its own first (#2509)
+	ownAddresses func(recipient string) ([]string, bool)
 }
 
 // withReportsIn is the delivery's status with the reports read from it.
@@ -460,6 +462,7 @@ func mailboxes(path string, getenv func(string) string, inbound *spool.Spool, ho
 	ms.jmap = fileJMAPLogins{dir}
 	ms.dav = fileDAVLogins{dir}
 	ms.calDir = calDirectory{dir}
+	ms.ownAddresses = dir.OwnAddresses
 	ms.principals = dir
 	return ms, err
 }
@@ -488,6 +491,7 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 	ms.settings = controlPlaneSettings{client}
 	ms.dav = controlPlaneDAVLogins{client}
 	ms.calDir = calDirectory{dir}
+	ms.ownAddresses = dir.OwnAddresses
 	ms.client = client
 	ms.traceSink = client
 	ms.principals = controlplane.NewPrincipalDirectory(client)
@@ -983,7 +987,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 			cal.cal.SetMailer(calMailer{subSrv})
 			// and invitations in delivered Inbox mail go into the recipient's calendar (iMIP in)
 			if agent != nil {
-				agent.SetInvitations(calInvitations{srv: cal.cal, log: log})
+				agent.SetInvitations(calInvitations{srv: cal.cal, own: mail.ownAddresses, log: log})
 			}
 		}
 	}

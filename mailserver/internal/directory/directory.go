@@ -349,6 +349,16 @@ func (d *Directory) Resolve(recipient string) (store.Mailbox, bool) {
 	return d.accounts[a].mailbox, true
 }
 
+// OwnAddresses are the addresses of the mailbox the recipient delivers into (#2509): its one address, as the file knows
+// no aliases. ok is false for a recipient without a mailbox.
+func (d *Directory) OwnAddresses(recipient string) (own []string, ok bool) {
+	mb, ok := d.Resolve(recipient)
+	if !ok {
+		return nil, false
+	}
+	return []string{d.byMailbox[mb]}, true
+}
+
 // Authenticate checks a login: the address (any case) and its password. An unknown address costs the same
 // hash as a known one, so the answer's timing does not tell which addresses exist.
 func (d *Directory) Authenticate(address, password string) (store.Mailbox, bool) {

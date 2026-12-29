@@ -4,7 +4,14 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-29
 
-**The log says which mail program an IMAP login comes from** (this pull request, work item #2488; [OPERATIONS.md](OPERATIONS.md), "The ban tool (fail2ban)").
+**A meeting in the calendar follows its organizer, whichever address was invited** (this pull request, work item #2509; [MAILSERVER.md](MAILSERVER.md), "Changes of a meeting that is in the calendar").
+- **Was:** someone who accepted an invitation sent to an old address that forwards here, or to a list, kept the old time when the organizer moved the meeting.
+- **Now:** a change or cancellation applies when the mail proves the organizer. The person's answer and alarms stay, and nothing new appears by itself.
+- **An older mail changes nothing,** for all invitations by mail. Before, an old invitation that came late or was sent again could set a meeting back or cancel it.
+- **Not covered:** a mail that lost its proof on the way (some forwarding and lists change it), and an old invitation sent again after the whole meeting was cancelled: it is placed as a new one.
+- **No migration, no new setting.** Only the mail server changes.
+
+**The log says which mail program an IMAP login comes from** (work item #2488; [OPERATIONS.md](OPERATIONS.md), "The ban tool (fail2ban)").
 - **Was:** `imap login failed` gave the address and the attempt, not the program that tries.
 - **Now:** it and `imap login` also hold `client_name` and `client_version`, as the program gave them with the IMAP command `ID`. Nothing else of `ID` is logged.
 - **Empty** when a program sends no `ID` before it logs in. The value is a claim, not a proof.
