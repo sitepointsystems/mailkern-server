@@ -161,7 +161,7 @@ func freeBusyComp(from, to int64, periods []busyPeriod, now time.Time, extra ...
 }
 
 func vcalendar(method string, comps ...*ical.Component) *ical.Component {
-	c := &ical.Component{Name: "VCALENDAR", Props: []ical.Property{{Name: "VERSION", Value: "2.0"}, {Name: "PRODID", Value: "-//Mailkern//CalDAV//EN"}}}
+	c := &ical.Component{Name: "VCALENDAR", Props: []ical.Property{{Name: "VERSION", Value: "2.0"}, {Name: "PRODID", Value: prodID}}}
 	if method != "" {
 		c.Props = append(c.Props, ical.Property{Name: "METHOD", Value: method})
 	}
