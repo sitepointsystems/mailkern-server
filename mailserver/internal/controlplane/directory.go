@@ -169,6 +169,19 @@ func (d *Directory) ForwardOf(recipient string) (to string, own []string, ok boo
 	return m.ForwardTo, append([]string{m.MailboxAddress}, m.Aliases...), true
 }
 
+// OwnAddresses are the addresses of the mailbox the recipient delivers into (#2509), its own first, then its aliases,
+// from the same cached answer as Lookup's; also for an address that only the domain's catch-all takes. ok is false when
+// the recipient cannot be looked up now.
+func (d *Directory) OwnAddresses(recipient string) (own []string, ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), d.client.http.Timeout)
+	defer cancel()
+	m, err := d.recipient(ctx, strings.ToLower(recipient))
+	if err != nil {
+		return nil, false
+	}
+	return append([]string{m.MailboxAddress}, m.Aliases...), true
+}
+
 // SenderLists are the recipient's mailbox's and tenant's allow and block lists (M1.11 part 3), from the same cached
 // answer as Lookup's; false when the recipient cannot be looked up now, and the server then applies none.
 func (d *Directory) SenderLists(ctx context.Context, p smtpd.Path) (spam.Lists, bool) {

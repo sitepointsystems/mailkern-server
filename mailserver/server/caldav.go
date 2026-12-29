@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,14 +157,22 @@ func (m calMailer) HandITIP(from caldav.Account, sender, to string, mail []byte)
 // the Inbox whatever the outcome.
 type calInvitations struct {
 	srv *caldav.Server
+	// own gives the addresses of the mailbox a recipient delivers into, its own first; false when they cannot be told
+	// now (#2509).
+	own func(recipient string) ([]string, bool)
 	log *slog.Logger
 }
 
 func (c calInvitations) Offer(inv delivery.Invitation) {
-	out, err := c.srv.ReceiveMail(caldav.Incoming{
+	in := caldav.Incoming{
 		Recipient: caldav.Account{Address: inv.Recipient, Mailbox: inv.Mailbox},
-		Message:   inv.Message, Trust: inv.Trust,
-	})
+		Partial:   true, Message: inv.Message, Trust: inv.Trust,
+	}
+	if own, ok := c.own(inv.Recipient); ok && len(own) > 0 {
+		in.Recipient.Address, in.Recipient.Aliases = own[0], append(slices.Clone(own[1:]), inv.Recipient)
+		in.Partial = false
+	}
+	out, err := c.srv.ReceiveMail(in)
 	attrs := []any{"trace_id", inv.TraceID, "tenant", inv.Mailbox.Tenant, "mailbox", inv.Mailbox.ID}
 	if err != nil {
 		c.log.Error("a calendar invitation by mail could not be placed", append(attrs, "error", err.Error())...)

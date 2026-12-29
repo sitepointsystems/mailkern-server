@@ -685,7 +685,7 @@ func (s *Server) deliver(rcpt Account, sender string, m *outgoing, unverified bo
 	if p := comps[0].Prop("UID"); p != nil {
 		uid = p.Value
 	}
-	me := selfAddress(rcpt)
+	msg, own := m.msg, ownAddresses(rcpt)
 
 	defer s.st.lock(rcpt.Mailbox)()
 	cals, err := s.st.calendars(rcpt.Mailbox)
@@ -711,34 +711,51 @@ func (s *Server) deliver(rcpt Account, sender string, m *outgoing, unverified bo
 		if old, err = ical.Parse(raw); err != nil {
 			return err
 		}
-		info, _ := scheduling(old, rcpt)
-		want := sender
-		if m.method == "REPLY" {
-			want = me // a reply changes only the recipient's own organized copy
+		organizer := ""
+		if m.byMail {
+			organizer = organizerOf(old) // also of a copy that does not name the mailbox (#2509)
+		} else if info, err := scheduling(old, rcpt); err == nil {
+			organizer = info.organizer
 		}
-		if info.organizer != want || unverified && m.method != "REPLY" && touchesProven(old, comps) {
+		may := organizer == sender
+		if m.method == "REPLY" {
+			may = slices.Contains(own, organizer) // a reply changes only the recipient's own organized copy
+		}
+		if !may || unverified && m.method != "REPLY" && touchesProven(old, comps) {
 			return errNoAuthority
+		}
+	}
+	if m.byMail && m.method != "REPLY" {
+		take, err := mailChange(old, comps, own, m.method, unverified)
+		if err != nil {
+			return err
+		}
+		if len(take) != len(comps) {
+			comps, msg = take, withComps(msg, take)
+			if data, err = msg.Encode(); err != nil {
+				return err
+			}
 		}
 	}
 
 	switch m.method {
 	case "REQUEST":
-		invited := false
-		for _, c := range comps {
-			invited = invited || attendeeProp(c, me) != nil
-		}
-		if !invited {
+		if !m.byMail && !namesOwn(comps, own) {
 			return errNoAuthority // a request that does not name the recipient as an attendee is not an invitation
 		}
-		next, err := attendeeCopy(m.msg, old, me)
+		next, err := attendeeCopy(msg, old, own)
 		if err != nil {
 			return err
 		}
 		if unverified {
 			markUnverified(next)
 		}
-		if m.byMail && old != nil && instancesOnly(next) {
-			next = mergeInstances(old, next)
+		if m.byMail && old != nil {
+			if instancesOnly(next) {
+				next = mergeInstances(old, next)
+			} else {
+				next = keepNewer(old, next, unverified)
+			}
 		}
 		if cal == nil {
 			cal = calendarFor(cals, comps[0].Name)
@@ -940,9 +957,11 @@ func (s *Server) unlinkObject(mb store.Mailbox, cal *Calendar, idx *objectIndex,
 }
 
 // attendeeCopy is the recipient's copy of a REQUEST: the message without METHOD, with the recipient's own alarms
-// and TRANSP from the copy before, and the recipient's PARTSTAT never set by the organizer: NEEDS-ACTION when the
-// message says so or the instance is new to the recipient, else the recipient's answer before.
-func attendeeCopy(msg, old *ical.Component, me string) (*ical.Component, error) {
+// and TRANSP from the copy before (for an occurrence changed for the first time, the series'), and the recipient's
+// PARTSTAT never set by the organizer: NEEDS-ACTION when the message says so or the instance is new to the recipient,
+// else the recipient's answer before. own are the recipient's addresses. A message that names none of them (#2509)
+// leaves the recipient's own attendee line as it was; a copy without one gets none.
+func attendeeCopy(msg, old *ical.Component, own []string) (*ical.Component, error) {
 	out := cloneComp(msg)
 	props := out.Props[:0]
 	for _, p := range out.Props {
@@ -965,21 +984,26 @@ func attendeeCopy(msg, old *ical.Component, me string) (*ical.Component, error) 
 		}
 	}
 	zones := ical.NewZones(out, nil)
+	named := namesOwn(schedComps(out), own)
 	for _, c := range schedComps(out) {
 		stripOwn(c) // the server's own marks are never taken from a message
 		prev := before[key(c, zones)]
-		a := attendeeProp(c, me)
-		if a != nil {
+		if prev == nil {
+			prev = before[""]
+		}
+		for _, me := range own {
+			a := attendeeProp(c, me)
+			if a == nil {
+				continue
+			}
 			ps := "NEEDS-ACTION"
-			if partstat(a) != "NEEDS-ACTION" {
-				src := prev
-				if src == nil {
-					src = before[""]
+			if partstat(a) != "NEEDS-ACTION" && prev != nil {
+				pa := attendeeProp(prev, me)
+				if pa == nil {
+					pa = ownAttendee(prev, own) // the answer was given as another address of the mailbox
 				}
-				if src != nil {
-					if pa := attendeeProp(src, me); pa != nil {
-						ps = partstat(pa)
-					}
+				if pa != nil {
+					ps = partstat(pa)
 				}
 			}
 			setParam(a, "PARTSTAT", ps)
@@ -987,6 +1011,13 @@ func attendeeCopy(msg, old *ical.Component, me string) (*ical.Component, error) 
 		if prev == nil {
 			continue
 		}
+		if !named {
+			if pa := ownAttendee(prev, own); pa != nil {
+				c.Props = append(c.Props, cloneProp(pa))
+			}
+		}
+		// once the recipient has a copy, the alarms are the recipient's, not the organizer's
+		c.Children = slices.DeleteFunc(c.Children, func(ch *ical.Component) bool { return ch.Name == "VALARM" })
 		for _, ch := range prev.Children {
 			if ch.Name == "VALARM" {
 				c.Children = append(c.Children, cloneComp(ch))
@@ -1131,29 +1162,35 @@ func dropExdate(master *ical.Component, key string, z *ical.Zones) {
 }
 
 // cancelCopy applies a CANCEL to the recipient's copy: a cancelled master removes the whole object (nil); a
-// cancelled instance removes its override and adds an EXDATE to the master. nil also when nothing is left.
+// cancelled instance removes its override and adds an EXDATE to the master, which gets the cancellation's DTSTAMP when
+// that is later, so a message from before it does not bring the instance back (notOlder). nil also when nothing is left.
 func cancelCopy(old *ical.Component, comps []*ical.Component) *ical.Component {
 	out := cloneComp(old)
+	z := ical.NewZones(out, nil)
 	for _, c := range comps {
-		key := ridKey(c)
-		if key == "" {
+		rid := c.Prop("RECURRENCE-ID")
+		if rid == nil {
 			return nil
 		}
+		key := instanceKey(rid, z)
 		var master *ical.Component
 		kids := out.Children[:0]
 		for _, ch := range out.Children {
-			if instanceComp(ch.Name) && ridKey(ch) == key {
-				continue
-			}
-			if instanceComp(ch.Name) && ch.Prop("RECURRENCE-ID") == nil {
-				master = ch
+			if instanceComp(ch.Name) {
+				if have := ch.Prop("RECURRENCE-ID"); have == nil {
+					master = ch
+				} else if instanceKey(have, z) == key {
+					continue
+				}
 			}
 			kids = append(kids, ch)
 		}
 		out.Children = kids
 		if master != nil && (master.Prop("RRULE") != nil || master.Prop("RDATE") != nil) {
-			rid := c.Prop("RECURRENCE-ID")
 			master.Props = append(master.Props, ical.Property{Name: "EXDATE", Params: withoutParams(rid, "RANGE"), Value: rid.Value})
+			if stamp := c.Prop("DTSTAMP"); stamp != nil && revisionOf(c).stamp > revisionOf(master).stamp {
+				setProp(master, "DTSTAMP", stamp.Value)
+			}
 		}
 	}
 	if len(schedComps(out)) == 0 {
