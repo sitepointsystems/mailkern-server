@@ -4,7 +4,12 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-29
 
-**Meeting messages name Mailkern as the program that made them** (this pull request, work item #2569; [MAILSERVER.md](MAILSERVER.md), "iMIP, RFC 6047").
+**The mail server's log survives a redeploy** (this pull request, work item #2621; [OPERATIONS.md](OPERATIONS.md), "mk-mail's log after a redeploy").
+- **Was:** the log went with the container, so after a redeploy nobody could see what happened before it.
+- **Now:** the same lines are also in files on the mail volume, for 14 days and at most 256 MiB.
+- **No migration.** One new setting, `MK_MAIL_LOG_DIR`, with a default. Only the mail server changes.
+
+**Meeting messages name Mailkern as the program that made them** (work item #2569; [MAILSERVER.md](MAILSERVER.md), "iMIP, RFC 6047").
 - **Was:** an answer to an invitation repeated the PRODID of the organizer's calendar, such as Google's.
 - **Now:** invitations, cancellations and answers carry Mailkern's own.
 - **Not proven to be why Google Calendar did not show an answer.** That cause is still being looked for.

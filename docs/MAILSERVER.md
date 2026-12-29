@@ -217,7 +217,7 @@ The risk, stated: while the control plane is down, a password change or a delete
       imports/<key>.log                     an import's ledger (M8.5): what came over from one source account
       search/                               the word index, made from the messages (docs/SEARCH-INDEX.md, 4.1)
     quarantine/<blob-id>.eml + quarantine.log
-  spool/inbound/   spool/outbound/   spool/forward/   spool/trace/
+  spool/inbound/   spool/outbound/   spool/forward/   spool/trace/   spool/log/
   tmp/                                      on the same file system, so rename is atomic
 ```
 

@@ -81,6 +81,9 @@
 //	MK_MAIL_SCAN_MAX_BYTES                 the largest message scanned, default 25 MiB (the message size limit), at
 //	                                       most 50 MiB
 //	MK_MAIL_SCAN_CONCURRENCY               scans at once, default 4, at most 32
+//	MK_MAIL_LOG_DIR                        the log's files (package logfile), default <store>/spool/log: the lines of
+//	                                       standard error, kept over a redeploy for 14 days and at most 256 MiB;
+//	                                       "off" keeps none. A directory that cannot be used does not stop the daemon
 //	MK_MAIL_TRACE_DIR                      the mail trace's journal, default /var/lib/mailkern-mail/spool/trace;
 //	                                       "off" records no trace. A directory that cannot be used does not
 //	                                       stop the daemon: it runs without a trace and /healthz says so.
@@ -180,6 +183,7 @@ import (
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/imapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/jmapd"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/linked"
+	"github.com/sitepointsystems/mailkern-server/mailserver/internal/logfile"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/migrate/imap"
 	"github.com/sitepointsystems/mailkern-server/mailserver/internal/pop3d"
@@ -213,6 +217,7 @@ const (
 	envSpoolMaxFiles    = "MK_MAIL_SPOOL_MAX_FILES"
 	envSpoolAgeAlarm    = "MK_MAIL_SPOOL_AGE_ALARM"
 	envTraceDir         = "MK_MAIL_TRACE_DIR"
+	envLogDir           = "MK_MAIL_LOG_DIR"
 	envMailboxes        = "MK_MAIL_MAILBOXES"
 	envStoreDir         = "MK_MAIL_STORE_DIR"
 	envControlPlane     = "MK_MAIL_CONTROL_PLANE_URL"
@@ -277,6 +282,41 @@ func searchIndexer(getenv func(string) string, st *store.Store, log *slog.Logger
 		return nil, fmt.Errorf("%s: %w", envSearchMemory, err)
 	}
 	return ix, nil
+}
+
+// openLog makes the daemon's log: JSON lines on standard error, and the same lines in files on the mail volume, which
+// a redeploy leaves alone (package logfile, #2621). A path in the setting that is not valid is an error; a directory
+// that cannot be used is not: the log is then on standard error alone, and says so.
+func openLog(getenv func(string) string, stderr io.Writer) (*slog.Logger, func(), error) {
+	plain := slog.New(slog.NewJSONHandler(stderr, nil))
+	dir := setting("", getenv(envLogDir), filepath.Join(setting("", getenv(envStoreDir), store.DefaultRoot), "spool", "log"))
+	if dir == off {
+		return plain, func() {}, nil
+	}
+	cfg := logfile.DefaultConfig(dir)
+	if err := cfg.Validate(); err != nil && getenv(envLogDir) != "" {
+		return plain, nil, fmt.Errorf("%s: %w", envLogDir, err)
+	}
+	cfg.Failed = func(err error) {
+		plain.Error("the log file cannot be written; it is tried again every minute", "dir", dir, "error", err.Error())
+	}
+	files, err := logfile.Open(cfg)
+	if err != nil {
+		plain.Error("the log directory is unavailable; the log is on standard error alone", "dir", dir, "error", err.Error())
+		return plain, func() {}, nil
+	}
+	return slog.New(slog.NewJSONHandler(logTo{stderr, files}, nil)), func() { _ = files.Close() }, nil
+}
+
+// logTo writes a line to standard error and to the files; what standard error answers does not keep it from them.
+type logTo struct {
+	stderr io.Writer
+	files  *logfile.Writer
+}
+
+func (l logTo) Write(p []byte) (int, error) {
+	_, _ = l.files.Write(p)
+	return l.stderr.Write(p)
 }
 
 // openTrace opens the trace journal (M1.12). A path that is not valid stops the daemon; a directory that cannot
@@ -598,7 +638,12 @@ func deliverTo(dir delivery.Directory, quotas store.QuotaSource, logins imapd.Au
 }
 
 func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(string) string, stderr io.Writer, ready chan<- listening, exts []ext.Extension) int {
-	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	log, closeLog, err := openLog(getenv, stderr)
+	if err != nil {
+		log.Error("the log directory is not valid", "error", err.Error())
+		return 1
+	}
+	defer closeLog()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	knowProtocols(exts)
