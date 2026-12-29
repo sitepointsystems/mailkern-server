@@ -353,6 +353,8 @@ type outgoing struct {
 	// byMail is a message that came by mail: a REQUEST for single instances is then a change of those only
 	// (RFC 5546 section 3.2.2). This server's own names every instance that is the attendee's.
 	byMail bool
+	// noPlace is a message by mail that may not put in a meeting when it does not name the recipient (#2510).
+	noPlace bool
 	// status is the SCHEDULE-STATUS the delivery gave.
 	status string
 }
@@ -726,7 +728,7 @@ func (s *Server) deliver(rcpt Account, sender string, m *outgoing, unverified bo
 		}
 	}
 	if m.byMail && m.method != "REPLY" {
-		take, err := mailChange(old, comps, own, m.method, unverified)
+		take, err := mailChange(old, comps, own, m, unverified)
 		if err != nil {
 			return err
 		}
@@ -959,8 +961,9 @@ func (s *Server) unlinkObject(mb store.Mailbox, cal *Calendar, idx *objectIndex,
 // attendeeCopy is the recipient's copy of a REQUEST: the message without METHOD, with the recipient's own alarms
 // and TRANSP from the copy before (for an occurrence changed for the first time, the series'), and the recipient's
 // PARTSTAT never set by the organizer: NEEDS-ACTION when the message says so or the instance is new to the recipient,
-// else the recipient's answer before. own are the recipient's addresses. A message that names none of them (#2509)
-// leaves the recipient's own attendee line as it was; a copy without one gets none.
+// else the recipient's answer before. own are the recipient's addresses, the account's own first. A message
+// that names none of them leaves the recipient's own attendee line as it was, and a copy without one gets none (#2509);
+// a new copy gets one that waits for an answer (#2510).
 func attendeeCopy(msg, old *ical.Component, own []string) (*ical.Component, error) {
 	out := cloneComp(msg)
 	props := out.Props[:0]
@@ -1007,6 +1010,10 @@ func attendeeCopy(msg, old *ical.Component, own []string) (*ical.Component, erro
 				}
 			}
 			setParam(a, "PARTSTAT", ps)
+		}
+		if old == nil && !named {
+			c.Props = append(c.Props, ical.Property{Name: "ATTENDEE", Value: "mailto:" + own[0], Params: []ical.Param{
+				{Name: "PARTSTAT", Values: []string{"NEEDS-ACTION"}}, {Name: "RSVP", Values: []string{"TRUE"}}}})
 		}
 		if prev == nil {
 			continue

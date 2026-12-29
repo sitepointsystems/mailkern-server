@@ -17,7 +17,10 @@ import (
 //
 //   - A message that names no address of the mailbox, such as one forwarded from an old address or sent to a list,
 //     changes or cancels a copy of the same organizer, and only when the mail proves that organizer: the From, the UID
-//     and the ORGANIZER can all be faked (SIGN-5). It never puts in a meeting or an occurrence that is not there.
+//     and the ORGANIZER can all be faked (SIGN-5). It never adds to a copy an occurrence that is not there.
+//   - An invitation that names no address of the mailbox and is not in the calendar is placed, waiting for an answer,
+//     when it is proven and not list mail (#2510): one mail to a list would else reach the calendar of every member. A
+//     list that does not say it is one gets through, so that only decides whether an event may wait for an answer.
 //   - A message older than the copy changes nothing: mail keeps its proof when someone sends it on unchanged, so an
 //     old invitation could otherwise set a meeting back or cancel it.
 
@@ -117,12 +120,15 @@ func partsOf(cal *ical.Component) copyParts {
 // mailChange is what of a REQUEST or CANCEL by mail, comps, is applied to the recipient's copy old (nil for none):
 // errNoAuthority when it may not touch the calendar, errOlder when all of it is older than the copy. unverified is a
 // message that does not prove its organizer.
-func mailChange(old *ical.Component, comps []*ical.Component, own []string, method string, unverified bool) ([]*ical.Component, error) {
+func mailChange(old *ical.Component, comps []*ical.Component, own []string, m *outgoing, unverified bool) ([]*ical.Component, error) {
 	if !namesOwn(comps, own) {
-		if old == nil || unverified {
+		if unverified || old == nil && (m.method != "REQUEST" || m.noPlace) {
 			return nil, errNoAuthority
 		}
-		if method == "CANCEL" {
+		if old == nil {
+			return comps, nil
+		}
+		if m.method == "CANCEL" {
 			// without STATUS:CANCELLED it takes the attendees it names off the meeting (RFC 5546 section 3.2.5), and the
 			// recipient is not one of them
 			if slices.ContainsFunc(comps, func(c *ical.Component) bool { return !strings.EqualFold(propValue(c, "STATUS"), "CANCELLED") }) {

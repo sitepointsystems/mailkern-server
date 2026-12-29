@@ -48,6 +48,9 @@ type Message struct {
 	Calendar *ical.Component
 	// From is the address of the mail's one From field, lower case; empty when there is not exactly one.
 	From string
+	// List says that the mail calls itself list mail: a List-Id or List-Post field, or Precedence: list. A mail
+	// without them can still come from a list.
+	List bool
 	// Size is the decoded object's size.
 	Size int
 }
@@ -86,6 +89,9 @@ func Read(r io.ReaderAt, size int64) (*Message, error) {
 		m, err := readPart(r, pt)
 		if err == nil {
 			m.From = fromAddress(msg)
+			if m.List, err = listMail(r, msg); err != nil {
+				return nil, err
+			}
 			return m, nil
 		}
 		if errors.Is(first, ErrNone) && !errors.Is(err, ErrNone) {
@@ -174,6 +180,30 @@ func fromAddress(msg *mimeparse.Message) string {
 		return ""
 	}
 	return strings.ToLower(a)
+}
+
+// maxPrecedence is how much of a Precedence field is read.
+const maxPrecedence = 1 << 10
+
+// listMail reports whether the message's own header says it is list mail (RFC 2919, RFC 2369 and the older
+// Precedence: list).
+func listMail(r io.ReaderAt, msg *mimeparse.Message) (bool, error) {
+	for _, f := range msg.Fields {
+		switch {
+		case strings.EqualFold(f.Name, "List-Id"), strings.EqualFold(f.Name, "List-Post"):
+			return true, nil
+		case strings.EqualFold(f.Name, "Precedence"):
+			raw, err := io.ReadAll(io.NewSectionReader(r, f.Range.Start, min(f.Range.End-f.Range.Start, maxPrecedence)))
+			if err != nil {
+				return false, err
+			}
+			_, value, _ := strings.Cut(string(raw), ":")
+			if w := strings.Fields(value); len(w) > 0 && strings.EqualFold(w[0], "list") {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // Trust is what the receiving checks said about the mail's author (its From address).

@@ -279,7 +279,7 @@ func internalAPI(held http.Handler, l *calDAVListener, st *store.Store, icons *d
 		tenantUsed = st
 	}
 	mux.Handle(usage.TenantPath, usage.TenantHandler(tenantUsed, token, log)) // a tenant's total, for its cap (#1550)
-	var rm domainicons.Remover // a nil *Runner would be a non-nil interface
+	var rm domainicons.Remover                                                // a nil *Runner would be a non-nil interface
 	if icons != nil {
 		rm = icons
 	}
