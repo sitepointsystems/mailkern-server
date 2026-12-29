@@ -120,6 +120,37 @@ func TestInvitationsGoOutByMail(t *testing.T) {
 	mustContain(t, unfold(m3), "ATTENDEE;SCHEDULE-STATUS=5.1:mailto:y@elsewhere.example")
 }
 
+// Every message sent by mail names this server as the product that made it, not the program that made the event or
+// the organizer's calendar (#2569).
+func TestMessagesByMailHaveOurProdID(t *testing.T) {
+	ts, mailer := newMailServer(t)
+	check := func(n int, method string) {
+		t.Helper()
+		if len(mailer.got) != n {
+			t.Fatalf("%s: %d mails, want %d", method, len(mailer.got), n)
+		}
+		m := mailer.read(t, n-1)
+		p := m.Calendar.PropsNamed("PRODID")
+		if m.Method != method || len(p) != 1 || p[0].Value != "-//Mailkern//CalDAV//EN" {
+			t.Fatalf("%s: method %s, PRODID %+v", method, m.Method, p)
+		}
+	}
+
+	expect(t, ts.put(defCal+"p1.ics", meeting("p1", "20261210T100000Z", "20261210T110000Z", "ATTENDEE:mailto:x@elsewhere.example", "ATTENDEE:mailto:b@example.com")), http.StatusCreated)
+	check(1, imip.MethodRequest)
+	_, own := only(t, stored(t, ts, accA, "calendar"))
+	mustContain(t, own, "PRODID:-//Example//Test//EN") // the organizer's own event keeps its program's
+	expect(t, ts.put(defCal+"p1.ics", dropLine(unfold(own), "x@elsewhere.example")), http.StatusNoContent)
+	check(2, imip.MethodCancel)
+
+	if got := receive(t, ts, accB, "org@elsewhere.example", outside("REQUEST", "p2"), imip.TrustPass); got != Applied {
+		t.Fatalf("outcome %s", got)
+	}
+	name, copyB := only(t, filter(stored(t, ts, accB, "calendar"), "UID:p2"))
+	expect(t, ts.put("/dav/calendars/"+accB.Mailbox.ID+"/calendar/"+name, strings.Replace(unfold(copyB), "PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED", 1), "user: b"), http.StatusNoContent)
+	check(3, imip.MethodReply)
+}
+
 func filter(m map[string]string, part string) map[string]string {
 	out := map[string]string{}
 	for k, v := range m {

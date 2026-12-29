@@ -4,7 +4,13 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-29
 
-**A forwarded invitation is in the calendar, waiting for an answer** (this pull request, work item #2510; [MAILSERVER.md](MAILSERVER.md), "An invitation that names another address").
+**Meeting messages name Mailkern as the program that made them** (this pull request, work item #2569; [MAILSERVER.md](MAILSERVER.md), "iMIP, RFC 6047").
+- **Was:** an answer to an invitation repeated the PRODID of the organizer's calendar, such as Google's.
+- **Now:** invitations, cancellations and answers carry Mailkern's own.
+- **Not proven to be why Google Calendar did not show an answer.** That cause is still being looked for.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A forwarded invitation is in the calendar, waiting for an answer** (work item #2510; [MAILSERVER.md](MAILSERVER.md), "An invitation that names another address").
 - **Was:** an invitation sent to an old address that forwards here was only in the mail until the person accepted it.
 - **Now:** it is placed in the default calendar when the mail proves the organizer. Nothing is sent before the person answers.
 - **From a list it stays in the mail,** as one mail would else reach the calendar of every member. A list that does not say it is one gets through.

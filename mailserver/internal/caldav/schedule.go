@@ -359,12 +359,16 @@ type outgoing struct {
 	status string
 }
 
+// prodID is the PRODID of the objects this server makes, its iTIP messages among them.
+const prodID = "-//Mailkern//CalDAV//EN"
+
 // message is an iTIP object (RFC 5546): the VCALENDAR's own properties with METHOD, the object's time zones and
-// the components given.
+// the components given. PRODID is this server's, not that of the program that made cal: it names the product that
+// made the object (RFC 5545 section 3.7.3), and a reply is not made by the organizer's.
 func message(cal *ical.Component, method string, comps []*ical.Component) *ical.Component {
-	out := &ical.Component{Name: "VCALENDAR"}
+	out := &ical.Component{Name: "VCALENDAR", Props: []ical.Property{{Name: "PRODID", Value: prodID}}}
 	for _, p := range cal.Props {
-		if p.Name != "METHOD" {
+		if p.Name != "METHOD" && p.Name != "PRODID" {
 			out.Props = append(out.Props, p)
 		}
 	}
