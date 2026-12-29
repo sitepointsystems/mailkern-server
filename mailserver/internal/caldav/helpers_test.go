@@ -174,4 +174,4 @@ func accountDir(t testing.TB, ts *testServer, acc Account) string {
 	return dir
 }
 
-const propfindAll =`<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>`
+const propfindAll = `<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>`

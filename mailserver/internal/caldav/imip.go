@@ -29,6 +29,8 @@ import (
 //     one a proven organizer made, and a proven update removes the mark;
 //   - a proven change or cancellation applies to a copy of the same organizer whichever address it was sent to, and
 //     one older than the copy changes nothing (imipchange.go, #2509);
+//   - an invitation that names another address than the mailbox's is placed only when it is proven and the mail does
+//     not say it is list mail (#2510);
 //   - a reply changes only the answer of the attendee who is the mail's From, and only on the recipient's own
 //     event; a reply whose From domain failed DMARC is not applied;
 //   - the limits: 1 MiB an object (CalDAV's resource size), the attendees of a scheduling object, 500 components,
@@ -148,7 +150,9 @@ func (s *Server) ReceiveMail(in Incoming) (Outcome, error) {
 		return Ignored, nil
 	}
 
-	err := s.deliver(rcpt, sender, &outgoing{method: m.Method, to: own[0], msg: m.Calendar, byMail: true}, unverified)
+	// one that is placed without naming the mailbox gets the person's attendee line, which must fit too
+	noPlace := m.List || attendeeCount(m.Calendar) >= s.cfg.MaxAttendees
+	err := s.deliver(rcpt, sender, &outgoing{method: m.Method, to: own[0], msg: m.Calendar, byMail: true, noPlace: noPlace}, unverified)
 	switch {
 	case errors.Is(err, errOlder):
 		s.log.Info("caldav: a scheduling message by mail is older than the calendar's copy", "tenant", rcpt.Mailbox.Tenant, "mailbox", rcpt.Mailbox.ID, "method", m.Method)

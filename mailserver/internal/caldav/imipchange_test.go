@@ -282,14 +282,9 @@ func TestAnUnprovenSequenceHoldsNothingBack(t *testing.T) {
 	send(t, ts, accB, outside("REQUEST", "a4", "SEQUENCE:1"), imip.TrustNone, Ignored)
 }
 
-// A change of a meeting that is not in the calendar puts nothing there.
-func TestAChangeOfAMeetingNotInTheCalendar(t *testing.T) {
+// A cancellation of a meeting that is not in the calendar puts nothing there.
+func TestACancellationOfAMeetingNotInTheCalendar(t *testing.T) {
 	ts, _ := newMailServer(t)
-	for _, obj := range []string{
-		toOld(outside("REQUEST", "x1", "SEQUENCE:1")), toOld(oneInstance("REQUEST", "x1", rid21, "SEQUENCE:1")),
-		toOld(outside("CANCEL", "x1", "SEQUENCE:1", "STATUS:CANCELLED")),
-	} {
-		send(t, ts, accB, obj, imip.TrustPass, Refused)
-	}
+	send(t, ts, accB, toOld(outside("CANCEL", "x1", "SEQUENCE:1", "STATUS:CANCELLED")), imip.TrustPass, Refused)
 	gone(t, ts, accB)
 }

@@ -119,6 +119,31 @@ func TestReadFromNeedsOneAddress(t *testing.T) {
 	}
 }
 
+func TestReadKnowsListMail(t *testing.T) {
+	for header, want := range map[string]bool{
+		"":                                            false,
+		"List-Id: <team.example.net>\n":               true,
+		"list-post: <mailto:t@example.net>\n":         true,
+		"Precedence: list\n":                          true,
+		"precedence:\n LIST (a list)\n":               true,
+		"Precedence: bulk\nPrecedence: list\n":        true,
+		"Precedence: bulk\n":                          false,
+		"Precedence:\n":                               false,
+		"List-Unsubscribe: <https://example.net/u>\n": false, // newsletters and calendar services have it too
+		"X-List-Id: <team.example.net>\n":             false,
+	} {
+		m, err := read(t, crlf(header)+mail("org@example.org", "", object("REQUEST")))
+		if err != nil || m.List != want {
+			t.Errorf("%q: %+v %v", header, m, err)
+		}
+	}
+	// a field of a part is not the message's
+	part := strings.Replace(mail("org@example.org", "", object("REQUEST")), "Content-Type: text/calendar", "List-Id: <x.example.net>\r\nContent-Type: text/calendar", 1)
+	if m, err := read(t, part); err != nil || m.List {
+		t.Fatalf("%+v %v", m, err)
+	}
+}
+
 func TestJudge(t *testing.T) {
 	pass := []DMARC{{Domain: "example.org", Result: "pass"}}
 	cases := []struct {

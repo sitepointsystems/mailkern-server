@@ -393,7 +393,7 @@ func (knownExt) Manifest() ext.Manifest {
 	return ext.Manifest{Name: "known", Version: "1.0.0", API: ext.API, Protocols: []ext.Protocol{{Name: "knownproto", Label: "Known"}}}
 }
 func (knownExt) Start(context.Context, ext.Host) error { return errors.New("it never starts") }
-func (knownExt) Stop(context.Context) error             { return nil }
+func (knownExt) Stop(context.Context) error            { return nil }
 
 // A setting the core kept for an extension before it was one, claimed through ext.Legacy, is the extension's key, so
 // what devices set up before keep (section 6 of the plan). A claim of one of the core's own settings is refused with

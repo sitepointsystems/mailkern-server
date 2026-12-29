@@ -400,7 +400,9 @@ func (h *extHost) Calendars() (ext.Calendars, error) { return exthost.Calendars(
 
 func (h *extHost) Contacts() (ext.Contacts, error) { return exthost.Contacts(h.p.cards) }
 
-func (h *extHost) Vacation(mb ext.Mailbox) (ext.Vacation, error) { return exthost.Vacation(h.p.store, mb) }
+func (h *extHost) Vacation(mb ext.Mailbox) (ext.Vacation, error) {
+	return exthost.Vacation(h.p.store, mb)
+}
 
 func (h *extHost) OnChange(f func(ext.Mailbox)) error {
 	switch {

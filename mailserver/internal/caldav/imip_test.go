@@ -267,12 +267,12 @@ func TestReceiveMailLimits(t *testing.T) {
 	if got := receive(t, ts, accB, "org@elsewhere.example", outside("REQUEST", "l1", many...), imip.TrustPass); got != Refused {
 		t.Fatalf("too many attendees: %s", got)
 	}
-	// The recipient's own event coming back, and a request not naming the recipient.
+	// The recipient's own event coming back, and a request that does not name the recipient and is not proven.
 	own := strings.Replace(meeting("l2", "20261210T100000Z", "20261210T110000Z", "ATTENDEE:mailto:x@elsewhere.example"), "VERSION:2.0", "VERSION:2.0\r\nMETHOD:REQUEST", 1)
 	if got := receive(t, ts, accA, "a@example.com", own, imip.TrustPass); got != Ignored {
 		t.Fatalf("own event: %s", got)
 	}
-	if got := receive(t, ts, accD, "org@elsewhere.example", outside("REQUEST", "l3"), imip.TrustPass); got != Refused {
+	if got := receive(t, ts, accD, "org@elsewhere.example", outside("REQUEST", "l3"), imip.TrustNone); got != Refused {
 		t.Fatalf("not invited: %s", got)
 	}
 	if n := len(stored(t, ts, accB, "calendar")) + len(stored(t, ts, accD, "calendar")); n != 0 {

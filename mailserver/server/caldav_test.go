@@ -299,6 +299,21 @@ func TestCalendarInvitationsEndToEnd(t *testing.T) {
 			t.Fatalf("the cancelled meeting is still in the calendar: %v", two.events())
 		}
 	}
+
+	// An invitation to the old address that is not in the calendar yet (#2510): from a list it stays in the mail, else
+	// it is placed, waiting for two@'s answer.
+	list := "List-Id: <team.example.org>\r\n" + strings.ReplaceAll(old("REQUEST", ""), "outside-2@example.org", "outside-3@example.org")
+	sendTo(t, addrs, "two@example.com", list, before+6)
+	sendTo(t, addrs, "two@example.com", strings.ReplaceAll(old("REQUEST", ""), "outside-2@example.org", "outside-4@example.org"), before+7)
+	_, placed := two.eventWith("outside-4@example.org")
+	if !strings.Contains(attendee(placed, "two@example.com"), "PARTSTAT=NEEDS-ACTION") || strings.Contains(placed, "X-MAILKERN-UNVERIFIED") {
+		t.Fatalf("the forwarded invitation: %s", placed)
+	}
+	for _, data := range two.events() {
+		if strings.Contains(data, "UID:outside-3@example.org\r\n") {
+			t.Fatalf("list mail was placed: %s", data)
+		}
+	}
 }
 
 // outsideInvitation is an iMIP mail from sender@example.org, the organizer, to two@example.com.
