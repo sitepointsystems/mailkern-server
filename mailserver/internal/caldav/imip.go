@@ -2,6 +2,7 @@ package caldav
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/sitepointsystems/mailkern-server/mailserver/ical"
@@ -26,6 +27,10 @@ import (
 //     is still placed, but marked: X-MAILKERN-UNVERIFIED on each component and a first line in its description
 //     that says the organizer could not be verified; such mail can change or cancel only a copy so marked, never
 //     one a proven organizer made, and a proven update removes the mark;
+//   - a proven change or cancellation applies to a copy of the same organizer whichever address it was sent to, and
+//     one older than the copy changes nothing (imipchange.go, #2509);
+//   - an invitation that names another address than the mailbox's is placed only when it is proven and the mail does
+//     not say it is list mail (#2510);
 //   - a reply changes only the answer of the attendee who is the mail's From, and only on the recipient's own
 //     event; a reply whose From domain failed DMARC is not applied;
 //   - the limits: 1 MiB an object (CalDAV's resource size), the attendees of a scheduling object, 500 components,
@@ -54,10 +59,14 @@ func (s *Server) handToMailer(from Account, m *outgoing) error {
 
 // Incoming is an iTIP object that came by mail to one mailbox of this server.
 type Incoming struct {
-	// Recipient is the mailbox the mail was stored into, with the address it came to (the envelope recipient).
+	// Recipient is the mailbox the mail was stored into, with its own address and, as Aliases, its other addresses and
+	// the one the mail came to (the envelope recipient, which can be one only the domain's catch-all takes).
 	Recipient Account
-	Message   *imip.Message
-	Trust     imip.Trust
+	// Partial says that the mailbox's addresses could not be looked up: Recipient has only the envelope recipient. A
+	// request or cancellation that does not name that one is then refused: it may name another address of the mailbox.
+	Partial bool
+	Message *imip.Message
+	Trust   imip.Trust
 }
 
 // Outcome is what ReceiveMail did with an incoming message.
@@ -68,7 +77,7 @@ const (
 	Applied Outcome = "applied"
 	// AppliedUnverified: a new or updated copy marked as from an organizer not verified.
 	AppliedUnverified Outcome = "unverified"
-	// Ignored: nothing to do, such as a message about the recipient's own event coming back.
+	// Ignored: nothing to do, such as a message about the recipient's own event coming back, or one older than the copy.
 	Ignored Outcome = "ignored"
 	// Refused: not taken (beyond a limit, not proven, not about a copy its sender may change); the mail stays.
 	Refused Outcome = "refused"
@@ -89,7 +98,7 @@ func (s *Server) ReceiveMail(in Incoming) (Outcome, error) {
 	if m == nil || m.Calendar == nil || !rcpt.Mailbox.Valid() {
 		return Ignored, nil
 	}
-	me := selfAddress(rcpt)
+	own := ownAddresses(rcpt)
 	comps := schedComps(m.Calendar)
 	if len(comps) == 0 || len(comps) > imip.MaxComponents || m.Size > s.cfg.MaxResourceSize || attendeeCount(m.Calendar) > s.cfg.MaxAttendees {
 		return s.refuse(rcpt, m, "beyond a limit")
@@ -111,13 +120,16 @@ func (s *Server) ReceiveMail(in Incoming) (Outcome, error) {
 	unverified := false
 	switch m.Method {
 	case imip.MethodRequest, imip.MethodCancel:
-		if organizer == me {
+		if slices.Contains(own, organizer) {
 			return Ignored, nil // the recipient's own event, such as a copy sent back
+		}
+		if in.Partial && !namesOwn(comps, own) {
+			return s.refuse(rcpt, m, "the mailbox's addresses are not known now")
 		}
 		sender = organizer
 		unverified = m.From != organizer || in.Trust != imip.TrustPass
 	case imip.MethodReply:
-		if organizer != me {
+		if !slices.Contains(own, organizer) {
 			return s.refuse(rcpt, m, "a reply about someone else's event")
 		}
 		for _, c := range comps {
@@ -138,8 +150,13 @@ func (s *Server) ReceiveMail(in Incoming) (Outcome, error) {
 		return Ignored, nil
 	}
 
-	err := s.deliver(rcpt, sender, &outgoing{method: m.Method, to: me, msg: m.Calendar, byMail: true}, unverified)
+	// one that is placed without naming the mailbox gets the person's attendee line, which must fit too
+	noPlace := m.List || attendeeCount(m.Calendar) >= s.cfg.MaxAttendees
+	err := s.deliver(rcpt, sender, &outgoing{method: m.Method, to: own[0], msg: m.Calendar, byMail: true, noPlace: noPlace}, unverified)
 	switch {
+	case errors.Is(err, errOlder):
+		s.log.Info("caldav: a scheduling message by mail is older than the calendar's copy", "tenant", rcpt.Mailbox.Tenant, "mailbox", rcpt.Mailbox.ID, "method", m.Method)
+		return Ignored, nil
 	case errors.Is(err, errNoAuthority):
 		return s.refuse(rcpt, m, "not about a copy its sender may change")
 	case errors.Is(err, errFull):

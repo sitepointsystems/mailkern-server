@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Mailkern\Tests\MailserverE2e;
 
+use Mailkern\Tenancy\Actor;
 use Mailkern\Tests\Support\JmapClient;
+use Mailkern\Tests\Support\SmtpClient;
 
 /**
  * Calendar invitations through the mk-mail image with the control plane's logins (M7.5c, work item #657): CalDAV
@@ -54,6 +56,68 @@ final class CalendarInvitationTest extends MailserverLiveCase
             $own = $this->eventIn($orgDav, $org['store'], $uid);
             return $own !== null && str_contains(self::attendee($own['data'], $inv['address']), 'PARTSTAT=ACCEPTED');
         }, "the answer in the organizer's copy");
+    }
+
+    /**
+     * 42. A meeting joined from an invitation to an old address follows its organizer (#2509): a change that arrives at
+     * an alias of the mailbox and names neither moves it and keeps the answer, an older one sent again changes nothing,
+     * a cancellation from someone who does not prove the organizer neither, and the organizer's own removes it.
+     */
+    public function testAMeetingInTheCalendarFollowsItsOrganizerWhicheverAddressWasInvited(): void
+    {
+        $org = $this->tenantWithMailboxes('mailkern-calorg.example', 'Organizer tenant', ['organizer'])['mailboxes'][0];
+        $t = $this->tenantWithMailboxes('mailkern-caljoin.example', 'Joined tenant', ['invitee']);
+        $inv = $t['mailboxes'][0];
+        $alias = 'alias@mailkern-caljoin.example';
+        $mailboxes = $this->services->mailboxService();
+        $id = (string) $this->db->value('SELECT public_id FROM mailboxes WHERE address = ?', [$inv['address']]);
+        $mailboxes->update(Actor::system(), $t['tenant'], $id, $mailboxes->get(Actor::system(), $t['tenant'], $id)->version, ['aliases' => [$alias]]);
+
+        $uid = 'e2e-' . bin2hex(random_bytes(6)) . '@mailkern-calorg.example';
+        $object = static fn (int $sequence, string $hour, string $extra): string => str_replace("\n", "\r\n", "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Mailkern//e2e//EN\n"
+            . "BEGIN:VEVENT\nUID:$uid\nDTSTAMP:20261201T09000{$sequence}Z\nSEQUENCE:$sequence\nDTSTART:20261215T{$hour}0000Z\nDTEND:20261215T{$hour}3000Z\nSUMMARY:Planning\n"
+            . "ORGANIZER:mailto:{$org['address']}\nATTENDEE;PARTSTAT=ACCEPTED:mailto:{$org['address']}\n"
+            . "ATTENDEE;RSVP=TRUE;PARTSTAT=NEEDS-ACTION:mailto:old@forwarded.example\n{$extra}END:VEVENT\nEND:VCALENDAR\n");
+        $mail = static fn (string $method, string $object): string => "From: <{$org['address']}>\r\nTo: <old@forwarded.example>\r\nDate: " . gmdate('D, j M Y H:i:s') . " +0000\r\n"
+            . 'Message-ID: <' . bin2hex(random_bytes(8)) . "@mailkern-calorg.example>\r\nSubject: Planning\r\nMIME-Version: 1.0\r\n"
+            . "Content-Type: text/calendar; charset=utf-8; method=$method\r\n\r\n" . str_replace("VERSION:2.0\r\n", "VERSION:2.0\r\nMETHOD:$method\r\n", $object);
+
+        $dav = $this->caldav($inv['address'], $inv['password']);
+        $put = $dav->request('PUT', "/dav/calendars/{$inv['store']}/calendar/joined.ics", $object(0, '10', "ATTENDEE;PARTSTAT=ACCEPTED:mailto:{$inv['address']}\n"), 'text/calendar; charset=utf-8');
+        self::assertSame(201, $put['status'], $put['body']);
+
+        $this->submit($org, $alias, $mail('REQUEST', $object(2, '14', '')));
+        $this->waitFor(fn (): bool => str_contains($this->eventIn($dav, $inv['store'], $uid)['data'] ?? '', 'DTSTART:20261215T140000Z'), 'the new time in the calendar');
+        $moved = $this->eventIn($dav, $inv['store'], $uid);
+        self::assertStringContainsString('PARTSTAT=ACCEPTED', self::attendee($moved['data'] ?? '', $inv['address']));
+
+        // an older change by the organizer, and a cancellation on port 25 that proves nothing: both are only mail
+        $before = count($this->storedMessages($t['store'], $inv['store']));
+        $this->submit($org, $alias, $mail('REQUEST', $object(1, '08', '')));
+        $this->waitFor(fn (): bool => count($this->storedMessages($t['store'], $inv['store'])) > $before, 'the older mail in the store');
+        $this->deliver($org['address'], $inv['address'], $t['store'], $inv['store'], $mail('CANCEL', $object(3, '14', "STATUS:CANCELLED\n")));
+        usleep(500_000); // the calendar is written right after the mail
+        self::assertSame($moved, $this->eventIn($dav, $inv['store'], $uid));
+
+        $this->submit($org, $alias, $mail('CANCEL', $object(4, '14', "STATUS:CANCELLED\n")));
+        $this->waitFor(fn (): bool => $this->eventIn($dav, $inv['store'], $uid) === null, 'the cancelled meeting to go');
+    }
+
+    /** Sends a message on 587, signed in as the mailbox. @param array{address: string, password: string, store: string} $from */
+    private function submit(array $from, string $to, string $message): void
+    {
+        $smtp = new SmtpClient($this->host . ':587');
+        self::assertSame(250, $smtp->ehlo()['code']);
+        self::assertSame(220, $smtp->startTls()['code']);
+        $smtp->ehlo();
+        $auth = $smtp->authPlain($from['address'], $from['password']);
+        self::assertSame(235, $auth['code'], $auth['text']);
+        self::assertSame(250, $smtp->send("MAIL FROM:<{$from['address']}>")['code']);
+        $rcpt = $smtp->send("RCPT TO:<$to>");
+        self::assertSame(250, $rcpt['code'], $rcpt['text']);
+        $data = $smtp->data($message);
+        self::assertSame(250, $data['code'], $data['text']);
+        $smtp->quit();
     }
 
     /** @return array{href: string, data: string}|null the event with the UID in the mailbox's default calendar, unfolded */

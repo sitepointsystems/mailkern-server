@@ -666,9 +666,18 @@ func TestForwardOf(t *testing.T) {
 	if to, own, ok := d.ForwardOf("caught@mail.example.com"); !ok || to != "" || own != nil {
 		t.Fatalf("%q %q %v", to, own, ok)
 	}
+	// the mailbox's addresses for the calendar (#2509), also for an address only the catch-all takes
+	for _, rcpt := range []string{"One@mail.example.com", "caught@mail.example.com"} {
+		if own, ok := d.OwnAddresses(rcpt); !ok || strings.Join(own, " ") != "one@mail.example.com hello@mail.example.com sales@shop.example" {
+			t.Fatalf("%s: %q %v", rcpt, own, ok)
+		}
+	}
 	f.setDown(true)
 	if _, _, ok := d.ForwardOf("new@mail.example.com"); ok {
 		t.Fatal("known while the control plane is down")
+	}
+	if _, ok := d.OwnAddresses("new@mail.example.com"); ok {
+		t.Fatal("addresses known while the control plane is down")
 	}
 }
 

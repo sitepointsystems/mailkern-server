@@ -4,7 +4,26 @@ Short and true. Updated by every pull request.
 
 ## Status, 2026-12-29
 
-**The log says which mail program an IMAP login comes from** (this pull request, work item #2488; [OPERATIONS.md](OPERATIONS.md), "The ban tool (fail2ban)").
+**Meeting messages name Mailkern as the program that made them** (this pull request, work item #2569; [MAILSERVER.md](MAILSERVER.md), "iMIP, RFC 6047").
+- **Was:** an answer to an invitation repeated the PRODID of the organizer's calendar, such as Google's.
+- **Now:** invitations, cancellations and answers carry Mailkern's own.
+- **Not proven to be why Google Calendar did not show an answer.** That cause is still being looked for.
+- **No migration, no new setting.** Only the mail server changes.
+
+**A forwarded invitation is in the calendar, waiting for an answer** (work item #2510; [MAILSERVER.md](MAILSERVER.md), "An invitation that names another address").
+- **Was:** an invitation sent to an old address that forwards here was only in the mail until the person accepted it.
+- **Now:** it is placed in the default calendar when the mail proves the organizer. Nothing is sent before the person answers.
+- **From a list it stays in the mail,** as one mail would else reach the calendar of every member. A list that does not say it is one gets through.
+- **No migration, no new setting.** Only the mail server changes. The webmail's card still offers "add" for it, not an answer.
+
+**A meeting in the calendar follows its organizer, whichever address was invited** (work item #2509; [MAILSERVER.md](MAILSERVER.md), "Changes of a meeting that is in the calendar").
+- **Was:** someone who accepted an invitation sent to an old address that forwards here, or to a list, kept the old time when the organizer moved the meeting.
+- **Now:** a change or cancellation applies when the mail proves the organizer. The person's answer and alarms stay, and nothing new appears by itself.
+- **An older mail changes nothing,** for all invitations by mail. Before, an old invitation that came late or was sent again could set a meeting back or cancel it.
+- **Not covered:** a mail that lost its proof on the way (some forwarding and lists change it), and an old invitation sent again after the whole meeting was cancelled: it is placed as a new one.
+- **No migration, no new setting.** Only the mail server changes.
+
+**The log says which mail program an IMAP login comes from** (work item #2488; [OPERATIONS.md](OPERATIONS.md), "The ban tool (fail2ban)").
 - **Was:** `imap login failed` gave the address and the attempt, not the program that tries.
 - **Now:** it and `imap login` also hold `client_name` and `client_version`, as the program gave them with the IMAP command `ID`. Nothing else of `ID` is logged.
 - **Empty** when a program sends no `ID` before it logs in. The value is a claim, not a proof.

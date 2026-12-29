@@ -410,30 +410,32 @@ type mailSetup struct {
 	store      *store.Store
 	indexer    *store.Indexer // the mailboxes' word indexes; nil without a store
 	logins     imapd.Authenticator
-	submit     smtpd.Authenticator  // the same accounts, for submission (protocol "smtp")
-	pop3       pop3d.Authenticator  // the same accounts, for POP3 (protocol "pop3")
-	jmap       jmapd.Authenticator  // the same accounts, for JMAP (protocol "jmap")
-	web        jmapd.WebSessions    // the browser sign-in on the JMAP host (#687); only with the control plane
-	linked     jmapd.LinkedAccounts // the linked accounts over the mailbox's session (#1060); only with the control plane
-	ai         jmapd.AI             // AI assist over the mailbox's session (#1467); only with the control plane
-	copyRules  jmapd.CopyRules      // the calendar copy rules over the mailbox's session (#1144 S2); only with the control plane
+	submit     smtpd.Authenticator   // the same accounts, for submission (protocol "smtp")
+	pop3       pop3d.Authenticator   // the same accounts, for POP3 (protocol "pop3")
+	jmap       jmapd.Authenticator   // the same accounts, for JMAP (protocol "jmap")
+	web        jmapd.WebSessions     // the browser sign-in on the JMAP host (#687); only with the control plane
+	linked     jmapd.LinkedAccounts  // the linked accounts over the mailbox's session (#1060); only with the control plane
+	ai         jmapd.AI              // AI assist over the mailbox's session (#1467); only with the control plane
+	copyRules  jmapd.CopyRules       // the calendar copy rules over the mailbox's session (#1144 S2); only with the control plane
 	settings   jmapd.MailboxSettings // the settings document over the mailbox's session (#2236); only with the control plane
-	dav        davauth.Checker      // the same accounts, for CalDAV
-	calDir     caldav.Directory     // the calendar users: the same map of mailboxes as SMTP's
-	outbound   smtpd.Outbound       // submission's recipients on other domains; only with the control plane (M2.3)
-	reports    *reports.Poller      // delivery reports for mailbox senders; only with the control plane (M2.5)
-	traceSink  traceship.Sink       // where the trace journal's segments go; only with the control plane (M1.13)
-	held       http.Handler         // the quarantine API on the internal port; only with the control plane (M1.11 part 3)
-	reportsIn  *reportin.Shipper    // DMARC and TLS reports read from delivered mail (M6.5); nil when off
-	resolver   delivery.Resolver    // the mailbox of an address: JMAP checks a mail rule's redirects with it (#835)
-	principals acl.Directory        // shared mailboxes and delegation (M8.2): the mailbox file, or the control plane (M8.2b)
-	retention  *retention.Service   // retention policies and litigation hold (M8.3); only with the control plane
-	signIn     http.Handler         // the import calls on the internal port (M8.5: Microsoft 365 sign-in, IMAP check); only with the control plane
-	imports    *migrate.Runner      // the imports from Microsoft 365 and over IMAP (M8.5); nil without a store
-	pull       *linked.Puller       // the linked accounts' pull (#1032); only with the control plane and a store
-	own        *ownHost             // the own listeners linked accounts on this installation use (#1875); only with the control plane
-	icons      *domainicons.Runner  // the domain icon lookups at logo.dev (#1480); only with the control plane and a store
-	client     *controlplane.Client // the control plane, for the extensions' logins and directory (#1427 S2); nil without it
+	dav        davauth.Checker       // the same accounts, for CalDAV
+	calDir     caldav.Directory      // the calendar users: the same map of mailboxes as SMTP's
+	outbound   smtpd.Outbound        // submission's recipients on other domains; only with the control plane (M2.3)
+	reports    *reports.Poller       // delivery reports for mailbox senders; only with the control plane (M2.5)
+	traceSink  traceship.Sink        // where the trace journal's segments go; only with the control plane (M1.13)
+	held       http.Handler          // the quarantine API on the internal port; only with the control plane (M1.11 part 3)
+	reportsIn  *reportin.Shipper     // DMARC and TLS reports read from delivered mail (M6.5); nil when off
+	resolver   delivery.Resolver     // the mailbox of an address: JMAP checks a mail rule's redirects with it (#835)
+	principals acl.Directory         // shared mailboxes and delegation (M8.2): the mailbox file, or the control plane (M8.2b)
+	retention  *retention.Service    // retention policies and litigation hold (M8.3); only with the control plane
+	signIn     http.Handler          // the import calls on the internal port (M8.5: Microsoft 365 sign-in, IMAP check); only with the control plane
+	imports    *migrate.Runner       // the imports from Microsoft 365 and over IMAP (M8.5); nil without a store
+	pull       *linked.Puller        // the linked accounts' pull (#1032); only with the control plane and a store
+	own        *ownHost              // the own listeners linked accounts on this installation use (#1875); only with the control plane
+	icons      *domainicons.Runner   // the domain icon lookups at logo.dev (#1480); only with the control plane and a store
+	client     *controlplane.Client  // the control plane, for the extensions' logins and directory (#1427 S2); nil without it
+	// ownAddresses are the addresses of the mailbox a recipient delivers into, its own first (#2509)
+	ownAddresses func(recipient string) ([]string, bool)
 }
 
 // withReportsIn is the delivery's status with the reports read from it.
@@ -460,6 +462,7 @@ func mailboxes(path string, getenv func(string) string, inbound *spool.Spool, ho
 	ms.jmap = fileJMAPLogins{dir}
 	ms.dav = fileDAVLogins{dir}
 	ms.calDir = calDirectory{dir}
+	ms.ownAddresses = dir.OwnAddresses
 	ms.principals = dir
 	return ms, err
 }
@@ -488,6 +491,7 @@ func controlPlane(baseURL string, getenv func(string) string, inbound *spool.Spo
 	ms.settings = controlPlaneSettings{client}
 	ms.dav = controlPlaneDAVLogins{client}
 	ms.calDir = calDirectory{dir}
+	ms.ownAddresses = dir.OwnAddresses
 	ms.client = client
 	ms.traceSink = client
 	ms.principals = controlplane.NewPrincipalDirectory(client)
@@ -983,7 +987,7 @@ func serve(ctx context.Context, internalAddr, smtpAddr string, getenv func(strin
 			cal.cal.SetMailer(calMailer{subSrv})
 			// and invitations in delivered Inbox mail go into the recipient's calendar (iMIP in)
 			if agent != nil {
-				agent.SetInvitations(calInvitations{srv: cal.cal, log: log})
+				agent.SetInvitations(calInvitations{srv: cal.cal, own: mail.ownAddresses, log: log})
 			}
 		}
 	}

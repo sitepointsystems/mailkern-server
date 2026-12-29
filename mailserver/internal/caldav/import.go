@@ -31,11 +31,11 @@ const (
 	ImportCreated     = "created"
 	ImportReplaced    = "replaced"
 	ImportUnchanged   = "unchanged"
-	ImportExisting    = "existing"     // its UID is in the calendar already, and replace was not asked for
-	ImportElsewhere   = "elsewhere"    // its UID is in another calendar of the account
-	ImportInvalid     = "invalid"      // not an object a calendar keeps
-	ImportUnsupported = "unsupported"  // a type of component the calendar does not take
-	ImportTooLarge    = "too_large"    // larger than CALDAV:max-resource-size
+	ImportExisting    = "existing"    // its UID is in the calendar already, and replace was not asked for
+	ImportElsewhere   = "elsewhere"   // its UID is in another calendar of the account
+	ImportInvalid     = "invalid"     // not an object a calendar keeps
+	ImportUnsupported = "unsupported" // a type of component the calendar does not take
+	ImportTooLarge    = "too_large"   // larger than CALDAV:max-resource-size
 	ImportAttendees   = "too_many_attendees"
 	ImportFull        = "full" // the calendar has as many objects as it may, or the account is full
 )
