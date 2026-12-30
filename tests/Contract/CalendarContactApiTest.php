@@ -226,11 +226,13 @@ final class CalendarContactApiTest extends AppTestCase
         self::assertSame(120, $books->data()['data'][0]['contacts']);
 
         $this->mail->answer('contacts/list', 200, ['total' => 120, 'next' => 50, 'truncated' => false, 'contacts' => [
-            ['contact' => 'YWxwaGEudmNm', 'uid' => 'alpha', 'name' => 'Alpha Example', 'organization' => 'Example Ltd', 'emails' => ['alpha@example.com'], 'phones' => ['+45 1234'], 'kind' => 'individual', 'modified' => 1796000000],
+            ['contact' => 'YWxwaGEudmNm', 'uid' => 'alpha', 'name' => 'Alpha Example', 'organization' => 'Example Ltd', 'emails' => ['alpha@example.com'], 'phones' => ['+45 1234'], 'kind' => 'individual', 'photo_version' => self::ETAG, 'modified' => 1796000000],
+            ['contact' => 'YnJhdm8udmNm', 'uid' => 'bravo', 'name' => 'Bravo Example', 'photo_version' => '', 'modified' => 1796000000],
         ]]);
         $list = $this->http('GET', "$base/" . self::BOOK . '/contacts', $secret, query: ['q' => ' alpha ']);
         self::assertSame(200, $list->status, $list->body);
         $this->assertMatchesResponseSchema('contacts.list', 200, $list->data());
+        self::assertSame([self::ETAG, null], array_column($list->data()['data'], 'photo_version'));
         self::assertSame(['o50', 120, 'Alpha Example'], [$list->data()['next_cursor'], $list->data()['total'], $list->data()['data'][0]['name']]);
         self::assertSame(['address_book' => self::BOOK, 'query' => 'alpha', 'offset' => 0, 'limit' => 50], array_diff_key(end($this->mail->calls)[1], ['tenant' => 1, 'mailbox' => 1]));
 
@@ -247,16 +249,95 @@ final class CalendarContactApiTest extends AppTestCase
             'family_name' => 'Example', 'given_name' => 'Alpha', 'nickname' => '', 'organization' => 'Example Ltd', 'title' => 'Engineer',
             'birthday' => '--0412', 'note' => 'Met at a conference', 'emails' => [['value' => 'alpha@example.com', 'types' => ['work']]],
             'phones' => [['value' => '+45 1234', 'types' => ['cell']]], 'addresses' => [['value' => "Street 1\n1000 Town", 'types' => ['home']]],
-            'urls' => [], 'categories' => ['friends'], 'has_photo' => true, 'modified' => 1796000000,
+            'urls' => [], 'categories' => ['friends'], 'has_photo' => true, 'photo_version' => self::ETAG, 'modified' => 1796000000,
         ]);
         $contact = $this->http('GET', "$base/" . self::BOOK . '/contacts/YWxwaGEudmNm', $secret);
         self::assertSame(200, $contact->status, $contact->body);
         $this->assertMatchesResponseSchema('contacts.get', 200, $contact->data());
+        self::assertSame(self::ETAG, $contact->data()['photo_version']);
         self::assertSame(['Alpha', null, '--0412', true, ['work']], [$contact->data()['given_name'], $contact->data()['nickname'], $contact->data()['birthday'], $contact->data()['has_photo'], $contact->data()['emails'][0]['types']]);
         $this->mail->answer('contacts/get', 404, ['error' => 'not_found']);
         self::assertSame(404, $this->http('GET', "$base/" . self::BOOK . '/contacts/bm9uZQ', $secret)->status);
         $this->mail->answer('contacts/books', 503, ['error' => 'contacts_unavailable']);
         self::assertSame([503, 'contacts_unavailable'], [($r = $this->http('GET', $base, $secret))->status, $r->data()['code'] ?? null]);
+    }
+
+    public function testAContactWithoutAPhotoSaysSo(): void
+    {
+        $tenant = $this->tenant('Acme');
+        $mailbox = $this->mailbox($tenant);
+        $secret = $this->key($tenant, [Scope::CONTACTS_READ], 'Contacts key')['secret'];
+        $path = "/v1/tenants/{$tenant->publicId}/mailboxes/$mailbox/address-books/" . self::BOOK . '/contacts/YWxwaGEudmNm';
+        $this->mail->answer('contacts/get', 200, ['contact' => 'YWxwaGEudmNm', 'uid' => 'alpha', 'name' => 'Alpha', 'has_photo' => false, 'photo_version' => '', 'modified' => 1796000000]);
+        $contact = $this->http('GET', $path, $secret);
+        $this->assertMatchesResponseSchema('contacts.get', 200, $contact->data());
+        self::assertSame([false, null], [$contact->data()['has_photo'], $contact->data()['photo_version']]);
+        $this->mail->answer('contacts/photo', 404, ['error' => 'not_found']);
+        $none = $this->http('GET', "$path/photo", $secret);
+        self::assertSame([404, 'not_found'], [$none->status, $none->data()['code'] ?? null], $none->body);
+        $this->assertMatchesResponseSchema('contacts.photo', 404, $none->data());
+    }
+
+    public function testAContactsPhoto(): void
+    {
+        $tenant = $this->tenant('Acme');
+        $mailbox = $this->mailbox($tenant);
+        $store = $this->db->row('SELECT t.mail_store_id, m.store_id FROM mailboxes m JOIN tenants t ON t.id = m.tenant_id WHERE m.public_id = ?', [$mailbox]);
+        $secret = $this->key($tenant, [Scope::CONTACTS_READ], 'Contacts key')['secret'];
+        $path = "/v1/tenants/{$tenant->publicId}/mailboxes/$mailbox/address-books/" . self::BOOK . '/contacts/YWxwaGEudmNm/photo';
+        foreach (['image/jpeg' => "\xff\xd8\xff\xe0 jpeg", 'image/png' => "\x89PNG\r\n\x1a\n", 'image/webp' => "RIFF\x04\x00\x00\x00WEBPVP8 ", 'image/gif' => 'GIF89a'] as $type => $bytes) {
+            $this->mail->answer('contacts/photo', 200, ['content_type' => $type, 'data' => base64_encode($bytes), 'version' => self::ETAG]);
+            $photo = $this->http('GET', $path, $secret)->drain();
+            self::assertSame([200, $bytes], [$photo->status, $photo->body]);
+            self::assertSame(
+                [$type, '"' . self::ETAG . '"', 'no-store', 'nosniff', "default-src 'none'; sandbox"],
+                array_map(static fn (string $h): ?string => $photo->headers[$h] ?? null, ['Content-Type', 'ETag', 'Cache-Control', 'X-Content-Type-Options', 'Content-Security-Policy']),
+            );
+        }
+        self::assertSame(['contacts/photo', ['tenant' => $store['mail_store_id'], 'mailbox' => $store['store_id'], 'address_book' => self::BOOK, 'contact' => 'YWxwaGEudmNm']], end($this->mail->calls));
+
+        // what the mail server must not say is never passed on: another type, no base64, no version
+        foreach ([['content_type' => 'text/html'], ['content_type' => 'image/svg+xml'], ['data' => '%%'], ['data' => ''], ['version' => "x\r\nSet-Cookie: a=b"]] as $bad) {
+            $this->mail->answer('contacts/photo', 200, $bad + ['content_type' => 'image/gif', 'data' => base64_encode('GIF89a'), 'version' => self::ETAG]);
+            $r = $this->http('GET', $path, $secret);
+            self::assertSame([503, 'mail_server_error'], [$r->status, $r->stream === null ? $r->data()['code'] : 'streamed'], json_encode($bad) ?: '');
+        }
+        $this->mail->answer('contacts/photo', 500, ['error' => 'store_error', 'path' => '/var/lib/secret']);
+        $r = $this->http('GET', $path, $secret);
+        self::assertSame(503, $r->status);
+        self::assertStringNotContainsString('/var/lib', $r->body);
+        $this->mail->answer('contacts/photo', 503, ['error' => 'contacts_unavailable']);
+        self::assertSame('contacts_unavailable', $this->http('GET', $path, $secret)->data()['code']);
+    }
+
+    public function testAContactsPhotoIsRefusedWithoutTheRight(): void
+    {
+        $tenant = $this->tenant('Acme');
+        $mailbox = $this->mailbox($tenant);
+        $other = $this->tenant('Other');
+        $directory = $this->services->mailDirectory();
+        $directory->addDomain($other, 'other.example', Actor::system());
+        $directory->addMailbox($other, 'theirs@other.example', 'mailkern-mailbox-password', Actor::system());
+        $theirs = (string) $this->db->value('SELECT public_id FROM mailboxes WHERE address = ?', ['theirs@other.example']);
+        $this->mail->responder = static fn (): array => ['status' => 200, 'body' => ['content_type' => 'image/gif', 'data' => base64_encode('GIF89a'), 'version' => self::ETAG]];
+        $at = static fn (string $t, string $m, string $book = self::BOOK, string $contact = 'YWxwaGEudmNm'): string => "/v1/tenants/$t/mailboxes/$m/address-books/$book/contacts/$contact/photo";
+        $key = $this->key($tenant, [Scope::CONTACTS_READ], 'Contacts key')['secret'];
+        $otherScopes = $this->key($tenant, [Scope::MAILBOXES_READ, Scope::CALENDARS_READ], 'Another key')['secret'];
+
+        self::assertSame(401, $this->http('GET', $at($tenant->publicId, $mailbox))->status, 'no key');
+        self::assertSame([403, 'missing_scope'], [($r = $this->http('GET', $at($tenant->publicId, $mailbox), $otherScopes))->status, $r->data()['code'] ?? null]);
+        foreach (['member', 'viewer'] as $role) {
+            self::assertSame(403, $this->httpAs($this->signIn($this->member($tenant, $role)), 'GET', $at($tenant->publicId, $mailbox))->status, $role);
+        }
+        self::assertSame(404, $this->http('GET', $at($other->publicId, $theirs), $key)->status, 'another tenant');
+        $foreign = $this->http('GET', $at($tenant->publicId, $theirs), $key);
+        $missing = $this->http('GET', $at($tenant->publicId, 'mbx_00000000000000000000000000'), $key);
+        self::assertSame([404, 404], [$foreign->status, $missing->status], 'another tenant\'s mailbox');
+        self::assertSame($missing->data()['detail'] ?? null, $foreign->data()['detail'] ?? null, 'not yours reads as missing');
+        self::assertSame(404, $this->http('GET', $at($tenant->publicId, $mailbox, 'not-a-book'), $key)->status);
+        self::assertSame(404, $this->http('GET', $at($tenant->publicId, $mailbox, self::BOOK, 'a.b'), $key)->status);
+        self::assertSame([], $this->mail->calls, 'no refused call reaches the mail server');
+        self::assertSame(200, $this->http('GET', $at($tenant->publicId, $mailbox), $key)->status);
     }
 
     public function testWithoutTheMailServersAddress(): void

@@ -120,7 +120,9 @@ type ContactSummary struct {
 	Emails       []string `json:"emails"`
 	Phones       []string `json:"phones"`
 	Kind         string   `json:"kind"`
-	Modified     int64    `json:"modified"`
+	// PhotoVersion changes when the photo changes; empty when the contact has none (photo.go).
+	PhotoVersion string `json:"photo_version"`
+	Modified     int64  `json:"modified"`
 }
 
 // ContactList is the answer of List.
@@ -193,7 +195,7 @@ func matches(s ContactSummary, q string) bool {
 }
 
 func summaryOf(name string, card *Card, c *vcard.Card) ContactSummary {
-	s := ContactSummary{Contact: ContactID(name), UID: cut(card.UID, cutShort), Name: displayName(c), Organization: orgOf(c), Emails: []string{}, Phones: []string{}, Kind: strings.ToLower(text(c, "KIND", 40)), Modified: card.Modified}
+	s := ContactSummary{Contact: ContactID(name), UID: cut(card.UID, cutShort), Name: displayName(c), Organization: orgOf(c), Emails: []string{}, Phones: []string{}, Kind: strings.ToLower(text(c, "KIND", 40)), PhotoVersion: photoVersion(c), Modified: card.Modified}
 	for _, p := range c.PropsNamed("EMAIL") {
 		if len(s.Emails) < 3 {
 			s.Emails = append(s.Emails, cut(clean(vcard.UnescapeText(p.Value)), 254))
@@ -234,7 +236,8 @@ type Contact struct {
 	Addresses    []Value  `json:"addresses"`
 	URLs         []Value  `json:"urls"`
 	Categories   []string `json:"categories"`
-	Photo        bool     `json:"has_photo"`
+	Photo        bool     `json:"has_photo"` // the card holds one that Photo gives
+	PhotoVersion string   `json:"photo_version"`
 	Modified     int64    `json:"modified"`
 }
 
@@ -261,8 +264,9 @@ func (c *Contacts) Contact(mb store.Mailbox, bookID, contactID string) (Contact,
 		Kind: strings.ToLower(text(v, "KIND", 40)), Name: displayName(v), Nickname: text(v, "NICKNAME", cutShort),
 		Organization: orgOf(v), Title: text(v, "TITLE", cutShort), Birthday: text(v, "BDAY", 40), Note: text(v, "NOTE", cutNote),
 		Emails: values(v, "EMAIL", ""), Phones: values(v, "TEL", "tel:"), Addresses: addresses(v), URLs: values(v, "URL", ""),
-		Categories: []string{}, Photo: v.Prop("PHOTO") != nil, Modified: card.Modified,
+		Categories: []string{}, PhotoVersion: photoVersion(v), Modified: card.Modified,
 	}
+	out.Photo = out.PhotoVersion != ""
 	if p := v.Prop("N"); p != nil {
 		if parts, err := vcard.SplitStructured(p.Value); err == nil && len(parts) >= 2 {
 			out.Family = cut(clean(strings.Join(parts[0], " ")), cutShort)

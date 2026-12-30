@@ -70,6 +70,11 @@ func (f *fakeCon) Contact(mb store.Mailbox, book, id string) (carddav.Contact, e
 	return carddav.Contact{Contact: id}, f.err
 }
 
+func (f *fakeCon) Photo(mb store.Mailbox, book, id string) (carddav.ContactPhoto, error) {
+	f.asked = append(f.asked, "photo "+book+" "+id)
+	return carddav.ContactPhoto{ContentType: "image/gif", Data: []byte("GIF89a"), Version: "v1"}, f.err
+}
+
 type fakeNotes struct {
 	err   error
 	asked []string
@@ -207,6 +212,7 @@ func TestErrorsSaySoWithoutContent(t *testing.T) {
 		for _, c := range []struct{ path, ids string }{
 			{"/internal/v1/calendars/answer", `,"address":"a@example.com","calendar":"c1","event":"ZQ","answer":"accepted"`},
 			{"/internal/v1/contacts/get", `,"address_book":"b1","contact":"ZQ"`},
+			{"/internal/v1/contacts/photo", `,"address_book":"b1","contact":"ZQ"`},
 		} {
 			w := call(t, h, c.path, body(c.ids))
 			if w.Code != want.status || errorOf(t, w) != want.code || strings.Contains(w.Body.String(), "fire") {
@@ -276,12 +282,23 @@ func TestContactCalls(t *testing.T) {
 		{"/internal/v1/contacts/list", `,"address_book":"b1","limit":201`, 400},
 		{"/internal/v1/contacts/get", `,"address_book":"b1","contact":"ZQ"`, 200},
 		{"/internal/v1/contacts/get", `,"address_book":"b1"`, 400},
+		{"/internal/v1/contacts/photo", `,"address_book":"b1","contact":"ZQ"`, 200},
+		{"/internal/v1/contacts/photo", `,"address_book":"b1"`, 400},
+		{"/internal/v1/contacts/photo", `,"contact":"ZQ"`, 400},
 	} {
 		if w := call(t, h, c.path, body(c.ids)); w.Code != c.status {
 			t.Fatalf("%s %s: %d %s", c.path, c.ids, w.Code, w.Body.String())
 		}
 	}
-	if strings.Join(con.asked, "|") != "books "+mailbox+"|list b1 alpha|get b1 ZQ" {
+	if strings.Join(con.asked, "|") != "books "+mailbox+"|list b1 alpha|get b1 ZQ|photo b1 ZQ" {
 		t.Fatalf("asked %q", con.asked)
+	}
+}
+
+// The photo call answers the type, the bytes in base64 and the version, which the control plane reads (#2759).
+func TestPhotoCall(t *testing.T) {
+	w := call(t, Handler(nil, &fakeCon{}, nil, token, quiet), "/internal/v1/contacts/photo", body(`,"address_book":"b1","contact":"ZQ"`))
+	if got := strings.TrimSpace(w.Body.String()); got != `{"content_type":"image/gif","data":"R0lGODlh","version":"v1"}` {
+		t.Fatalf("answered %s", got)
 	}
 }

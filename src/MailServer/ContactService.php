@@ -20,6 +20,8 @@ final class ContactService
     public const int MAX_PAGE = 200;
     public const int DEFAULT_PAGE = 50;
     public const int MAX_QUERY = 200;
+    /** The images a photo is given as; mk-mail tells the type from the bytes. */
+    public const array PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
     public function __construct(private readonly MailboxDataAccess $access)
     {
@@ -102,6 +104,7 @@ final class ContactService
                     'emails' => MailboxDataAccess::strings($c['emails'] ?? null, 3, 254),
                     'phones' => MailboxDataAccess::strings($c['phones'] ?? null, 3, 100),
                     'kind' => self::kind($c['kind'] ?? null),
+                    'photo_version' => self::photoVersion($c['photo_version'] ?? null),
                     'updated_at' => MailboxDataAccess::stamp($c['modified'] ?? null),
                 ];
             }
@@ -160,9 +163,39 @@ final class ContactService
             'addresses' => $values($c['addresses'] ?? null, 500),
             'urls' => $values($c['urls'] ?? null, 500),
             'categories' => MailboxDataAccess::strings($c['categories'] ?? null, 20, 100),
-            'has_photo' => ($c['has_photo'] ?? false) === true,
+            'has_photo' => self::photoVersion($c['photo_version'] ?? null) !== null,
+            'photo_version' => self::photoVersion($c['photo_version'] ?? null),
             'updated_at' => MailboxDataAccess::stamp($c['modified'] ?? null),
         ];
+    }
+
+    /**
+     * The photo embedded in the contact's card (#2759): its bytes, their type and its version. 404 when the contact is
+     * not there or has no such photo; a photo the card only gives an address for is none, and is never fetched.
+     *
+     * @return array{content_type: string, data: string, version: string}
+     */
+    public function photo(Actor $actor, string $tenant, string $mailbox, string $book, string $contact): array
+    {
+        $o = $this->access->open($actor, $tenant, $mailbox, Scope::CONTACTS_READ);
+        if (preg_match(self::BOOK_ID, $book) !== 1 || preg_match(self::CONTACT_ID, $contact) !== 1) {
+            throw Failure::notFound('photo');
+        }
+        $answer = $this->access->ask('contacts/photo', $o['mailbox'], ['address_book' => $book, 'contact' => $contact]);
+        self::expectOk($answer, 'photo');
+        $type = $answer['body']['content_type'] ?? null;
+        $data = $answer['body']['data'] ?? null;
+        $bytes = is_string($data) ? base64_decode($data, true) : false;
+        $version = self::photoVersion($answer['body']['version'] ?? null);
+        if (!in_array($type, self::PHOTO_TYPES, true) || $bytes === false || $bytes === '' || $version === null) {
+            throw Failure::unavailable('mail_server_error', 'The mail server could not read the photo now. Try again later.');
+        }
+        return ['content_type' => $type, 'data' => $bytes, 'version' => $version];
+    }
+
+    private static function photoVersion(mixed $v): ?string
+    {
+        return is_string($v) && preg_match('/\A[0-9a-f]{32}\z/', $v) === 1 ? $v : null;
     }
 
     /** @param array{status: int, body: array<string, mixed>} $answer */
