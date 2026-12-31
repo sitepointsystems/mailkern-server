@@ -12,7 +12,7 @@ use Mailkern\Http\Response;
 
 /**
  * The mail server's backups, for operators (#1724), through platform_backups.get: did the last backup run, did it cover
- * every tenant, and has a restore been tried lately. Read-only. The API says no to anyone but an operator, and the page
+ * every tenant, did a copy of it leave the server (#1720), and has a restore been tried lately. Read-only. The API says no to anyone but an operator, and the page
  * shows that answer.
  */
 final class PlatformBackupPages
@@ -48,8 +48,10 @@ final class PlatformBackupPages
         $b = (array) $result->body;
         $backup = (array) $b['backup'];
         $check = (array) $b['restore_check'];
+        $copy = (array) $b['offsite_copy'];
         $unknown = self::UNKNOWN[(string) $b['unknown_reason']] ?? '';
         $lateHours = intdiv((int) $b[$backup['level'] === 'critical' ? 'critical_after_seconds' : 'late_after_seconds'], 3600);
+        $copyHours = intdiv((int) $b[$copy['level'] === 'critical' ? 'critical_after_seconds' : 'late_after_seconds'], 3600);
         $checkDays = intdiv((int) $b['check_late_after_seconds'], 86400);
         return $this->pages->page($ctx, 'platform_backups/index.twig', [
             'title' => 'Backups',
@@ -68,6 +70,24 @@ final class PlatformBackupPages
                 'never_run' => 'No restore check has been recorded yet.',
                 default => $unknown,
             }),
+            'copy' => [
+                'tone' => match (true) {
+                    $copy['state'] === 'ok' => 'ok',
+                    // nothing to back up yet: no warning, but no green dot either
+                    $copy['level'] === 'ok' => 'off',
+                    default => self::TONES[$copy['level']],
+                },
+                'ago' => is_int($copy['backup_age_seconds']) ? PlatformDashboard::ago($copy['backup_age_seconds']) : null,
+                'words' => match ($copy['state']) {
+                    'ok' => 'The last copy succeeded, and the backup in it is recent.',
+                    'late' => "The last copy succeeded, but the backup in it is over $copyHours hours old.",
+                    'failed' => 'The last copy failed.' . ($copy['last_good_at'] === null ? ' No good copy has been reported.' : ''),
+                    'no_backup' => 'The last copy succeeded, but it holds no complete backup of the mail server.',
+                    'not_reported' => 'Not reported. Nothing on this server has told Mailkern whether the backups are copied off it.',
+                    'unreadable' => 'The report of the copy cannot be read, so whether the backups are copied off this server is not known. The next copy writes it again.',
+                    default => $unknown,
+                },
+            ] + $copy,
         ]);
     }
 

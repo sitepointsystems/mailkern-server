@@ -113,7 +113,7 @@ func TestAnUnreadableStatusIsSaidAndReplaced(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, Dir, File), []byte(content), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if r := ReportOf(root); r != (Report{State: StateUnreadable}) {
+			if r := ReportOf(root); r != (Report{State: StateUnreadable, Offsite: Offsite{State: StateNone}}) {
 				t.Fatalf("%+v", r)
 			}
 			if err := RecordBackup(root, run(at, true, 1), nil); err != nil {

@@ -122,6 +122,18 @@ Do these in the client, with both accounts set up:
    docker compose -p mailkern-demo -f compose.local.yml --profile mailserver exec mk-mail-live /mk-admin backup
    ```
 
+5. *Off-site copy* says *Not reported*. To see a failed copy (#1720), save this as `var/demo/offsite.json`, with times of the last hours, and give it to the mail server (Git Bash or `cmd`; its store is a tmpfs, so the file goes in through its process):
+
+   ```json
+   {"version":1,"last_copy":{"finished_at":"2026-12-07T12:25:10Z","ok":false,"backup_finished_at":null},"last_good_copy":null}
+   ```
+
+   ```
+   docker run --rm -i --network none --user 10001:10001 --pid container:mailkern-demo-mk-mail-live-1 alpine sh -c "cat > /proc/1/root/var/lib/mailkern-mail/backups/offsite.json" < var/demo/offsite.json
+   ```
+
+   Load the page again: it says that the last copy failed, and the dashboard's "Worth a look" names it. The format is in [OPERATIONS.md](OPERATIONS.md), "The off-site copy".
+
 The backups are on the same tmpfs as the mail: they are gone when `mk-mail-live` stops, and the page then says again that none is recorded.
 
 ## 4. Stop it
