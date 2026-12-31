@@ -132,6 +132,109 @@ final class PlatformBackupsTest extends AppTestCase
         }
     }
 
+    /** The limits of the off-site copy (#1720) are the backup's, on the age of the backup in it: when the copy ran does not count. */
+    public function testTheOffsiteCopysAgeLimits(): void
+    {
+        $this->mailTenant();
+        foreach ([
+            [7 * 3600, 'ok', 'ok'],
+            [7 * 3600 + 1, 'late', 'warning'],
+            [13 * 3600, 'late', 'warning'],
+            [13 * 3600 + 1, 'late', 'critical'],
+        ] as [$age, $state, $level]) {
+            $this->report(3600, 86400);
+            $this->offsite($this->copyRun(60, $age));
+            $body = $this->get();
+            $c = $body['offsite_copy'];
+            self::assertSame([$state, $level, $age, $this->before($age), $this->before(60)], [$c['state'], $c['level'], $c['backup_age_seconds'], $c['backup_at'], $c['last_good_at']], "$age seconds");
+            self::assertSame('ok', $body['backup']['state'], 'the backup itself is judged on its own');
+        }
+        // fresh, and with no backup in it at all
+        $this->offsite($this->copyRun(60, null));
+        $c = $this->get()['offsite_copy'];
+        self::assertSame(['no_backup', 'critical', null, null], [$c['state'], $c['level'], $c['backup_at'], $c['backup_age_seconds']]);
+    }
+
+    public function testAFailedOffsiteCopyWarnsAndKeepsTheLastGoodOne(): void
+    {
+        $this->mailTenant();
+        foreach ([[6 * 3600, 'warning'], [8 * 3600, 'warning'], [14 * 3600, 'critical']] as [$age, $level]) {
+            $this->report(3600, 86400);
+            $this->offsite($this->copyRun(60, null, false), $this->copyRun($age - 1800, $age));
+            $c = $this->get()['offsite_copy'];
+            self::assertSame(['failed', $level, ['finished_at' => $this->before(60), 'ok' => false], $this->before($age - 1800), $age], [$c['state'], $c['level'], $c['last'], $c['last_good_at'], $c['backup_age_seconds']], "$age seconds");
+        }
+        $x = $this->dom($this->browser($this->operatorSession(), 'GET', '/platform/backups'));
+        self::assertSame(['failed', 'bad'], [$this->attr($x, '//*[@data-copy]/@data-state'), $this->attr($x, '//*[@data-copy]/@data-tone')]);
+        self::assertSame(['Failed'], $this->texts($x, '//*[@data-copy-result]'));
+        self::assertStringContainsString('The last copy failed.', $this->texts($x, '//*[@data-copy]//*[@data-words]')[0] ?? '');
+        self::assertStringContainsString('14 hours ago', $this->texts($x, '//*[@data-copied-backup]')[0] ?? '');
+
+        // failed, and never a good one
+        $this->offsite($this->copyRun(60, null, false), null);
+        $c = $this->get()['offsite_copy'];
+        self::assertSame(['failed', 'critical', null, null], [$c['state'], $c['level'], $c['last_good_at'], $c['backup_at']]);
+    }
+
+    public function testAnOffsiteCopyNobodyReportsIsNeverOk(): void
+    {
+        $state = function (): array {
+            $body = $this->get();
+            return [$body['offsite_copy']['state'], $body['offsite_copy']['level'], $body['offsite_copy']['last']];
+        };
+        $page = function (): array {
+            $x = $this->dom($this->browser($this->operatorSession(), 'GET', '/platform/backups'));
+            return [$this->attr($x, '//*[@data-copy]/@data-tone'), $this->texts($x, '//*[@data-copy]//*[@data-words]')[0] ?? ''];
+        };
+        // nothing to back up: no warning, and still not ok
+        $this->report(3600, 86400);
+        $this->offsite(null);
+        self::assertSame(['not_reported', 'ok', null], $state());
+        self::assertSame('off', $page()[0]);
+        $this->offsite($this->copyRun(60, null));
+        self::assertSame(['no_backup', 'ok'], array_slice($state(), 0, 2));
+        self::assertSame('off', $page()[0]);
+        $this->offsite($this->copyRun(60, null, false), null);
+        self::assertSame(['failed', 'warning'], array_slice($state(), 0, 2));
+
+        $this->mailTenant();
+        $this->offsite(null);
+        self::assertSame(['not_reported', 'warning', null], $state());
+        self::assertSame('warn', $page()[0]);
+        self::assertStringStartsWith('Not reported.', $page()[1]);
+        // an mk-mail from before the off-site copy, and one that reports no backups
+        unset($this->health->answer['backups']['offsite']);
+        self::assertSame(['not_reported', 'warning', null], $state());
+        unset($this->health->answer['backups']);
+        self::assertSame(['not_reported', 'warning', null], $state());
+        $this->health->fail = true;
+        self::assertSame(['unknown', 'warning', null], $state());
+        self::assertStringContainsString('did not answer', $page()[1]);
+        $this->health->fail = false;
+
+        // a damaged file, and a report that does not hold what it should
+        $this->report(3600, 86400);
+        $good = $this->copyRun(60, 3600);
+        foreach ([
+            'soon', ['state' => 'unreadable'], ['state' => 'recorded'],
+            ['state' => 'recorded', 'last_copy' => $good],
+            ['state' => 'recorded', 'last_copy' => ['ok' => 1] + $good, 'last_good_copy' => $good],
+            ['state' => 'recorded', 'last_copy' => ['finished_at' => 'today'] + $good, 'last_good_copy' => $good],
+            ['state' => 'recorded', 'last_copy' => $good, 'last_good_copy' => ['backup_finished_at' => 'today'] + $good],
+            ['state' => 'recorded', 'last_copy' => ['ok' => false] + $good, 'last_good_copy' => ['ok' => false] + $good],
+            ['state' => 'recorded', 'last_copy' => ['ok' => false] + $good, 'last_good_copy' => 'none'],
+        ] as $answer) {
+            $this->health->answer['backups']['offsite'] = $answer;
+            self::assertSame(['unreadable', 'warning', null], $state(), (string) json_encode($answer));
+            self::assertSame('ok', $this->get()['backup']['state']);
+        }
+        self::assertSame('warn', $page()[0]);
+        self::assertStringContainsString('cannot be read', $page()[1]);
+        // the backups' own record is damaged: the copy is told all the same
+        $this->health->answer['backups'] = ['state' => 'unreadable', 'offsite' => ['state' => 'recorded', 'last_copy' => $good, 'last_good_copy' => $good]];
+        self::assertSame(['ok', 'ok'], array_slice($state(), 0, 2));
+    }
+
     public function testThePage(): void
     {
         $this->mailTenant();
@@ -146,7 +249,11 @@ final class PlatformBackupsTest extends AppTestCase
         self::assertSame([['3'], ['0']], [$this->texts($x, '//*[@data-missing]'), $this->texts($x, '//*[@data-damaged]')]);
         self::assertStringContainsString('1 hour ago', $this->texts($x, '//*[@data-backup]//*[@data-last-good]')[0] ?? '');
         // what it cannot tell, said plainly; and no way to start anything
-        self::assertStringContainsString('does not check the copy on the Storage Box', $this->texts($x, '//*[@data-offsite]')[0] ?? '');
+        self::assertStringContainsString('Mailkern cannot see the copy itself', $this->texts($x, '//*[@data-offsite]')[0] ?? '');
+        self::assertStringNotContainsString('does not check the copy', $page->body);
+        self::assertSame(['ok', 'ok'], [$this->attr($x, '//*[@data-copy]/@data-state'), $this->attr($x, '//*[@data-copy]/@data-tone')]);
+        self::assertSame(['Succeeded'], $this->texts($x, '//*[@data-copy-result]'));
+        self::assertStringContainsString('1 hour ago', $this->texts($x, '//*[@data-copied-backup]')[0] ?? '');
         self::assertStringContainsString('hide an earlier failure', $this->texts($x, '//*[@data-check-limit]')[0] ?? '');
         self::assertSame(0, $x->query('//main//form | //main//button')->length);
 
@@ -163,7 +270,7 @@ final class PlatformBackupsTest extends AppTestCase
         $items = function () use ($operator): array {
             $x = $this->dom($this->browser($operator, 'GET', '/dashboard'));
             $found = [];
-            foreach ($x->query('//*[@data-attention-item="backup" or @data-attention-item="restore_check"]') ?: [] as $n) {
+            foreach ($x->query('//*[@data-attention-item="backup" or @data-attention-item="offsite_copy" or @data-attention-item="restore_check"]') ?: [] as $n) {
                 \assert($n instanceof \DOMElement);
                 $found[$n->getAttribute('data-attention-item')] = [$n->getAttribute('data-tone'), $n->getElementsByTagName('a')->item(0)?->getAttribute('href')];
             }
@@ -175,6 +282,14 @@ final class PlatformBackupsTest extends AppTestCase
         self::assertSame(['backup' => ['warn', '/platform/backups']], $items());
         $this->report(14 * 3600, 36 * 86400);
         self::assertSame(['backup' => ['bad', '/platform/backups'], 'restore_check' => ['warn', '/platform/backups']], $items());
+        // the off-site copy: failed, an old backup in a fresh one, and nobody reports it
+        $this->report(3600, 86400);
+        $this->offsite($this->copyRun(60, null, false), $this->copyRun(3600, 5400));
+        self::assertSame(['offsite_copy' => ['warn', '/platform/backups']], $items());
+        $this->offsite($this->copyRun(60, 14 * 3600));
+        self::assertSame(['offsite_copy' => ['bad', '/platform/backups']], $items());
+        $this->offsite(null);
+        self::assertSame(['offsite_copy' => ['warn', '/platform/backups']], $items());
         $this->health->fail = true;
         self::assertSame(['backup' => ['warn', '/platform/backups']], $items(), 'one item when nothing can be read');
     }
@@ -195,7 +310,7 @@ final class PlatformBackupsTest extends AppTestCase
         return (array) $r->body;
     }
 
-    /** A good backup and a passed check that ended these many seconds ago. */
+    /** A good backup and a passed check that ended these many seconds ago, and a good off-site copy of a recent backup. */
     private function report(int $backupAge, int $checkAge): void
     {
         $this->health->answer['backups'] = [
@@ -203,6 +318,25 @@ final class PlatformBackupsTest extends AppTestCase
             'last_backup' => $this->backupRun($backupAge), 'last_good_backup' => $this->backupRun($backupAge),
             'last_check' => $this->checkRun($checkAge), 'last_good_check' => $this->checkRun($checkAge),
         ];
+        $this->offsite($this->copyRun(1800, 3600));
+    }
+
+    /**
+     * What mk-mail reports of the off-site copy; null for no file. The last good copy is the last one unless given.
+     *
+     * @param array<string, mixed>|null $last
+     * @param array<string, mixed>|false|null $good
+     */
+    private function offsite(?array $last, array|false|null $good = false): void
+    {
+        $good = $good === false ? $last : $good;
+        $this->health->answer['backups']['offsite'] = $last === null ? ['state' => 'none'] : ['state' => 'recorded', 'last_copy' => $last] + ($good === null ? [] : ['last_good_copy' => $good]);
+    }
+
+    /** @return array<string, mixed> a copy that ended this long ago, with a backup of that age in it */
+    private function copyRun(int $age, ?int $backupAge, bool $ok = true): array
+    {
+        return ['finished_at' => $this->before($age), 'ok' => $ok, 'backup_finished_at' => $backupAge === null ? null : $this->before($backupAge)];
     }
 
     /**

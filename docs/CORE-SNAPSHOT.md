@@ -3,7 +3,11 @@ SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# How this repository is made from the working repository
+# How this repository was made from the working repository
+
+**History.** Since #2873 the device sync extension is in this repository, under `mailserver/extensions/`, and `mk-mail` is
+built with it. The steps below are how the first versions were made, without it. The guard at the end still holds, with
+a short list of places that may name the protocol.
 
 This repository is the core of Mailkern: everything except the private device sync extension, which lives in a
 repository of its own and loads through the extension API (`mailserver/ext`). Until the working repository is
@@ -27,7 +31,9 @@ new lines under the new module path.
 
 ## The guard
 
-No tracked file, in its text or in its path, may name the device sync protocol, its binary format, its code pages,
+The core and the control plane know no extension by name, so an extension can be left out of a build. Outside the
+extension's own folder, the `main` package that builds it in, and the licence and operator texts that must carry its
+patent warning, no tracked file, in its text or in its path, may name the device sync protocol, its binary format, its code pages,
 the path its clients use, the Autodiscover schema that points at it, the Apple payload that sets it up, or the
 extension's package path. Three checks hold this, so it does not rest on one:
 
@@ -36,4 +42,5 @@ extension's package path. Three checks hold this, so it does not rest on one:
 - `tests/Architecture/NoDeviceSyncInTheCoreTest.php` (PHP).
 - `mailserver/extensions/guard_test.go` (Go).
 
-The patterns spell each word with a one-letter class, so these files do not hold the words themselves.
+The patterns and the places let through spell each word with a one-letter class or in two parts, so these files do
+not hold the words themselves.

@@ -212,6 +212,7 @@ foreach ($copyleft as $kind => $names) {
 $doc .= "\n## PHP packages (composer.lock)\n\n" . table(['Package', 'Version', 'Licence', 'Use'], array_values($composer));
 $doc .= "\n## npm packages (package-lock.json)\n\n" . table(['Package', 'Version', 'Licence', 'Use'], array_values($npm));
 $doc .= "\n## Go modules (mailserver/go.mod)\n\nNone: the mail server uses the Go standard library only (BSD-3-Clause, see the golang image below).\n";
+$doc .= "\n## Protocols under others' patents\n\n- **Exchange ActiveSync** (Microsoft): implemented in `mailserver/extensions/activesync`, Mailkern's own code from Microsoft's published specifications, and off by default for every mailbox. Using ActiveSync is at your own risk: Microsoft holds patents on the ActiveSync protocol, and you should obtain a licence from Microsoft before you use it. Mailkern holds no licence from Microsoft for ActiveSync, and the AGPL gives you none.\n";
 $doc .= "\n## Container images\n\n" . table(['Image', 'Licence of its main program', 'Use', 'Note'], $images);
 $doc .= "\n## Code and data outside the lock files\n\n" . table(['Name', 'Licence', 'Where'], OTHER);
 $doc .= "\nNo font files, icon sets or images by others are in the repository: the style names the font Inter and falls back to the system's when it is not installed.\n";

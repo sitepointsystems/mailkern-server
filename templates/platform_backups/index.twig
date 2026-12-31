@@ -2,7 +2,7 @@
    SPDX-License-Identifier: AGPL-3.0-only #}
 {% extends 'layout.twig' %}
 {% import 'components/macros.twig' as ui %}
-{# The mail server's backups (#1724), for operators: the last backup, the tenants it covered and the last restore check (platform_backups.get). Read-only. #}
+{# The mail server's backups (#1724), for operators: the last backup, the tenants it covered, its copy off the server (#1720) and the last restore check (platform_backups.get). Read-only. #}
 {% macro state(part) %}<p class="mb-4 text-sm" data-words><span class="status-dot status-dot-{{ part.tone }}" aria-hidden="true"></span> {{ part.words }}</p>{% endmacro %}
 {% block content %}
   {% import _self as m %}
@@ -34,6 +34,22 @@
     </div>
   </section>
 
+  <section class="card mb-4" aria-labelledby="h-copy" data-copy data-state="{{ copy.state }}" data-tone="{{ copy.tone }}">
+    <div class="card-body">
+      <h2 id="h-copy" class="mb-1">Off-site copy</h2>
+      {{ m.state(copy) }}
+      {% if copy.last %}
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <div><dt class="muted">Last copy</dt><dd data-finished>{{ copy.last.finished_at|when }}</dd></div>
+          <div><dt class="muted">Result</dt><dd data-copy-result>{{ copy.last.ok ? 'Succeeded' : 'Failed' }}</dd></div>
+          <div><dt class="muted">Last good copy</dt><dd data-last-good>{{ copy.last_good_at ? copy.last_good_at|when : 'None reported' }}</dd></div>
+          <div><dt class="muted">Backup in the last good copy</dt><dd data-copied-backup>{{ copy.backup_at ? copy.backup_at|when ~ ' (' ~ copy.ago ~ ')' : 'None' }}</dd></div>
+        </dl>
+      {% endif %}
+      <p class="muted mt-3 text-xs" data-offsite>This is what the script that copies the backups off this server reported. Mailkern cannot see the copy itself: only a restore from it proves that it works.</p>
+    </div>
+  </section>
+
   <section class="card mb-4" aria-labelledby="h-check" data-check data-state="{{ check.state }}" data-tone="{{ check.tone }}">
     <div class="card-body">
       <h2 id="h-check" class="mb-1">Last restore check</h2>
@@ -52,6 +68,4 @@
       <p class="muted mt-3 text-xs" data-check-limit>A check covers one tenant's backup file, and only the last check is kept. A pass here can hide an earlier failure on another tenant's file.</p>
     </div>
   </section>
-
-  <p class="alert-info text-sm" data-offsite>Mailkern does not check the copy on the Storage Box. This page says only that the backup files were written on the mail server.</p>
 {% endblock %}

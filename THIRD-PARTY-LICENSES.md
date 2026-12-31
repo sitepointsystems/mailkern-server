@@ -144,6 +144,10 @@ To read before publishing or signing:
 
 None: the mail server uses the Go standard library only (BSD-3-Clause, see the golang image below).
 
+## Protocols under others' patents
+
+- **Exchange ActiveSync** (Microsoft): implemented in `mailserver/extensions/activesync`, Mailkern's own code from Microsoft's published specifications, and off by default for every mailbox. Using ActiveSync is at your own risk: Microsoft holds patents on the ActiveSync protocol, and you should obtain a licence from Microsoft before you use it. Mailkern holds no licence from Microsoft for ActiveSync, and the AGPL gives you none.
+
 ## Container images
 
 | Image | Licence of its main program | Use | Note |

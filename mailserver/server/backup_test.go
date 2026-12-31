@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/textproto"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -37,6 +38,33 @@ func TestTheDaemonReportsTheBackupStatus(t *testing.T) {
 	long := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err := backupstatus.RecordBackup(root, backupstatus.Backup{Started: long, Finished: long, Tenants: 1}, []string{mbOne.Tenant}); err != nil {
 		t.Fatal(err)
+	}
+	// the off-site copy's file (#1720) is read at each request too, and a damaged one changes nothing else
+	offsite := func(content string) map[string]any {
+		t.Helper()
+		if content != "" {
+			if err := os.WriteFile(filepath.Join(root, backupstatus.Dir, backupstatus.OffsiteFile), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h := healthz(t, addrs.Internal)
+		b, _ := h["backups"].(map[string]any)
+		o, _ := b["offsite"].(map[string]any)
+		if h["status"] != "ok" || b["state"] != backupstatus.StateRecorded || o == nil {
+			t.Fatalf("%v", h)
+		}
+		return o
+	}
+	if o := offsite(""); o["state"] != backupstatus.StateNone {
+		t.Fatalf("%v", o)
+	}
+	if o := offsite(`{"version":1,"last_copy":`); o["state"] != backupstatus.StateUnreadable {
+		t.Fatalf("%v", o)
+	}
+	run := `{"finished_at":"2026-01-01T00:30:00Z","ok":true,"backup_finished_at":"2026-01-01T00:00:00Z"}`
+	o := offsite(`{"version":1,"last_copy":` + run + `,"last_good_copy":` + run + `}`)
+	if g, _ := o["last_good_copy"].(map[string]any); o["state"] != backupstatus.StateRecorded || g["ok"] != true || g["backup_finished_at"] != "2026-01-01T00:00:00Z" {
+		t.Fatalf("%v", o)
 	}
 	h := healthz(t, addrs.Internal)
 	b, _ := h["backups"].(map[string]any)

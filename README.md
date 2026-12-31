@@ -12,6 +12,10 @@ Status: in development; [docs/PROGRESS.md](docs/PROGRESS.md) says what is done. 
 - [docs/REUSE.md](docs/REUSE.md): which files come from HeySender, and from which commit.
 - [docs/DOMAIN-CONNECT.md](docs/DOMAIN-CONNECT.md): *Connect your DNS*, which adds a mail domain's records at its DNS provider through Domain Connect, with no API key; the signing key, and what the owner does before it works.
 
+## ActiveSync and Microsoft's patents
+
+The mail server can also serve phones over Exchange ActiveSync, as an "Exchange" account with push. It is built in and **off by default for every mailbox**. **Using ActiveSync is at your own risk: Microsoft holds patents on the ActiveSync protocol, and you should obtain a licence from Microsoft before you use it.** Mailkern holds no licence from Microsoft for ActiveSync, and the AGPL gives you none ([LICENSING.md](LICENSING.md)). How to turn it on: [mailserver/extensions/activesync/docs/OPERATIONS.md](mailserver/extensions/activesync/docs/OPERATIONS.md).
+
 ## Requirements
 
 - **Docker** with Compose v2. Everything runs in containers: the application, its tests, and Composer.

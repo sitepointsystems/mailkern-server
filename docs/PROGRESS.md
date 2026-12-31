@@ -2,9 +2,24 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-31
+
+**The Backups page tells of the copy off the server** (this pull request, work item #1720, slice S1; [OPERATIONS.md](OPERATIONS.md), "The off-site copy").
+- **Was:** the page said that Mailkern does not check that copy.
+- **Now:** the script that makes the copy can leave a small file in the mail volume, `backups/offsite.json`. mk-mail checks and reports it, and the API, the page and the dashboard show it.
+- **The limits are the backup's,** 7 and 13 hours, measured on the backup inside the copy. A fresh copy of an old backup is late.
+- **Without the file it says "not reported",** a warning once a tenant has mail. So an installation shows that warning until its copy script writes the file. Writing it is slice S2, which is not in this repository.
+- **No migration, no new setting.** The control plane and the mail server change together; with an older mail server the page says "not reported".
+
+**ActiveSync is part of the open source mail server** (work item #2873; [its README](../mailserver/extensions/activesync/README.md)).
+- **Was:** the extension for Exchange ActiveSync was in a repository of its own, and `mk-mail` here was built without it.
+- **Now:** it is in `mailserver/extensions/activesync` under the AGPL, and `mk-mail` is built with it.
+- **Off by default for every mailbox.** Microsoft holds patents on the protocol: obtain a licence before use. Mailkern holds none and the AGPL gives none. The readme, `LICENSING.md`, the third-party list and the admin say so.
+- **No new dependency, no migration, no new required setting.** A deployment that sets `MK_MAIL_BUILD_CONTEXT` goes on building from that repository.
+
 ## Status, 2026-12-30
 
-**The API gives a contact's photo** (this pull request, work item #2759; [MAILSERVER.md](MAILSERVER.md), "A contact's photo").
+**The API gives a contact's photo** (work item #2759; [MAILSERVER.md](MAILSERVER.md), "A contact's photo").
 - **Was:** a contact only said whether its card holds a photo.
 - **Now:** `GET …/contacts/{contact}/photo` gives it, with the key and scope that read the contact. `photo_version` in the contact and the list says when to fetch it again.
 - **Only a photo inside the card.** One at an outside address is never fetched, and `has_photo` is now false for it.
