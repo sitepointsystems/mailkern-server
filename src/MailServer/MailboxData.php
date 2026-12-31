@@ -14,7 +14,7 @@ interface MailboxData
     /** The calls, as mk-mail names them under /internal/v1/. */
     public const array CALLS = [
         'calendars/list', 'calendars/events', 'calendars/event', 'calendars/invitations', 'calendars/answer',
-        'contacts/books', 'contacts/list', 'contacts/get',
+        'contacts/books', 'contacts/list', 'contacts/get', 'contacts/photo',
         // the import of a calendar or contacts file (M8.6, #471): the file base64 encoded, at most 10 MiB
         'calendars/import', 'contacts/import',
         // the copy rules between two calendars (#1144 S2): run one rule now, or remove a rule's copies

@@ -45,8 +45,9 @@ final class McpTest extends AppTestCase
                 // is the SMTP intake's own call (slice 11); a set-up profile link (#728) is a way in for a person's
                 // own device, scanned from the screen, not something an agent hands on; a profile picture (#737) is a
                 // signed-in person's own face, uploaded and shown in their browser (MCP callers are keys and operators); an
+                // contact's photo (#2759) is an image for a program that syncs contacts; an
                 // eDiscovery export (M8.4) is a ZIP streamed to a person or a program, not to a model (the owner's yes of 2026-12-15).
-                self::assertTrue(str_ends_with($op->id, 'permanent_delete_preview') || in_array($op->id, ['me.choose_password', 'feedback.ses', 'users.view_as', 'me.view_as_end', 'smtp.submit', 'mailbox_setup.profile_link', 'me.picture.get', 'me.picture.image', 'me.picture.put', 'me.picture.delete', 'discovery.export', 'domain_icons.update', 'domain_icons.key_delete', 'domain_icons.remove_icons', 'platform_domain_icons.update', 'platform_domain_icons.key_delete', 'tenant_ai.update', 'tenant_ai.key_delete', 'tenant_ai.models', 'platform_ai.update', 'platform_ai.key_delete', 'platform_ai.models'], true), "$op->id is left out of the tools.");
+                self::assertTrue(str_ends_with($op->id, 'permanent_delete_preview') || in_array($op->id, ['me.choose_password', 'feedback.ses', 'users.view_as', 'me.view_as_end', 'smtp.submit', 'mailbox_setup.profile_link', 'me.picture.get', 'me.picture.image', 'me.picture.put', 'me.picture.delete', 'contacts.photo', 'discovery.export', 'domain_icons.update', 'domain_icons.key_delete', 'domain_icons.remove_icons', 'platform_domain_icons.update', 'platform_domain_icons.key_delete', 'tenant_ai.update', 'tenant_ai.key_delete', 'tenant_ai.models', 'platform_ai.update', 'platform_ai.key_delete', 'platform_ai.models'], true), "$op->id is left out of the tools.");
             }
         }
         sort($expected);

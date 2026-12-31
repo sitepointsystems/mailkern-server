@@ -12,6 +12,7 @@
 //	/internal/v1/contacts/books         the mailbox's address books
 //	/internal/v1/contacts/list          one address book's contacts, searched and paged
 //	/internal/v1/contacts/get           one contact
+//	/internal/v1/contacts/photo         the photo embedded in one contact (#2759)
 //	/internal/v1/calendars/import       a calendar file (.ics) into a calendar (M8.6, work item #471; import.go)
 //	/internal/v1/contacts/import        a contacts file (.vcf) into an address book
 //	/internal/v1/notes/list            the mailbox's notes, searched and paged (work item #741)
@@ -58,6 +59,7 @@ type Contacts interface {
 	AddressBooks(mb store.Mailbox) ([]carddav.BookInfo, error)
 	List(mb store.Mailbox, bookID, query string, offset, max int) (carddav.ContactList, error)
 	Contact(mb store.Mailbox, bookID, contactID string) (carddav.Contact, error)
+	Photo(mb store.Mailbox, bookID, contactID string) (carddav.ContactPhoto, error)
 }
 
 // Notes is what the note calls read: jmapd.Notes, the notes of the mail store's Notes folders.
@@ -124,6 +126,7 @@ func Handler(cal Calendars, con Contacts, notes Notes, token string, log *slog.L
 		"/internal/v1/contacts/books": h.books,
 		"/internal/v1/contacts/list":  h.contacts,
 		"/internal/v1/contacts/get":   h.contact,
+		"/internal/v1/contacts/photo": h.photo,
 	} {
 		mux.HandleFunc(path, h.guard(f, kindContacts))
 	}
@@ -321,6 +324,19 @@ func (h *handler) contact(w http.ResponseWriter, req Request) {
 		return
 	}
 	answer(w, http.StatusOK, c)
+}
+
+func (h *handler) photo(w http.ResponseWriter, req Request) {
+	if req.AddressBook == "" || req.Contact == "" {
+		answer(w, http.StatusBadRequest, problem{"invalid_request"})
+		return
+	}
+	p, err := h.con.Photo(req.mailbox(), req.AddressBook, req.Contact)
+	if err != nil {
+		h.failed(w, req, "reading a photo", err)
+		return
+	}
+	answer(w, http.StatusOK, p)
 }
 
 func (h *handler) noteList(w http.ResponseWriter, req Request) {

@@ -2,9 +2,17 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2026-12-30
+
+**The API gives a contact's photo** (this pull request, work item #2759; [MAILSERVER.md](MAILSERVER.md), "A contact's photo").
+- **Was:** a contact only said whether its card holds a photo.
+- **Now:** `GET …/contacts/{contact}/photo` gives it, with the key and scope that read the contact. `photo_version` in the contact and the list says when to fetch it again.
+- **Only a photo inside the card.** One at an outside address is never fetched, and `has_photo` is now false for it.
+- **No migration, no new setting.** The control plane and the mail server change together. While only one of them is new, contacts show no photo.
+
 ## Status, 2026-12-29
 
-**The mail server's log survives a redeploy** (this pull request, work item #2621; [OPERATIONS.md](OPERATIONS.md), "mk-mail's log after a redeploy").
+**The mail server's log survives a redeploy** (work item #2621; [OPERATIONS.md](OPERATIONS.md), "mk-mail's log after a redeploy").
 - **Was:** the log went with the container, so after a redeploy nobody could see what happened before it.
 - **Now:** the same lines are also in files on the mail volume, for 14 days and at most 256 MiB.
 - **No migration.** One new setting, `MK_MAIL_LOG_DIR`, with a default. Only the mail server changes.

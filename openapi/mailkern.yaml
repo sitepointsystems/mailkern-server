@@ -3399,7 +3399,8 @@ paths:
       summary: The contacts of a mailbox's address book, in order of name
       description: |
         q searches the name, the organization, the e-mail addresses and the telephone numbers, without regard to case.
-        At most three e-mail addresses and telephone numbers each; contacts.get gives all. total counts the matches;
+        At most three e-mail addresses and telephone numbers each; contacts.get gives all. photo_version changes when
+        a contact's photo changes, so a client that keeps photos fetches only those (contacts.photo). total counts the matches;
         truncated says the address book holds more than the mail server reads in one call.
       tags: [Contacts]
       x-mailkern-access: tenant
@@ -3432,6 +3433,39 @@ paths:
       x-mcp-tool: contacts_get
       responses:
         "200": { description: The contact, content: { application/json: { schema: { $ref: "#/components/schemas/Contact" } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /v1/tenants/{tenant}/mailboxes/{mailbox}/address-books/{book}/contacts/{contact}/photo:
+    parameters:
+      - { $ref: "#/components/parameters/TenantId" }
+      - { $ref: "#/components/parameters/MailboxId" }
+      - { $ref: "#/components/parameters/AddressBookId" }
+      - { $ref: "#/components/parameters/ContactId" }
+    get:
+      operationId: contacts.photo
+      summary: The photo of one contact of a mailbox's address book
+      description: |
+        The bytes of the first photo embedded in the contact's card (vCard 3.0 ENCODING=b, or a data address as in
+        4.0), as they are stored: JPEG, PNG, WebP or GIF, told from the bytes and not from what the card says. The ETag
+        is the contact's photo_version. 404 when the contact is not there or has no such photo; a photo the card only
+        gives an outside address for is none, and that address is never fetched. A photo is as large as its card
+        allows (1 MiB a card by default). Not an MCP tool: an image is for a program, not a model.
+      tags: [Contacts]
+      x-mailkern-access: tenant
+      x-mailkern-scope: contacts:read
+      responses:
+        "200":
+          description: The photo
+          headers:
+            ETag: { schema: { type: string }, description: "The contact's photo_version, quoted" }
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -7068,7 +7102,7 @@ components:
     ContactSummary:
       type: object
       additionalProperties: false
-      required: [object, id, address_book_id, mailbox_id, uid, name, organization, emails, phones, kind, updated_at]
+      required: [object, id, address_book_id, mailbox_id, uid, name, organization, emails, phones, kind, photo_version, updated_at]
       properties:
         object: { const: contact_summary }
         id: { type: string }
@@ -7080,6 +7114,7 @@ components:
         emails: { type: array, maxItems: 3, items: { type: string } }
         phones: { type: array, maxItems: 3, items: { type: string } }
         kind: { type: string, enum: [individual, group, org, location] }
+        photo_version: { type: [string, "null"], pattern: "^[0-9a-f]{32}$", description: "Changes when the photo changes, and only then; null when the contact has no photo contacts.photo gives" }
         updated_at: { type: [string, "null"], format: date-time }
     ContactList:
       type: object
@@ -7100,7 +7135,7 @@ components:
     Contact:
       type: object
       additionalProperties: false
-      required: [object, id, address_book_id, mailbox_id, uid, version, vcard_version, kind, name, family_name, given_name, nickname, organization, title, birthday, note, emails, phones, addresses, urls, categories, has_photo, updated_at]
+      required: [object, id, address_book_id, mailbox_id, uid, version, vcard_version, kind, name, family_name, given_name, nickname, organization, title, birthday, note, emails, phones, addresses, urls, categories, has_photo, photo_version, updated_at]
       properties:
         object: { const: contact }
         id: { type: string }
@@ -7123,7 +7158,8 @@ components:
         addresses: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/ContactValue" }, description: "Each address as lines" }
         urls: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/ContactValue" } }
         categories: { type: array, maxItems: 20, items: { type: string } }
-        has_photo: { type: boolean, description: "The card holds a photo (not given here)" }
+        has_photo: { type: boolean, description: "The card holds a photo that contacts.photo gives; false for one that is only an outside address" }
+        photo_version: { type: [string, "null"], pattern: "^[0-9a-f]{32}$", description: "Changes when the photo changes, and only then; null when the contact has no photo contacts.photo gives" }
         updated_at: { type: [string, "null"], format: date-time }
     NoteSummary:
       type: object
