@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 SitePoint Systems ApS
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# The core guard (#1491): this repository holds no code, doc, test or fixture of the private device sync extension,
-# which lives in a repository of its own and loads through the extension API. The build fails when any tracked file
-# (its text, binary files included, or its path) names the protocol, its binary format, its code pages, the path
-# its clients use, the Autodiscover schema that points at it, the Apple payload that sets it up, or the extension's
-# package path.
+# The core guard (#1491, #2873): the core and the control plane know no extension by name; the device sync extension
+# loads through the extension API, so a build can leave it out. The build fails when any tracked file outside the
+# places let through below (its text, binary files included, or its path) names the protocol, its binary format, its
+# code pages, the path its clients use, the Autodiscover schema that points at it, the Apple payload that sets it up,
+# or the extension's package path.
 #
 # Every push to main and every pull request (documentation included), and by hand; a pull request runs it once. It needs nothing but git and grep, so it
 # runs apart from the test suites, which check the same words (tests/Architecture/NoDeviceSyncInTheCoreTest.php and
@@ -30,14 +30,27 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: No device sync extension in the core
+      - name: The core names no device sync extension
         run: |
           pattern='active[s]ync|wb[x]ml|air[s]ync|folder[h]ierarchy|mobile[s]ync|com\.apple\.[e]as'
+          # Let through: the extension's own folder, the main package that builds it in, the texts that carry its
+          # patent warning and say how to turn it on, and the test of that warning.
+          allowed=(
+            ':!mailserver/extensions/active[s]ync/*'
+            ':!mailserver/cmd/mk-mail/main.go'
+            ':!README.md'
+            ':!LICENSING.md'
+            ':!THIRD-PARTY-LICENSES.md'
+            ':!bin/third-party-licenses'
+            ':!docs/OPERATIONS.md'
+            ':!docs/PROGRESS.md'
+            ':!tests/Architecture/Active[S]yncNoticeTest.php'
+          )
           found=0
-          if git grep -n -i -E "$pattern"; then found=1; fi
-          if git ls-files | grep -i -E "$pattern"; then found=1; fi
+          if git grep -n -i -E "$pattern" -- . "${allowed[@]}"; then found=1; fi
+          if git ls-files -- . "${allowed[@]}" | grep -i -E "$pattern"; then found=1; fi
           if [ "$found" -ne 0 ]; then
-            echo "::error::The core names the private device sync extension (the lines above)."
+            echo "::error::The core names the device sync extension (the lines above)."
             exit 1
           fi
-          echo "The core holds no device sync code, doc, test or fixture."
+          echo "Nothing outside the places let through names the device sync extension."

@@ -434,7 +434,7 @@ JMAP, CalDAV and CardDAV are plain HTTP listeners (step 1). A proxy ends TLS on 
 
 The two push routes answer 404 while their push is off ("Push to the iPhone app" below), so they may be there from the start. Without them an app's registration gets the web client's page, and the phone gets no notification. Route these two prefixes only, not all of `/push/`.
 
-An image built with an extension may need one more route on this host name for the protocol the extension serves. The extension's own docs name it, with what it needs of the proxy; the core needs none. (#1491)
+An extension may need one more route on this host name for the protocol it serves. The extension's own docs name it, with what it needs of the proxy; the core needs none. (#1491) ActiveSync, which is built in and off for every mailbox, needs one only where you turn it on: [its OPERATIONS.md](../mailserver/extensions/activesync/docs/OPERATIONS.md), and read the patent warning there first.
 
 What every route needs:
 - **`X-Forwarded-Proto: https`.** The listeners take a password only with it (JMAP answers 403 without it, CalDAV and CardDAV refuse the login). Only the proxy may set it: never route these listeners without TLS in front.
@@ -581,6 +581,8 @@ It proves the file, its mode and that the settings belong together. It does not 
 
 ## Build the mail server with an extension
 
+ActiveSync needs none of this: it is in this repository and built in since #2873, off for every mailbox. This section is for an extension in a repository of its own.
+
 An extension is compiled into `mk-mail` ([ARCHITECTURE.md](ARCHITECTURE.md), "How to add an extension"), so a deployment that wants one builds `mk-mail` from the extension's own repository (#1815). Two settings do it, and nothing else in the compose file changes: the same ports, volume, hardening and environment.
 
 | Variable | Secret | Value |
@@ -593,7 +595,7 @@ An extension is compiled into `mk-mail` ([ARCHITECTURE.md](ARCHITECTURE.md), "Ho
 - **The token** is a build secret under the name `GIT_AUTH_TOKEN`, which BuildKit uses to fetch the repository. It is not a build argument and is not in the image or its history. When it expires, the next deploy fails while building and the running containers are not replaced by that build.
 - **Docker Compose 2.17 or newer** on the host that builds.
 - **A new commit in the extension's repository does not deploy by itself.** Deploy the application again.
-- **Check:** ask a path the extension serves, on the JMAP listener's loopback port. The core answers 404 there.
+- **Check:** ask a path the extension serves, on the JMAP listener's loopback port. An `mk-mail` without it answers 404 there.
 - **Undo:** empty `MK_MAIL_BUILD_CONTEXT` and deploy. The store is the same for both.
 
 ## Serve the web client
