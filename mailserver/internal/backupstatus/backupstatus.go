@@ -3,7 +3,8 @@
 
 // Package backupstatus is the small file that says how the last backup and the last restore check went (#1719).
 // mk-admin backup and verify-backup write it in the store's backups/, and mk-mail reports it on /healthz. It holds
-// times, counts and store ids: never an address, a name or an error's text.
+// times, counts and store ids: never an address, a name or an error's text. Beside it a script on the host may say how
+// the copy of the backups off the server went (offsite.go, #1720).
 package backupstatus
 
 import (
@@ -78,43 +79,34 @@ type Report struct {
 	LastGood      *Backup `json:"last_good_backup,omitempty"`
 	LastCheck     *Check  `json:"last_check,omitempty"`
 	LastGoodCheck *Check  `json:"last_good_check,omitempty"`
+	// Offsite has a file and a state of its own, so it is told whatever State says.
+	Offsite Offsite `json:"offsite"`
 }
 
 // ReportOf reads the status of the store at root for /healthz, with at most MaxReportedIDs failed ids.
 func ReportOf(root string) Report {
+	r := Report{State: StateNone, Offsite: OffsiteOf(root, time.Now())}
 	s, err := Read(root)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Report{State: StateNone}
+		return r
 	}
 	if err != nil {
-		return Report{State: StateUnreadable}
+		r.State = StateUnreadable
+		return r
 	}
 	if b := s.LastBackup; b != nil && len(b.FailedIDs) > MaxReportedIDs {
 		b.FailedIDs = b.FailedIDs[:MaxReportedIDs]
 	}
-	return Report{State: StateRecorded, LastBackup: s.LastBackup, LastGood: s.LastGood, LastCheck: s.LastCheck, LastGoodCheck: s.LastGoodCheck}
+	r.State = StateRecorded
+	r.LastBackup, r.LastGood, r.LastCheck, r.LastGoodCheck = s.LastBackup, s.LastGood, s.LastCheck, s.LastGoodCheck
+	return r
 }
 
 // Read reads and checks the status file of the store at root; without one the error is fs.ErrNotExist.
 func Read(root string) (Status, error) {
-	p := filepath.Join(root, Dir, File)
-	// Looked at before it is opened: opening a pipe would wait.
-	if info, err := os.Lstat(p); err != nil {
-		return Status{}, err
-	} else if !info.Mode().IsRegular() {
-		return Status{}, errors.New("the backup status is not a regular file")
-	}
-	f, err := os.Open(p)
+	data, err := readSmall(root, File, maxFile)
 	if err != nil {
 		return Status{}, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
-	if err != nil {
-		return Status{}, err
-	}
-	if len(data) > maxFile {
-		return Status{}, errors.New("the backup status file is too large")
 	}
 	var s Status
 	if err := json.Unmarshal(data, &s); err != nil {
@@ -124,6 +116,30 @@ func Read(root string) (Status, error) {
 		return Status{}, errors.New("the backup status file does not hold a status of this version")
 	}
 	return s, nil
+}
+
+// readSmall reads a regular file of at most limit bytes in the backups/ of the store at root.
+func readSmall(root, name string, limit int64) ([]byte, error) {
+	p := filepath.Join(root, Dir, name)
+	// Looked at before it is opened: opening a pipe would wait.
+	if info, err := os.Lstat(p); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", name)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s is too large", name)
+	}
+	return data, nil
 }
 
 func (s Status) valid() bool {

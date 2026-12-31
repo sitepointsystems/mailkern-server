@@ -5249,7 +5249,7 @@ paths:
   /v1/platform/backups:
     get:
       operationId: platform_backups.get
-      summary: How the mail server's backups and restore checks go (operators only)
+      summary: How the mail server's backups, their off-site copy and restore checks go (operators only)
       description: |
         #1724. The last backup of every tenant and the last restore check, read from the mail server's health when this
         is called, with a state and a level for each. backup is late when the last run that covered every tenant ended
@@ -5257,7 +5257,14 @@ paths:
         is critical. restore_check is a warning when the last check failed, or when the last passed one is older than
         check_late_after_seconds or missing. While no mail server is set, or no tenant has mail on it, never_run and
         unknown are level ok. A check covers one tenant's file and only the last one is kept, so a pass can hide an
-        earlier failure on another's. The copy of the files outside the server is not checked. Read-only.
+        earlier failure on another's.
+
+        offsite_copy (#1720) is the copy of the backups off the server, as the script that makes it reported it in the
+        mail volume (docs/OPERATIONS.md, "The off-site copy"). It has the backup's limits, measured on backup_at, the end
+        of the backup inside the last good copy, not on when the copy ran. failed is a warning, and critical once
+        backup_at is past critical_after_seconds or missing; no_backup, a copy without a complete backup, is critical;
+        not_reported, unreadable and unknown are a warning, or level ok while there is nothing to back up. It says that
+        the copy reported success, not that it can be restored. Read-only.
       tags: [Mailboxes]
       x-mailkern-access: operator
       x-mcp-tool: platform_backups_get
@@ -6722,7 +6729,7 @@ components:
     PlatformBackups:
       type: object
       additionalProperties: false
-      required: [object, unknown_reason, backup, restore_check, late_after_seconds, critical_after_seconds, check_late_after_seconds]
+      required: [object, unknown_reason, backup, offsite_copy, restore_check, late_after_seconds, critical_after_seconds, check_late_after_seconds]
       properties:
         object: { const: platform_backups }
         unknown_reason: { type: [string, "null"], enum: [not_configured, not_answering, not_reported, unreadable, null], description: "Why the states are unknown: no mail server is set, it did not answer, it reports no backups (no mail store, or an older version), or its record cannot be read. Null otherwise" }
@@ -6760,6 +6767,24 @@ components:
                       name: { type: [string, "null"] }
             last_good_at: { type: [string, "null"], format: date-time, description: "When the last run that covered every tenant ended" }
             last_good_age_seconds: { type: [integer, "null"], minimum: 0 }
+        offsite_copy:
+          type: object
+          additionalProperties: false
+          required: [state, level, last, last_good_at, backup_at, backup_age_seconds]
+          properties:
+            state: { type: string, enum: [ok, late, failed, no_backup, not_reported, unreadable, unknown] }
+            level: { type: string, enum: [ok, warning, critical] }
+            last:
+              type: [object, "null"]
+              description: "The last copy, whether it failed or not"
+              additionalProperties: false
+              required: [finished_at, ok]
+              properties:
+                finished_at: { type: string, format: date-time }
+                ok: { type: boolean, description: "The copy reported success" }
+            last_good_at: { type: [string, "null"], format: date-time, description: "When the last good copy ended" }
+            backup_at: { type: [string, "null"], format: date-time, description: "When the backup of every tenant inside the last good copy ended" }
+            backup_age_seconds: { type: [integer, "null"], minimum: 0, description: "The age of that backup, which the limits are measured on" }
         restore_check:
           type: object
           additionalProperties: false

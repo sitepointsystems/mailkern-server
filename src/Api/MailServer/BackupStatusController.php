@@ -11,7 +11,7 @@ use Mailkern\Api\ApiRequest;
 use Mailkern\Api\ApiResult;
 use Mailkern\MailServer\BackupStatusService;
 
-/** platform_backups.get (work item #1724): how the mail server's backups and restore checks go, for operators only. */
+/** platform_backups.get (work item #1724): how the mail server's backups, their off-site copy and restore checks go, for operators only. */
 final class BackupStatusController
 {
     public function __construct(private readonly BackupStatusService $backups)

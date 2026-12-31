@@ -15,7 +15,7 @@ Everything `mk-mail` keeps is on its volume, mounted at `/var/lib/mailkern-mail`
 | `spool/trace/` | the mail trace's journal before it is shipped to the control plane | no: the control plane's database holds the trace, and the host backup dumps that database |
 | `spool/log/` | mk-mail's own log, the lines `docker logs` shows, kept over a redeploy (#2621) | no: it is for finding out what happened, and is removed after 14 days |
 | `acme/` | the ACME account key and the certificate | no: it holds a private key, and a lost certificate is issued again at start |
-| `backups/` | the backup files `mk-admin backup` writes (the default `-out`), and `status.json`, how the last run and the last restore check went | they are the backup |
+| `backups/` | the backup files `mk-admin backup` writes (the default `-out`), `status.json`, how the last run and the last restore check went, and `offsite.json`, how the last copy off the server went ("The off-site copy" below) | they are the backup |
 | `tmp/` | files being written | no |
 
 One part of `tenants/` is not in a backup: each mailbox's `search/`, its word index, which is made again from the messages.
@@ -54,7 +54,7 @@ Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB 
   - **A status that cannot be written** is a warning on stderr. The backup and its exit status stay as they were.
   - **`mk-mail` reports it** on the internal `/healthz` under `backups`: `state` is `recorded`, `none` (nothing recorded yet) or `unreadable`, with `last_backup`, `last_good_backup`, `last_check` and `last_good_check`, and at most 20 failed ids (`failed` counts them all). A late or failed backup never changes `status` from `ok`.
   - **Platform operators see it** at `/platform/backups` (`platform_backups.get`, #1724), read at `MAILSERVER_URL`: the last run, the tenants it covered, the failed ones by name, and the last restore check. The page and the dashboard's "Worth a look" warn when the last complete backup is over 7 hours old (red over 13), when the last run failed or none is recorded, and when the last restore check failed or none has passed for 35 days.
-  - **It does not say** whether the host backup carried the files to the Storage Box. Mailkern cannot see that.
+  - **It does not say** whether the files left the server. That is the off-site copy's own report, below.
 - **Owner: the schedule.** A root cron line on the host, 15 minutes before each run of the host backup (which runs at 00, 06, 12 and 18):
 
   ```
@@ -66,6 +66,63 @@ Tenants, mailboxes, addresses and passwords live in the control plane's MariaDB 
   1. **Leave it as it is.** This works today; it only costs space.
   2. **A volume of its own for the backups.** Mount one at, say, `/var/backups/mailkern-mail`, pass `-out` to `mk-admin backup`, and add the live mail volume to the host backup's `VOLUME_EXCLUDES`. This is a compose change and waits for the owner's approval.
 - **Retention.** Two files per tenant on the volume, plus the host backup's own generations and the Storage Box's daily snapshots (20 kept). The newest backup is at most six hours old. Mail that arrives between backups is lost with the host, unless senders still hold it: they retry for days while the server is down.
+
+### The off-site copy (`offsite.json`, #1720)
+
+Mailkern has no access to the place the backups are copied to, and gets no password for it. The script that makes the copy says how it went, in one small file in the mail volume: `backups/offsite.json`, beside `status.json`. mk-mail reads it at each `/healthz`, and the Backups page, the API and the dashboard show it. Without the file they say *not reported*, never ok.
+
+This is the whole format. Two copies are described: the last one, and the last good one, which a failed copy leaves as it was.
+
+```json
+{
+  "version": 1,
+  "last_copy": {
+    "finished_at": "2026-12-07T12:25:10Z",
+    "ok": false,
+    "backup_finished_at": null
+  },
+  "last_good_copy": {
+    "finished_at": "2026-12-07T06:25:10Z",
+    "ok": true,
+    "backup_finished_at": "2026-12-07T05:46:30Z"
+  }
+}
+```
+
+| Field | Type | What |
+|---|---|---|
+| `version` | number, required | `1` |
+| `last_copy` | object, required | the copy that ended last, good or failed |
+| `last_good_copy` | object or `null` | the last copy that succeeded; `null` or left out when there has been none. When `last_copy` is good, the two hold the same values |
+| `finished_at` | time, required in both | when the copy ended |
+| `ok` | `true` or `false`, required in both | whether the whole copy reported success. Always `true` in `last_good_copy` |
+| `backup_finished_at` | time or `null` | when the Mailkern backup inside that copy ended; `null` or left out when the copy holds none. Always `null` when `ok` is `false`. Never after `finished_at` |
+
+- **A time** is a string in UTC with whole seconds and a `Z`: `YYYY-MM-DDTHH:MM:SSZ`, as `date -u +%Y-%m-%dT%H:%M:%SZ` prints it. An offset such as `+00:00`, a fraction, or a time more than 5 minutes ahead of the server's clock makes the file unreadable.
+- **The backup's time comes from the copy, not from the live volume:** read `last_good_backup.finished_at` in the `backups/status.json` that was copied, and write it unchanged. The live file may already tell of a newer backup, which is not in the copy. No such file or no `last_good_backup` in it: `null`. With `mk-admin backup -out` elsewhere, the copy must hold that directory too, or the time says nothing of the files.
+- **Size:** at most 4 KiB (4,096 bytes). UTF-8 JSON, one object. Fields not named here are ignored. Put no address, name, host or error text in it.
+- **The file:** a regular file, not a link, that mk-mail's user (uid 10001) can read; the directory is that user's, mode 0700. When another user writes it, mode 0644.
+- **Writing it:** write a new file in `backups/` and rename it to `offsite.json`, so half a file is never read. The container controls that directory, so a script that runs as root first checks that `backups/` is no link. After a failed copy, carry `last_good_copy` over from the file that is there; when that cannot be read, write `null`.
+- **When to copy:** soon after `mk-admin backup`. The limits below are on the backup's age, so with both every 6 hours, a copy that ends more than an hour after its backup is late just before the next one.
+
+What becomes of it:
+
+- **On `/healthz`** it is `backups.offsite`: `state` is `recorded`, `none` (no file) or `unreadable` (too large, not JSON, a field missing or wrong, a link), with `last_copy` and `last_good_copy` as in the file. It never changes `status` from `ok`.
+- **In the API** (`platform_backups.get`, `offsite_copy`) and on the page:
+
+| State | When | Level |
+|---|---|---|
+| `ok` | the last copy is good, and the backup in it is at most 7 hours old | ok |
+| `late` | the last copy is good, and the backup in it is over 7 hours old | warning; critical over 13 hours |
+| `failed` | the last copy failed | warning; critical when the backup in the last good copy is over 13 hours old, or there is none |
+| `no_backup` | the last copy is good and holds no backup of every tenant | critical |
+| `not_reported` | no file, or a mail server from before #1720 | warning |
+| `unreadable` | the file is damaged | warning |
+| `unknown` | no mail server is set, or it does not answer | warning |
+
+  While no tenant has mail on the server there is nothing to back up. Then a missing report or backup is no warning, but the page still does not show it as ok.
+- **The dashboard's "Worth a look"** names each of these that is not ok; `unknown` is under the backup's own line.
+- **What it proves:** that the copy reported success. Not that it can be restored: only a restore from it does ("Checking a backup" below).
 
 ### Calendars and contacts (format version 2)
 

@@ -363,8 +363,8 @@ final class PlatformDashboard
     }
 
     /**
-     * The mail server's backup and restore check, each when it needs a look (platform_backups.get, #1724), as items of
-     * "Worth a look"; a single one when the mail server's record cannot be read.
+     * The mail server's backup, its copy off the server (#1720) and the restore check, each when it needs a look
+     * (platform_backups.get, #1724), as items of "Worth a look"; a single one when the mail server's record cannot be read.
      *
      * @return list<array{key: string, tone: string, label: string, count: ?int, more: bool, href: string}>
      */
@@ -380,6 +380,13 @@ final class PlatformDashboard
                 'failed' => 'The mail server\'s last backup did not cover every tenant',
                 'never_run' => 'The mail server has no recorded backup',
                 'unknown' => 'How the mail server\'s backups go is not known',
+            ],
+            'offsite_copy' => [
+                'late' => 'The backup in the last off-site copy is old',
+                'failed' => 'The last off-site copy of the backups failed',
+                'no_backup' => 'The last off-site copy holds no complete backup',
+                'not_reported' => 'Whether the backups are copied off the server is not reported',
+                'unreadable' => 'The report of the off-site copy cannot be read',
             ],
             'restore_check' => [
                 'late' => 'No restore check of a backup has passed for over a month',
@@ -399,7 +406,7 @@ final class PlatformDashboard
 
     /**
      * Open items worth a look, worst first, each linked to where it is dealt with: feedback events that failed or
-     * matched no message, a late or failed backup or restore check, open notices per tenant, tenants with mail held by their limit, a silent feedback
+     * matched no message, a late or failed backup, off-site copy or restore check, open notices per tenant, tenants with mail held by their limit, a silent feedback
      * pipeline and failing domains or connections. An empty list means nothing waits.
      *
      * @param list<array<string, mixed>> $notices
