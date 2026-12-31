@@ -10,10 +10,11 @@ namespace Mailkern\Tests\Architecture;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The guard over the whole repository (#1491, #1427 S5): the core holds no code, doc, test or fixture of the private
- * device sync extension. The mail server's module has a guard of its own (mailserver/extensions/guard_test.go); this
- * one reads every other file too: the control plane, templates, the API's spec, docs, tests, fixtures, compose and
- * the web client. Every file is read, whatever its kind, and its path is checked as well.
+ * The guard over the whole repository (#1491, #1427 S5, #2873): the core and the control plane know no extension by
+ * name, so a build can leave the device sync extension out. The mail server's module has a guard of its own
+ * (mailserver/extensions/guard_test.go); this one reads every other file too: the control plane, templates, the API's
+ * spec, docs, tests, fixtures, compose and the web client. Every file is read, whatever its kind, and its path is
+ * checked as well, except the places in unguarded().
  *
  * The words are put together here so this file does not hold them itself.
  */
@@ -34,9 +35,9 @@ final class NoDeviceSyncInTheCoreTest extends TestCase
     }
 
     /**
-     * The folders that are not the repository's own files (dependencies, build output, the local scratch folder).
-     * Nothing of the repository's own is exempt: the extension and the distribution that built it in left the core
-     * at the split (S5b) for a repository of their own, which requires the core at a tag.
+     * The folders that are not the repository's own files (dependencies, build output, the local scratch folder), and
+     * what may name the extension: its own folder, the main package that builds it in, the texts that carry its patent
+     * warning and say how to turn it on, and the test of that warning.
      *
      * @return list<string>
      */
@@ -49,18 +50,27 @@ final class NoDeviceSyncInTheCoreTest extends TestCase
             'var/',
             'public/build/',
             'public/assets/',
+            'mailserver/extensions/' . 'active' . 'sync/',
+            'mailserver/cmd/mk-mail/main.go',
+            'README.md',
+            'LICENSING.md',
+            'THIRD-PARTY-LICENSES.md',
+            'bin/third-party-licenses',
+            'docs/OPERATIONS.md',
+            'docs/PROGRESS.md',
+            'tests/Architecture/' . 'Active' . 'SyncNoticeTest.php',
         ];
     }
 
     public function testTheRepositoryHoldsNoDeviceSyncOutsideTheExtension(): void
     {
         $found = self::findings(dirname(__DIR__, 2), self::unguarded());
-        self::assertSame([], $found, "The core holds what belongs to the private extension:\n" . implode("\n", $found));
+        self::assertSame([], $found, "The core holds what belongs to the extension:\n" . implode("\n", $found));
     }
 
     /**
      * The guard bites: a planted route, a code page table, a fixture of the binary format, a doc and a copy of the
-     * extension's own folder are each found; a dependency's folder is not read.
+     * extension's folder elsewhere are each found; the extension's own folder and a dependency's are not read.
      */
     public function testTheGuardFindsWhatIsPlanted(): void
     {
@@ -79,13 +89,14 @@ final class NoDeviceSyncInTheCoreTest extends TestCase
             $write('docs/notes.md', 'The WB' . "XML parser.\n");
             $write('fine/fine.php', "<?php\n");
             $write('mailserver/extensions/' . 'active' . 'sync/handler.go', 'const p = "/Microsoft-Server-' . 'Active' . 'Sync"');
+            $write('mailserver/internal/' . 'active' . 'sync/handler.go', 'const p = "/Microsoft-Server-' . 'Active' . 'Sync"');
             $write('vendor/some/lib.php', 'mobile' . 'sync');
             $g = self::guarded();
             $want = [
                 'docs/notes.md: ' . $g[1],
-                'mailserver/extensions/' . 'active' . 'sync/handler.go: ' . $g[0],
-                'mailserver/extensions/' . 'active' . 'sync/handler.go: ' . $g[6],
-                'mailserver/extensions/' . 'active' . 'sync/handler.go: the name holds ' . $g[0],
+                'mailserver/internal/' . 'active' . 'sync/handler.go: ' . $g[0],
+                'mailserver/internal/' . 'active' . 'sync/handler.go: ' . $g[6],
+                'mailserver/internal/' . 'active' . 'sync/handler.go: the name holds ' . $g[0],
                 'src/Planted.php: ' . $g[0],
                 'src/Planted.php: ' . $g[6],
                 'templates/codepages.twig: ' . $g[2],

@@ -13,9 +13,10 @@ import (
 	"testing"
 )
 
-// The guard (#1491, #1427 S5): the core holds no code, doc, test or fixture of the private device sync extension.
-// Every file of the module is read, whatever its kind, and none may name the protocol, its binary format, its code
-// pages, the path its clients use, the Autodiscover schema that points at it, or the Apple payload that sets it up.
+// The guard (#1491, #1427 S5, #2873): the core knows no extension by name, so a build can leave the device sync
+// extension out. Every file of the module is read, whatever its kind, and outside the paths in unguarded none may name
+// the protocol, its binary format, its code pages, the path its clients use, the Autodiscover schema that points at
+// it, or the Apple payload that sets it up.
 //
 // The words are put together here so this file does not hold them itself.
 var guarded = []string{
@@ -28,9 +29,8 @@ var guarded = []string{
 	"microsoft-server-" + "active" + "sync",
 }
 
-// unguarded are the paths that may hold them. None does: the extension and the distribution that built it in left
-// the core at the split (S5b); they live in their own repository, which requires this module at a tag.
-var unguarded []string
+// unguarded are the paths that may hold them: the extension's own folder, and the main package that builds it in.
+var unguarded = []string{"extensions/" + "active" + "sync/", "cmd/mk-mail/main.go"}
 
 // guardFindings reads every file under root and reports each that holds a guarded word, as "file: word".
 func guardFindings(t *testing.T, root string, skip []string) []string {
@@ -78,19 +78,20 @@ func guardFindings(t *testing.T, root string, skip []string) []string {
 	return out
 }
 
-// The core's module holds none of the guarded words outside the paths that leave it at the split.
+// The core's module holds none of the guarded words outside the extension and the main package that builds it in.
 func TestTheCoreHoldsNoDeviceSyncCode(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v := guardFindings(t, root, unguarded); len(v) > 0 {
-		t.Fatalf("the core holds what belongs to the private extension:\n%s", strings.Join(v, "\n"))
+		t.Fatalf("the core holds what belongs to the extension:\n%s", strings.Join(v, "\n"))
 	}
 }
 
 // The guard bites: a planted handler for the protocol's path, a code page table, a fixture of the binary format and
-// a doc, in any case and in a file of any kind, are each found, and so is a copy of the extension's own folder.
+// a doc, in any case and in a file of any kind, are each found, and so is a copy of the extension's folder elsewhere;
+// the extension's own folder and the main package that builds it in are not.
 func TestTheGuardFindsWhatIsPlanted(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, src string) {
@@ -109,6 +110,8 @@ func TestTheGuardFindsWhatIsPlanted(t *testing.T) {
 	write("docs/notes.md", "The WB"+"XML parser.\n")
 	write("fine/fine.go", "package fine\n")
 	write("extensions/"+"active"+"sync/handler.go", "package x\n\nconst p = \"/Microsoft-Server-"+"Active"+"Sync\"\n")
+	write("cmd/mk-mail/main.go", "package main\n\nimport _ \"x/"+"active"+"sync\"\n")
+	write("internal/"+"active"+"sync/handler.go", "package x\n\nconst p = \"/Microsoft-Server-"+"Active"+"Sync\"\n")
 	got := guardFindings(t, root, unguarded)
 	slices.Sort(got)
 	want := []string{
@@ -118,9 +121,9 @@ func TestTheGuardFindsWhatIsPlanted(t *testing.T) {
 		"internal/testdata/sync.wb" + "xml: the name holds " + guarded[1],
 		"server/planted.go: " + guarded[0],
 		"server/planted.go: " + guarded[6],
-		"extensions/" + "active" + "sync/handler.go: " + guarded[0],
-		"extensions/" + "active" + "sync/handler.go: " + guarded[6],
-		"extensions/" + "active" + "sync/handler.go: the name holds " + guarded[0],
+		"internal/" + "active" + "sync/handler.go: " + guarded[0],
+		"internal/" + "active" + "sync/handler.go: " + guarded[6],
+		"internal/" + "active" + "sync/handler.go: the name holds " + guarded[0],
 	}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

@@ -8,12 +8,18 @@
 //	mk-mail healthcheck   exit 0 when the daemon's /healthz answers ok (the container's health check)
 //	mk-mail version       print the version
 //
-// This is the core distribution: it builds in no extension. A distribution with extensions is a main package of
-// its own, in another module that requires this one at a tag: it imports server and each extension it wants, and
-// every extension registers itself through the extension API (package ext).
+// This is the distribution: it chooses the extensions the binary is built with, by importing them. Each registers
+// itself through the extension API (package ext). ActiveSync is off for every mailbox until it is turned on for one;
+// Microsoft holds patents on the protocol, and a licence should be obtained before use
+// (mailserver/extensions/activesync/LICENSING.md). Without its import line the daemon has none of it. A distribution
+// with other extensions is a main package of its own, which may live in another module.
 package main
 
-import "github.com/sitepointsystems/mailkern-server/mailserver/server"
+import (
+	"github.com/sitepointsystems/mailkern-server/mailserver/server"
+
+	_ "github.com/sitepointsystems/mailkern-server/mailserver/extensions/activesync"
+)
 
 func main() {
 	server.Main()

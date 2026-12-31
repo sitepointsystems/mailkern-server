@@ -20,6 +20,10 @@ uses keeps its own licences: see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.
 
 A mail server extension built into an image may implement someone else's protocol. Each extension carries its own licensing notes in its folder (a `LICENSING.md` beside its code), patents included, and they apply to every image built with it. The control plane shows an extension's statement next to its protocol's switch.
 
+### ActiveSync and Microsoft's patents
+
+`mk-mail` is built with an extension for Microsoft's Exchange ActiveSync protocol (`mailserver/extensions/activesync`). It is off by default for every mailbox. **Using ActiveSync is at your own risk: Microsoft holds patents on the ActiveSync protocol, and you should obtain a licence from Microsoft before you use it.** Mailkern holds no licence from Microsoft for ActiveSync, and neither licence above gives you one: the AGPL and the commercial licence cover Mailkern's code, not Microsoft's patents. See the extension's [LICENSING.md](mailserver/extensions/activesync/LICENSING.md).
+
 ## Asking for a commercial licence
 
 Write to **info@mailkern.com** and say who you are and how you want to use Mailkern.
