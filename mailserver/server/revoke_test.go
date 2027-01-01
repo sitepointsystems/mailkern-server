@@ -35,6 +35,8 @@ type revokeControlPlane struct {
 	changedAt   time.Time
 	selectors   []string
 	unavailable bool
+	silentFor   string // a mailbox id whose credentials get no answer
+	asked       int
 }
 
 func (cp *revokeControlPlane) serve(t *testing.T) *controlplane.Client {
@@ -45,7 +47,8 @@ func (cp *revokeControlPlane) serve(t *testing.T) *controlplane.Client {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cp.mu.Lock()
 		defer cp.mu.Unlock()
-		if cp.unavailable {
+		cp.asked++
+		if cp.unavailable || cp.silentFor != "" && strings.Contains(r.URL.Path, cp.silentFor) {
 			w.WriteHeader(502)
 			return
 		}
@@ -151,5 +154,120 @@ func TestTheRevokerEndsSessionsOfAPausedOrGoneMailbox(t *testing.T) {
 	r.handle(context.Background(), tenant)
 	if !again.Load() {
 		t.Fatal("a deleted tenant's session stayed")
+	}
+}
+
+// startRevoker runs a revoker with short pauses until the test ends.
+func startRevoker(t *testing.T, r *revoker, give time.Duration) {
+	t.Helper()
+	r.firstPause, r.mostPause, r.give = 5*time.Millisecond, 20*time.Millisecond, give
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); r.run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("waited 10 s for %s", what)
+}
+
+func (cp *revokeControlPlane) set(f func()) { cp.mu.Lock(); f(); cp.mu.Unlock() }
+
+func (cp *revokeControlPlane) asks() int { cp.mu.Lock(); defer cp.mu.Unlock(); return cp.asked }
+
+// The control plane does not answer when the password changes: the session stays open only until it answers again, and
+// a mailbox whose own questions stay without an answer does not hold up another's.
+func TestASessionEndsOnceTheControlPlaneAnswersAgain(t *testing.T) {
+	for _, kind := range []string{controlplane.ChangeMailboxCredentials, controlplane.ChangeMailboxAccess} {
+		t.Run(kind, func(t *testing.T) {
+			cp := &revokeControlPlane{state: "paused", changedAt: time.Now(), unavailable: true}
+			client := cp.serve(t)
+			reg := sessions.New()
+			r := newRevoker(reg, client, quietLog())
+			startRevoker(t, r, time.Hour)
+			open := add(reg, revokeOne, "imap", "", time.Now().Add(-time.Minute))
+			r.MailChanged(controlplane.Change{ID: 7, Kind: kind, Tenant: revokeTenant, Mailbox: store.Mailbox{Tenant: revokeTenant, ID: revokeOne}})
+			eventually(t, "the third question", func() bool { return cp.asks() >= 3 })
+			if open.Load() {
+				t.Fatal("the session ended without an answer")
+			}
+			cp.set(func() { cp.unavailable = false })
+			eventually(t, "the session to end", open.Load)
+		})
+	}
+}
+
+func TestAMailboxWithoutAnAnswerDoesNotHoldUpAnother(t *testing.T) {
+	cp := &revokeControlPlane{state: "active", changedAt: time.Now(), silentFor: revokeTwo}
+	client := cp.serve(t)
+	reg := sessions.New()
+	r := newRevoker(reg, client, quietLog())
+	startRevoker(t, r, time.Hour)
+	one, two := add(reg, revokeOne, "imap", "", time.Now()), add(reg, revokeTwo, "imap", "", time.Now())
+	for _, id := range []string{revokeTwo, revokeOne} {
+		r.MailChanged(controlplane.Change{Kind: controlplane.ChangeMailboxCredentials, Tenant: revokeTenant, Mailbox: store.Mailbox{Tenant: revokeTenant, ID: id}})
+	}
+	eventually(t, "the first mailbox's session to end", one.Load)
+	if two.Load() {
+		t.Fatal("a session ended without an answer")
+	}
+}
+
+// The questions stop when the session is gone by itself, and after the time to give up.
+func TestTheRevokerStopsAsking(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		give time.Duration
+		gone bool
+	}{{"the session is gone", time.Hour, true}, {"the time is up", 50 * time.Millisecond, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := &revokeControlPlane{state: "active", changedAt: time.Now(), unavailable: true}
+			client := cp.serve(t)
+			reg := sessions.New()
+			r := newRevoker(reg, client, quietLog())
+			startRevoker(t, r, tc.give)
+			var ended atomic.Bool
+			mb := store.Mailbox{Tenant: revokeTenant, ID: revokeOne}
+			remove := reg.Add(sessions.Info{Mailbox: mb, Address: "one@mail.example.com", Protocol: "imap", LoginAt: time.Now()}, func() { ended.Store(true) })
+			r.MailChanged(controlplane.Change{Kind: controlplane.ChangeMailboxCredentials, Tenant: revokeTenant, Mailbox: mb})
+			eventually(t, "the second question", func() bool { return cp.asks() >= 2 })
+			if tc.gone {
+				remove()
+			}
+			// quiet for ten times the longest pause
+			last, since := cp.asks(), time.Now()
+			eventually(t, "the questions to stop", func() bool {
+				if n := cp.asks(); n != last {
+					last, since = n, time.Now()
+				}
+				return time.Since(since) > 200*time.Millisecond
+			})
+			if ended.Load() {
+				t.Fatal("the session ended without an answer")
+			}
+		})
+	}
+}
+
+// A change of a whole tenant while the control plane is away: a few addresses are asked, not every open session's.
+func TestATenantsChangeStopsAtAControlPlaneThatIsAway(t *testing.T) {
+	cp := &revokeControlPlane{unavailable: true}
+	client := cp.serve(t)
+	reg := sessions.New()
+	r := newRevoker(reg, client, quietLog())
+	for i := range 20 {
+		reg.Add(sessions.Info{Mailbox: store.Mailbox{Tenant: revokeTenant, ID: revokeOne}, Address: string(rune('a'+i)) + "@mail.example.com", Protocol: "imap", LoginAt: time.Now()}, func() { t.Error("a session ended without an answer") })
+	}
+	if r.handle(context.Background(), controlplane.Change{Kind: controlplane.ChangeTenantChanged, Tenant: revokeTenant}) == nil {
+		t.Fatal("handled without an answer")
+	}
+	if n := cp.asks(); n != revokeUnanswered {
+		t.Fatalf("asked %d times, want %d", n, revokeUnanswered)
 	}
 }
