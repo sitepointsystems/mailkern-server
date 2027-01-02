@@ -2,9 +2,17 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2027-01-01
+
+**An open session ends after a password change, also when the web app was slow to answer** (this pull request, work item #2913; [MAILSERVER.md](MAILSERVER.md), "The change feed").
+- **Was:** the mail server asked the web app once, for at most 3 seconds, whether the mailbox's open sessions must end. Without an answer they stayed open, and nothing asked again. New logins with the old password were refused as they should be.
+- **Now:** it asks again until there is an answer. The same goes for a revoked app password, a pause, a deletion and a suspended tenant.
+- **Found by** the end-to-end test of a new password, which failed once in the daily run and passed on the next.
+- **No migration, no new setting.** Only the mail server changes.
+
 ## Status, 2026-12-31
 
-**The Backups page tells of the copy off the server** (this pull request, work item #1720, slice S1; [OPERATIONS.md](OPERATIONS.md), "The off-site copy").
+**The Backups page tells of the copy off the server** (work item #1720, slice S1; [OPERATIONS.md](OPERATIONS.md), "The off-site copy").
 - **Was:** the page said that Mailkern does not check that copy.
 - **Now:** the script that makes the copy can leave a small file in the mail volume, `backups/offsite.json`. mk-mail checks and reports it, and the API, the page and the dashboard show it.
 - **The limits are the backup's,** 7 and 13 hours, measured on the backup inside the copy. A fresh copy of an old backup is late.
