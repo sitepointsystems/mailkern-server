@@ -187,7 +187,7 @@ $doc = <<<'MD'
 Made by `php bin/third-party-licenses` from the lock files, the Dockerfiles and the compose files. Do not edit it by
 hand. It is an inventory, not legal advice.
 
-Mailkern itself is AGPL-3.0-only with a commercial licence available ([LICENSING.md](LICENSING.md)).
+Mailkern itself is AGPL-3.0-only with an enterprise licence available on request ([LICENSING.md](LICENSING.md)).
 
 ## Flags
 
@@ -206,7 +206,7 @@ $separate = array_keys(array_filter($system, static fn (array $row): bool => $ro
 $doc .= '- **Alpine system packages** under terms that cannot be combined with AGPL-3.0, shipped in the PHP image as separate programs beside Mailkern (aggregation): '
     . implode(', ', $separate) . ". Whoever distributes the image must meet their licences (for the GPL, offer the source).\n";
 foreach ($copyleft as $kind => $names) {
-    $doc .= "- **Copyleft libraries** ($kind): " . implode(', ', $names) . ". Not shipped inside Mailkern, so the commercial licence is not affected.\n";
+    $doc .= "- **Copyleft libraries** ($kind): " . implode(', ', $names) . ". Not shipped inside Mailkern, so the enterprise licence is not affected.\n";
 }
 
 $doc .= "\n## PHP packages (composer.lock)\n\n" . table(['Package', 'Version', 'Licence', 'Use'], array_values($composer));

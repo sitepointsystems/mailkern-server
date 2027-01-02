@@ -5,9 +5,9 @@
 
 ## Why an agreement
 
-Mailkern is open source under the AGPL-3.0, commercial licence available ([LICENSING.md](LICENSING.md)). Only a holder
-of the rights to every line can offer both, so SitePoint Systems ApS needs the right to license each contribution under
-both. You keep the copyright in what you write.
+Mailkern is open source under the AGPL-3.0, with an enterprise licence available on request
+([LICENSING.md](LICENSING.md)). Only a holder of the rights to every line can offer both, so SitePoint Systems ApS needs
+the right to license each contribution under both. You keep the copyright in what you write.
 
 ## Rules for a change
 
