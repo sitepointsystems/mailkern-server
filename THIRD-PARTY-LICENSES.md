@@ -3,7 +3,7 @@
 Made by `php bin/third-party-licenses` from the lock files, the Dockerfiles and the compose files. Do not edit it by
 hand. It is an inventory, not legal advice.
 
-Mailkern itself is AGPL-3.0-only with a commercial licence available ([LICENSING.md](LICENSING.md)).
+Mailkern itself is AGPL-3.0-only with an enterprise licence available on request ([LICENSING.md](LICENSING.md)).
 
 ## Flags
 
@@ -17,7 +17,7 @@ To read before publishing or signing:
 - **redis** (RSALv2 OR SSPL-1.0 OR AGPL-3.0-only): Two of the three choices (RSALv2, SSPL) forbid or burden offering Redis as a service. Take it under AGPL-3.0-only, the third choice of Redis 8.
 - **nginx** (BSD-2-Clause): Its Alpine base holds busybox (GPL-2.0-only) as a separate program beside nginx (aggregation): whoever distributes the image must meet its licence (offer the source).
 - **Alpine system packages** under terms that cannot be combined with AGPL-3.0, shipped in the PHP image as separate programs beside Mailkern (aggregation): alpine-baselayout, alpine-baselayout-data, apk-tools, busybox, busybox-binsh, libapk, scanelf, ssl_client, supervisor, supervisor-pyc. Whoever distributes the image must meet their licences (for the GPL, offer the source).
-- **Copyleft libraries** (MPL-2.0, build only): `lightningcss`, `lightningcss-android-arm64`, `lightningcss-darwin-arm64`, `lightningcss-darwin-x64`, `lightningcss-freebsd-x64`, `lightningcss-linux-arm-gnueabihf`, `lightningcss-linux-arm64-gnu`, `lightningcss-linux-arm64-musl`, `lightningcss-linux-x64-gnu`, `lightningcss-linux-x64-musl`, `lightningcss-win32-arm64-msvc`, `lightningcss-win32-x64-msvc`. Not shipped inside Mailkern, so the commercial licence is not affected.
+- **Copyleft libraries** (MPL-2.0, build only): `lightningcss`, `lightningcss-android-arm64`, `lightningcss-darwin-arm64`, `lightningcss-darwin-x64`, `lightningcss-freebsd-x64`, `lightningcss-linux-arm-gnueabihf`, `lightningcss-linux-arm64-gnu`, `lightningcss-linux-arm64-musl`, `lightningcss-linux-x64-gnu`, `lightningcss-linux-x64-musl`, `lightningcss-win32-arm64-msvc`, `lightningcss-win32-x64-msvc`. Not shipped inside Mailkern, so the enterprise licence is not affected.
 
 ## PHP packages (composer.lock)
 

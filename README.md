@@ -1,8 +1,8 @@
 # Mailkern
 
-Mailkern is a mail platform by SitePoint Systems ApS: a mail server you can host yourself, with SMTP, IMAP, POP3, JMAP, CalDAV and CardDAV, a webmail, and a control plane with an admin UI, an HTTP API and MCP tools. Outgoing mail goes through your own Amazon SES, with domains, DKIM and DNS set up automatically. The aim is a product you can host yourself and that is also offered as a cheap hosted service.
+Mailkern is a mail platform by SitePoint Systems ApS: a self-hosted mail server with SMTP, IMAP, POP3, JMAP, CalDAV and CardDAV, a webmail, and a control plane with an admin UI, an HTTP API and MCP tools. Outgoing mail goes through your own Amazon SES, with domains, DKIM and DNS set up automatically. You run it on your own server.
 
-Status: in development; [docs/PROGRESS.md](docs/PROGRESS.md) says what is done. Mailkern is open source under the AGPL-3.0, commercial licence available ([LICENSING.md](LICENSING.md)).
+Status: in development; [docs/PROGRESS.md](docs/PROGRESS.md) says what is done. Mailkern is open source under the AGPL-3.0; companies can get an enterprise licence on request, through [mailkern.com/contact](https://mailkern.com/contact) ([LICENSING.md](LICENSING.md)).
 
 ![How Mailkern is put together](docs/architecture.png)
 

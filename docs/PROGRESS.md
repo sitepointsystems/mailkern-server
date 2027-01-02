@@ -2,9 +2,17 @@
 
 Short and true. Updated by every pull request.
 
+## Status, 2027-01-02
+
+**Mailkern is open source and self-hosted only** (this pull request; the owner's decision of 2027-01-02, [PLAN.md](PLAN.md), section 11, decision 6).
+- **Was:** the README said that Mailkern would also be offered as a hosted service, and the plan kept its pricing open.
+- **Now:** you run it on your own server. Companies can ask for an enterprise licence through [mailkern.com/contact](https://mailkern.com/contact).
+- **"Enterprise licence" is the new name** for the commercial licence in the texts a customer reads. The draft's terms in [COMMERCIAL-LICENSE.md](../COMMERCIAL-LICENSE.md) did not change.
+- **Texts only.** Running several customers on one installation works as before.
+
 ## Status, 2027-01-01
 
-**An open session ends after a password change, also when the web app was slow to answer** (this pull request, work item #2913; [MAILSERVER.md](MAILSERVER.md), "The change feed").
+**An open session ends after a password change, also when the web app was slow to answer** (work item #2913; [MAILSERVER.md](MAILSERVER.md), "The change feed").
 - **Was:** the mail server asked the web app once, for at most 3 seconds, whether the mailbox's open sessions must end. Without an answer they stayed open, and nothing asked again. New logins with the old password were refused as they should be.
 - **Now:** it asks again until there is an answer. The same goes for a revoked app password, a pause, a deletion and a suspended tenant.
 - **Found by** the end-to-end test of a new password, which failed once in the daily run and passed on the next.

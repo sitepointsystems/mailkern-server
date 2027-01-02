@@ -1,7 +1,7 @@
 # The Mailkern name and logo
 
 The name "Mailkern" and its logo belong to SitePoint Systems ApS. **The code licences do not grant them**: neither the
-AGPL-3.0 nor the commercial licence gives a right to use the name or the logo as your own.
+AGPL-3.0 nor the enterprise licence gives a right to use the name or the logo as your own.
 
 ## Anyone may
 
@@ -25,4 +25,4 @@ Mailkern.
 
 ## Asking
 
-Write to **info@mailkern.com**.
+Ask through [mailkern.com/contact](https://mailkern.com/contact).

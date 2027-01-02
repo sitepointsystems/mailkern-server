@@ -990,7 +990,7 @@ The owner set up the SES side on 2026-12-05 ("ses is done. run the test."): an A
 
 ### Slices that wait for an owner's decision
 
-Each becomes a numbered slice, built to the same contract, when the decision is made: **live SES check** (decision 3, answered 2026-12-05: the script above), **SMTP relay provider** (decision 8), **open and click tracking** (decision 9), **hosted metering and pricing** (decision 6), and the phase 2 items (decision 5): inbound webhook, Cloudflare domain registration, security checks, mail testing.
+Each becomes a numbered slice, built to the same contract, when the decision is made: **live SES check** (decision 3, answered 2026-12-05: the script above), **SMTP relay provider** (decision 8), **open and click tracking** (decision 9), and the phase 2 items (decision 5): inbound webhook, Cloudflare domain registration, security checks, mail testing.
 
 ## 10 Test plan
 
@@ -1040,7 +1040,7 @@ The promises of later slices are named in their slice in section 9.
 3. **A controlled live test** against a real SES sandbox before the first release that claims "works with SES": an AWS account of his choosing, a test domain, credentials stored where he says. Needs a credential and may cost a little. **Answered 2026-12-05** ("ses is done. run the test."): the owner set up an SES sandbox account and a connection in production. The test is `bin/ses-live-check` (section 9), run by Nexus from his machine with a Mailkern API key in a local file; the AWS credential stays in the tenant's connection.
 4. **Hosting and releases.** Coolify deploys from `main` on push; `develop` never deploys. **The first deploy does not end the auto-merge rule for `develop`**: the rule only has to be switched off (`nx gate auto-merge off mailkern`) if Coolify is ever pointed at `develop`. His to decide: the server, the host name (for example `app.mailkern.com`), and each release pull request `develop → main`, which he approves himself.
 5. **Phase 2, item by item:** inbound webhook, Cloudflare domain registration (registration costs money), security checks, mail testing.
-6. **Pricing and metering** for the hosted service: what `SendingPolicy` and `UsageRecorder` enforce in the cloud.
+6. **Pricing and metering for a hosted service. Answered 2027-01-02** by the owner: there is no hosted service. Mailkern is open source and self-hosted only; companies can get an enterprise licence on request. `SendingPolicy` and `UsageRecorder` stay as they are, for an installation with several customers of its own.
 7. **Runtime dependencies**, asked at the start of the slice that needs them (named in section 9). Slice 0b adds none: only the PHP extensions `redis` and `pcntl` in the image. **Slice 1a, answered 2026-12-03 (question 222):** `twig/twig`, `symfony/yaml`, `opis/json-schema`, and `@tailwindcss/cli` in a Node build stage. `nikic/fast-route` and `vlucas/phpdotenv` are not added.
 8. **An SMTP relay** as a product feature (send through any SMTP server instead of SES) or not.
 9. **Open and click tracking**: Mailgun has it, HeySender has the code; not in the phase 1 list, so not built unless he says so.
